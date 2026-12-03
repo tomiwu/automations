@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { builtinModules, createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build, type Plugin } from "esbuild";
+import { build, type BuildOptions, type Plugin } from "esbuild";
 import { afterAll, describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
@@ -28,31 +29,78 @@ const stubKody: Plugin = {
   },
 };
 
-// The Node build of cheerio bundles undici (lazy requires of Node built-ins that do not run at load time).
-// The parsers use only `load`, so the test bundles the browser build of cheerio to check the rest of the code.
-const cheerioBrowser = createRequire(import.meta.url).resolve("cheerio/package.json").replace(/package\.json$/, "dist/browser/index.js");
-
 const outDir = mkdtempSync(join(tmpdir(), "pw-bundle-"));
 afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
 const builtins = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]));
 
+// The options of the Kody bundler: neutral platform, the worker conditions, Node built-ins left out.
+const kodyOptions: BuildOptions = {
+  bundle: true,
+  format: "esm",
+  platform: "neutral",
+  conditions: ["workerd", "worker", "browser"],
+  mainFields: ["module", "main"],
+  external: [...builtins],
+  plugins: [stubKody],
+  logLevel: "silent",
+};
+
+async function bundle(options: BuildOptions, name: string): Promise<{ file: string; builtinRequires: string[] }> {
+  const outfile = join(outDir, `${name.replace(/[^a-z0-9]+/gi, "_")}.mjs`);
+  await build({ ...kodyOptions, ...options, outfile });
+  const text = readFileSync(outfile, "utf8");
+  const required = [...text.matchAll(/__require\("([^"]+)"\)/g)].map((m) => m[1] as string);
+  return { file: outfile, builtinRequires: [...new Set(required.filter((n) => builtins.has(n)))] };
+}
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? sourceFiles(path) : [path];
+  });
+}
+
+const SPECIFIER = /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;"']*?from\s*["']([^"']+)["']|(?:^|\n)\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
+function packageName(specifier: string): string {
+  return specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : (specifier.split("/")[0] as string);
+}
+
+/** Bare npm package names that the files of the Kody staged tree import (vendored workspace packages included). */
+function npmPackagesOf(stagedDir: string): string[] {
+  const names = new Set<string>();
+  for (const file of sourceFiles(stagedDir).filter((f) => f.endsWith(".ts"))) {
+    for (const m of readFileSync(file, "utf8").matchAll(SPECIFIER)) {
+      const specifier = (m[1] ?? m[2] ?? m[3]) as string;
+      if (/^(\.|node:|kody:)/.test(specifier)) continue;
+      names.add(packageName(specifier));
+    }
+  }
+  return [...names].sort();
+}
+
+const stagedDir = join(outDir, "staged");
+execFileSync(process.execPath, [join(root, "..", "..", "tools", "kody-stage", "stage.mjs"), root, stagedDir], { stdio: "pipe" });
+const npmPackages = npmPackagesOf(stagedDir).filter((name) => !builtins.has(name));
+
 describe("Kody ESM bundle", () => {
   it.each(entries)("%s has no CommonJS require of a Node built-in and loads in ESM", async (entry) => {
-    const outfile = join(outDir, `${entry.replace(/[^a-z0-9]+/gi, "_")}.mjs`);
-    await build({
-      entryPoints: [join(root, entry)],
-      bundle: true,
-      format: "esm",
-      platform: "node",
-      outfile,
-      alias: { cheerio: cheerioBrowser },
-      plugins: [stubKody],
-      logLevel: "silent",
-    });
-    const text = readFileSync(outfile, "utf8");
-    const required = [...text.matchAll(/__require\("([^"]+)"\)/g)].map((m) => m[1] as string);
-    expect(required.filter((name) => builtins.has(name))).toEqual([]);
-    await expect(import(pathToFileURL(outfile).href)).resolves.toBeDefined();
+    const { file, builtinRequires } = await bundle({ entryPoints: [join(root, entry)] }, entry);
+    expect(builtinRequires).toEqual([]);
+    await expect(import(pathToFileURL(file).href)).resolves.toBeDefined();
+  });
+
+  // Kody loads the package root, also for a deep subpath import.
+  it.each(npmPackages)("the package root of %s has no CommonJS require of a Node built-in", async (name) => {
+    const { builtinRequires } = await bundle(
+      { stdin: { contents: `export * from ${JSON.stringify(name)};`, resolveDir: root, loader: "js" } },
+      `root-${name}`,
+    );
+    expect(builtinRequires, `${name} requires Node built-ins: ${builtinRequires.join(", ")}`).toEqual([]);
+  });
+
+  it("finds the npm packages of the staged runtime sources", () => {
+    expect(npmPackages).toContain("cheerio");
   });
 });

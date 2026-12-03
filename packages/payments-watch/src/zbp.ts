@@ -1,5 +1,5 @@
 import { isValidNip, isValidNrb } from "@automations/shared";
-import { create as createQr } from "qrcode/lib/core/qrcode.js";
+import { encode } from "uqr";
 import { encodeGrayPng } from "./png.ts";
 
 export { isValidNip, isValidNrb };
@@ -54,18 +54,17 @@ export function buildZbpText(input: ZbpInput): string {
   return text;
 }
 
-function isDark(modules: { size: number; get(row: number, col: number): number }, x: number, y: number): boolean {
+function isDark(data: boolean[][], x: number, y: number): boolean {
   const row = Math.floor(y / QR_SCALE) - QR_MARGIN_MODULES;
   const col = Math.floor(x / QR_SCALE) - QR_MARGIN_MODULES;
-  const inside = row >= 0 && col >= 0 && row < modules.size && col < modules.size;
-  return inside && Boolean(modules.get(row, col));
+  return data[row]?.[col] === true;
 }
 
 function renderPixels(text: string): { size: number; pixels: Uint8Array } {
-  const { modules } = createQr(text, { errorCorrectionLevel: "L" });
-  const size = (modules.size + 2 * QR_MARGIN_MODULES) * QR_SCALE;
+  const { data, size: modules } = encode(text, { ecc: "L", border: 0 });
+  const size = (modules + 2 * QR_MARGIN_MODULES) * QR_SCALE;
   const pixels = Uint8Array.from({ length: size * size }, (_, i) =>
-    isDark(modules, i % size, Math.floor(i / size)) ? BLACK : WHITE,
+    isDark(data, i % size, Math.floor(i / size)) ? BLACK : WHITE,
   );
   return { size, pixels };
 }
