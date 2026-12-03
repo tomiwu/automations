@@ -1,5 +1,5 @@
 import jsQR from "jsqr";
-import QRCode from "qrcode";
+import { encode } from "uqr";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import { crc32 } from "./png.ts";
@@ -101,7 +101,7 @@ describe("buildZbpQr", () => {
   it("uses error correction L and a border of 4 modules", async () => {
     const { text, png } = await buildZbpQr(base);
     const image = PNG.sync.read(Buffer.from(png));
-    const expected = QRCode.create(text, { errorCorrectionLevel: "L" }).modules.size;
+    const expected = encode(text, { ecc: "L", border: 0 }).size;
     expect(image.width / SCALE - 8).toBe(expected);
     const dark = (x: number, y: number) => (image.data[(y * image.width + x) * 4] ?? 255) < 128;
     expect(dark(4 * SCALE, 4 * SCALE)).toBe(true);
