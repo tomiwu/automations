@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -34,7 +34,7 @@ afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
 const builtins = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]));
 
-// The options of the Kody bundler: neutral platform, the worker conditions, Node built-ins left out.
+// The options of the Kody bundler.
 const kodyOptions: BuildOptions = {
   bundle: true,
   format: "esm",
@@ -54,13 +54,6 @@ async function bundle(options: BuildOptions, name: string): Promise<{ file: stri
   return { file: outfile, builtinRequires: [...new Set(required.filter((n) => builtins.has(n)))] };
 }
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? sourceFiles(path) : [path];
-  });
-}
-
 const SPECIFIER = /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;"']*?from\s*["']([^"']+)["']|(?:^|\n)\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
 
 function packageName(specifier: string): string {
@@ -70,14 +63,18 @@ function packageName(specifier: string): string {
 /** Bare npm package names that the files of the Kody staged tree import (vendored workspace packages included). */
 function npmPackagesOf(stagedDir: string): string[] {
   const names = new Set<string>();
-  for (const file of sourceFiles(stagedDir).filter((f) => f.endsWith(".ts"))) {
-    for (const m of readFileSync(file, "utf8").matchAll(SPECIFIER)) {
+  for (const file of readdirSync(stagedDir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"))) {
+    for (const m of readFileSync(join(stagedDir, file), "utf8").matchAll(SPECIFIER)) {
       const specifier = (m[1] ?? m[2] ?? m[3]) as string;
       if (/^(\.|node:|kody:)/.test(specifier)) continue;
       names.add(packageName(specifier));
     }
   }
   return [...names].sort();
+}
+
+function bundlePackageRoot(name: string) {
+  return bundle({ stdin: { contents: `export * from ${JSON.stringify(name)};`, resolveDir: root, loader: "js" } }, `root-${name}`);
 }
 
 const stagedDir = join(outDir, "staged");
@@ -93,14 +90,16 @@ describe("Kody ESM bundle", () => {
 
   // Kody loads the package root, also for a deep subpath import.
   it.each(npmPackages)("the package root of %s has no CommonJS require of a Node built-in", async (name) => {
-    const { builtinRequires } = await bundle(
-      { stdin: { contents: `export * from ${JSON.stringify(name)};`, resolveDir: root, loader: "js" } },
-      `root-${name}`,
-    );
+    const { builtinRequires } = await bundlePackageRoot(name);
     expect(builtinRequires, `${name} requires Node built-ins: ${builtinRequires.join(", ")}`).toEqual([]);
   });
 
   it("finds the npm packages of the staged runtime sources", () => {
-    expect(npmPackages).toContain("cheerio");
+    expect(npmPackages).toEqual(expect.arrayContaining(["cheerio", "uqr"]));
+  });
+
+  it("finds the Node built-ins that a CommonJS package root requires", async () => {
+    const { builtinRequires } = await bundlePackageRoot("pngjs");
+    expect(builtinRequires).toEqual(expect.arrayContaining(["zlib", "stream"]));
   });
 });
