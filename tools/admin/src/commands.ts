@@ -1,5 +1,6 @@
 import { encryptCredential, decryptCredential, importCredentialKey, isValidNip, isValidNrb, newCredentialKey } from "@automations/shared";
-import { comparePaymentsProjection, paymentStream, type ProjectionRow } from "@automations/librus-data";
+import { paymentStream, type ProjectionRow } from "@automations/librus-data";
+import { consistencyData, printConsistency } from "./payments-consistency-cmd.ts";
 import { oneOf, parseArgs, required, secretName, weekday } from "./args.ts";
 import { dayOffPayload, familyOf, headOf, isoDate, manualStream, nextEvent, type JournalRow } from "./day-off.ts";
 import { signWatcherKey } from "./jwt.ts";
@@ -320,18 +321,16 @@ function rowOf(row: Row, childOf: Map<string, string>): ProjectionRow[] {
  */
 const paymentsConsistency: Command = async (flags, _positional, deps) => {
   const family = `family_id=eq.${encodeURIComponent(required(flags, "family"))}`;
+  const month = optional(flags, "month");
+  if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Option --month must be YYYY-MM.");
   const rest = deps.rest();
   const fees = await rest.select("fees", `select=id,child_id&${family}`);
   const childOf = new Map(fees.map((fee) => [String(fee.id), String(fee.child_id)]));
   const payments = await rest.select("payments", `select=id,fee_id,month,status,amount,amount_source,notified_at,reminded_at&${family}`);
   const heads = await rest.select("journal_heads", `select=stream,payload&kind=eq.payment&${family}`);
-  const differences = comparePaymentsProjection(
-    heads.map((head) => ({ stream: String(head.stream), payload: (head.payload ?? {}) as Record<string, unknown> })),
-    payments.flatMap((row) => rowOf(row, childOf)),
-  );
-  deps.print(`Payments: ${payments.length}, Journal heads: ${heads.length}, differences: ${differences.length}`);
-  for (const item of differences) deps.print(`${item.problem}  ${item.stream}  ${item.paymentId ?? "-"}  ${item.field ?? ""}`.trimEnd());
-  if (differences.length > 0) throw new Error(`${differences.length} difference(s) between the Journal and the payments table`);
+  const mappedHeads = heads.map((head) => ({ stream: String(head.stream), payload: (head.payload ?? {}) as Record<string, unknown> }));
+  const rows = payments.flatMap((row) => rowOf(row, childOf));
+  printConsistency(deps, consistencyData(mappedHeads, rows, month, payments.length, heads.length));
 };
 
 async function appendOrReport(deps: AdminDeps, event: JournalRow | null, flags: Flags, done: string): Promise<void> {

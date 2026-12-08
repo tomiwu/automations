@@ -3,6 +3,7 @@ import { localDate, t, type Language, type MessageKey } from "@automations/share
 import { decidePayment } from "./decision.ts";
 import { formatAmount } from "./engine.ts";
 import { buildDashboard, type Dashboard, type DashboardRow } from "./dashboard-data.ts";
+import { loadDashboardPayments } from "./dashboard-source.ts";
 import type { DashboardUser } from "./dashboard-config.ts";
 import { buildPaymentZbpQr } from "./payment-qr.ts";
 
@@ -11,6 +12,10 @@ export interface DashboardDeps {
   familyId: string;
   allowlist: readonly DashboardUser[];
   now: () => Date;
+  /** When true, the read view uses Journal heads (the `payments` table is not read for display). */
+  readJournal?: boolean;
+  /** When true, Paid and Skip append only to the Journal (the projection is read-only). */
+  journalPrimary?: boolean;
 }
 
 interface Context {
@@ -183,8 +188,9 @@ function viewHtml(context: Context, view: Dashboard, unpaidQr: readonly string[]
 }
 
 async function overview(context: Context): Promise<Response> {
-  const { storage, familyId, now } = context.deps;
-  const [config, fees, payments] = await Promise.all([storage.loadConfig(familyId), storage.listFees(familyId), storage.listPayments(familyId)]);
+  const { storage, familyId, now, readJournal = false } = context.deps;
+  const [config, fees] = await Promise.all([storage.loadConfig(familyId), storage.listFees(familyId)]);
+  const payments = await loadDashboardPayments(storage, familyId, fees, readJournal);
   const today = localDate(now(), config.family.timezone);
   const view = buildDashboard({ children: config.children, fees, payments, today, timezone: config.family.timezone });
   const unpaidQr = await unpaidQrCells(context, fees, payments, view.unpaid);
@@ -202,10 +208,13 @@ async function login(request: Request, context: Context): Promise<Response> {
 const DECISION_PATH = /^\/payments\/([^/]+)\/(paid|skip)$/;
 
 async function decideKnown(context: Context, paymentId: string, decision: "paid" | "skipped", decidedBy: string): Promise<void> {
-  const { storage, familyId, now } = context.deps;
-  const payment = (await storage.listPayments(familyId)).find((candidate) => candidate.id === paymentId);
-  const fee = payment && (await storage.listFees(familyId)).find((candidate) => candidate.id === payment.feeId);
-  if (payment && fee) await decidePayment({ storage, familyId, payment, fee, decision, decidedBy, at: now() });
+  const { storage, familyId, now, readJournal = false, journalPrimary = false } = context.deps;
+  const fees = await storage.listFees(familyId);
+  const payment = (await loadDashboardPayments(storage, familyId, fees, readJournal)).find((candidate) => candidate.id === paymentId);
+  const fee = payment && fees.find((candidate) => candidate.id === payment.feeId);
+  if (payment && fee) {
+    await decidePayment({ storage, familyId, payment, fee, decision, decidedBy, at: now(), journalPrimary });
+  }
 }
 
 /**

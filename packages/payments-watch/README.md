@@ -86,7 +86,7 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 
 - `runPaymentsWatch` runs the Payment engine with a `FeeSource`, then delivers the Outbox to the Recipients. It gives the failure texts.
 - `./scheduled` (`src/entry/scheduled.ts`) is the job `scheduled-check`. It runs once a day at 08:00 UTC (cron is in UTC). It takes no input and rejects when a step failed.
-- `./configure` (`src/entry/configure.ts`) takes `{ supabaseUrl, familyId, credentialKey }`. Only the owner calls it.
+- `./configure` (`src/entry/configure.ts`) takes `{ supabaseUrl, familyId, credentialKey, dashboardReadJournal? }`. Only the owner calls it. `dashboardReadJournal` switches the Dashboard to the Journal (default `false`, the table).
 - Only the entry files import the Kody runtime. The only Kody secret is `SUPABASE_KEY`. The delivery uses `TELEGRAM_BOT_TOKEN` through `@tomiwu/telegram`.
 
 ## Dashboard
@@ -129,4 +129,8 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 - `lastSavedAt` maps each Child ID to the time of the last `CheckCompleted` in `check:payments-watch:<childId>`, or `null` before the first check.
 - It never returns a bank account, NIP, title, recipient or source URL.
 - **Fetches:** the config, the payment heads and the check heads. This is 3 Supabase fetches. There is no organizer or Librus fetch.
-- The Dashboard keeps reading the `payments` table until the dual write ends. Other readers can use this export now.
+- The Dashboard reads the `payments` table by default. Set `dashboardReadJournal: true` in `./configure` after the December dual-write check passes and the owner confirms the switch (decisions P2/P3). Then the Dashboard uses the same Journal heads as this export. Migration `0019_payments_projection.sql` makes the `payments` table read-only for the watcher; the engine writes the Journal only.
+
+## Payments consistency
+
+- `./payments-consistency` (`src/entry/payments-consistency.ts`) is read-only. **Input:** `{ month }` (`YYYY-MM`). **Output:** `ok`, counts, `differenceCount` and `lines` (counts and each difference: stream, Payment id, field; no amounts and no personal data). It compares the Journal payment heads with the `payments` table for one month (`comparePaymentsForMonth` of `@automations/librus-data`). The owner can use the same check with `admin payments-consistency --family <id> --month YYYY-MM`.

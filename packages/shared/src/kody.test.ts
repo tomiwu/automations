@@ -79,6 +79,12 @@ describe("deployment config", () => {
     expect(() => parseDeploymentConfig({ ...config, paymentPhotos: "yes" })).toThrow("paymentPhotos");
   });
 
+  it("accepts the optional dashboardReadJournal flag", () => {
+    expect(parseDeploymentConfig({ ...config, dashboardReadJournal: true }).dashboardReadJournal).toBe(true);
+    expect(parseDeploymentConfig(config)).not.toHaveProperty("dashboardReadJournal");
+    expect(() => parseDeploymentConfig({ ...config, dashboardReadJournal: "yes" })).toThrow("dashboardReadJournal");
+  });
+
   it("accepts an optional fetch reserve and rejects a bad one", () => {
     expect(parseDeploymentConfig({ ...config, fetchReserve: 200 }).fetchReserve).toBe(200);
     expect(parseDeploymentConfig({ ...config, fetchReserve: 0 }).fetchReserve).toBe(0);

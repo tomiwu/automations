@@ -65,7 +65,7 @@ async function setup() {
       { id: "q1", data: `pay:${payment.id}:paid`, chatId: "1000001", messageId: 7, caption: "Caption", ...query },
     );
   const status = async () => (await storage.listPayments(FAMILY_ID))[0];
-  return { payment, calls, handle, status, events, storage };
+  return { payment, calls, client, handle, status, events, storage };
 }
 
 describe("handlePaymentCallback", () => {
@@ -92,6 +92,40 @@ describe("handlePaymentCallback", () => {
     const { handle, payment, status } = await setup();
     await handle({ data: `pay:${payment.id}:skip` });
     expect((await status())?.status).toBe("skipped");
+  });
+
+  it("updates the Journal only when journalPrimary is set", async () => {
+    const { storage, payment, client } = await setup();
+    await storage.appendEvents([
+      {
+        familyId: FAMILY_ID,
+        childId: CHILD1,
+        stream: `payment:${CHILD1}:${fee.id}:2025-02`,
+        seq: 1,
+        kind: "payment",
+        day: "2025-02-20",
+        eventType: "PaymentDue",
+        payload: {
+          status: "pending",
+          amount: 15050,
+          amountSource: "config",
+          feeId: fee.id,
+          month: "2025-02",
+          notifiedAt: null,
+          remindedAt: null,
+          decidedAt: null,
+          decidedBy: null,
+        },
+        contentHash: "h-due",
+        source: "payments-watch",
+      },
+    ]);
+    const journalTypes = async () =>
+      (await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).map((event) => event.eventType);
+    const query = { id: "q1", data: `pay:${payment.id}:paid`, chatId: "1000001", messageId: 7, caption: "Caption" };
+    expect(await handlePaymentCallback({ familyId: FAMILY_ID, storage, client, journalPrimary: true }, query)).toBe(true);
+    expect((await storage.listPayments(FAMILY_ID))[0]?.status).toBe("pending");
+    expect(await journalTypes()).toContain("PaymentPaid");
   });
 
   it("gives an error answer and changes nothing for a chat that is not a Recipient of the Child", async () => {

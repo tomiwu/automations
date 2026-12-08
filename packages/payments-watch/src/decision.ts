@@ -9,6 +9,8 @@ export interface DecisionInput {
   decision: PaymentDecision;
   decidedBy: string;
   at: Date;
+  /** When true, only the Journal is updated (the `payments` table is read-only). */
+  journalPrimary?: boolean;
 }
 
 /** The head to decide on, and the `PaymentDue` to append before it when the Payment has no head (made before the Journal). */
@@ -42,8 +44,9 @@ async function append(storage: StorageAdapter, events: NewJournalEvent[]): Promi
  * Returns false when nothing changed: the Payment is decided already, or the append failed (for example a `seq` conflict).
  */
 export async function decidePayment(input: DecisionInput): Promise<boolean> {
-  const { storage, payment, decision, decidedBy } = input;
+  const { storage, payment, decision, decidedBy, journalPrimary = false } = input;
   const events = payment.status === "pending" ? await planEvents(input) : [];
   if (events.length === 0 || !(await append(storage, events))) return false;
+  if (journalPrimary) return true;
   return storage.setPaymentStatus(payment.id, decision, decidedBy);
 }

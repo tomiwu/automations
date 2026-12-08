@@ -8,7 +8,7 @@ import { saveDashboardAllowlist, type DashboardUser } from "../dashboard-config.
  * The optional `allowlist` is the list of Dashboard users, `{ user, tokenDigest }` with the SHA-256 of the login
  * token in hex. Without it, the saved allowlist stays as it is.
  *
- * @param input - `{ supabaseUrl, familyId, credentialKey, allowlist? }`; unknown keys are rejected.
+ * @param input - `{ supabaseUrl, familyId, credentialKey, allowlist?, dashboardReadJournal? }`; unknown keys are rejected.
  * @returns The saved config without the key, and the saved Dashboard users when given.
  *
  * @example

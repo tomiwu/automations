@@ -25,6 +25,8 @@ export interface RunDeps {
   notifier?: Notifier;
   /** With a client, the sent QR messages of a cancelled Payment are edited (payments contract v0.2 section 3b, PC4). */
   client?: TelegramClient;
+  /** When true, the watcher writes the Journal only (the `payments` table is read-only). */
+  journalPrimary?: boolean;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -72,7 +74,14 @@ export async function runPaymentsWatch(deps: RunDeps): Promise<string[]> {
   const { runtime, storage, familyId } = deps;
   const failures: string[] = [];
   try {
-    await runPayments({ familyId, storage, source: deps.source, now: runtime.now(), counters: deps.counters });
+    await runPayments({
+      familyId,
+      storage,
+      source: deps.source,
+      now: runtime.now(),
+      counters: deps.counters,
+      journalPrimary: deps.journalPrimary,
+    });
     logActivenowPass(runtime, deps.source);
   } catch (error) {
     failures.push(`payments: ${messageOf(error)}`);
@@ -100,7 +109,7 @@ export async function runPaymentsWatch(deps: RunDeps): Promise<string[]> {
     failures.push(`deliver: ${messageOf(error)}`);
   }
   try {
-    await recordSent(storage, familyId, delivered, runtime.now());
+    await recordSent(storage, familyId, delivered, runtime.now(), deps.journalPrimary);
   } catch (error) {
     failures.push(`journal: ${messageOf(error)}`);
   }

@@ -59,6 +59,24 @@ function fieldDifferences(row: ProjectionRow, head: PaymentHead): PaymentDiffere
  * Compares the Journal heads of the `payment:` streams with the `payments` table (the dual write of
  * payments contract section 7). An empty list means both writes match.
  */
+/** Compares the Journal heads and the projection rows of one month. */
+export function comparePaymentsForMonth(
+  heads: readonly PaymentHead[],
+  rows: readonly ProjectionRow[],
+  month: string,
+): { journalCount: number; tableCount: number; differences: PaymentDifference[] } {
+  const suffix = `:${month}`;
+  const monthHeads = heads.filter(
+    (head) => head.stream.startsWith("payment:") && (head.payload.month === month || head.stream.endsWith(suffix)),
+  );
+  const monthRows = rows.filter((row) => row.stream.endsWith(suffix));
+  return {
+    journalCount: monthHeads.length,
+    tableCount: monthRows.length,
+    differences: comparePaymentsProjection(monthHeads, monthRows),
+  };
+}
+
 export function comparePaymentsProjection(heads: readonly PaymentHead[], rows: readonly ProjectionRow[]): PaymentDifference[] {
   const headOf = new Map(heads.filter((head) => head.stream.startsWith("payment:")).map((head) => [head.stream, head]));
   const differences: PaymentDifference[] = [];

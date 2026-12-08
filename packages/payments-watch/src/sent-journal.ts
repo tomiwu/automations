@@ -46,10 +46,16 @@ async function appended(storage: StorageAdapter, events: NewJournalEvent[]): Pro
  * reminder, with `notifiedAt` or `remindedAt` set, then sets the same times in the projection. The journal holds no
  * QR text and no bank data. A failed append (for example a `seq` conflict) changes nothing. Returns the event count.
  */
-export async function recordSent(storage: StorageAdapter, familyId: string, keys: readonly string[], at: Date): Promise<number> {
+export async function recordSent(
+  storage: StorageAdapter,
+  familyId: string,
+  keys: readonly string[],
+  at: Date,
+  journalPrimary = false,
+): Promise<number> {
   const sent = sentOfKeys(keys);
   const planned = sent.size === 0 ? [] : await sentEvents(storage, familyId, sent, at);
   if (planned.length === 0 || !(await appended(storage, planned.map((item) => item.event)))) return 0;
-  await markProjection(storage, planned, at);
+  if (!journalPrimary) await markProjection(storage, planned, at);
   return planned.length;
 }

@@ -13,7 +13,8 @@
     "./telegram-update": "./src/entry/telegram-update.ts",
     "./stored-payments": "./src/entry/stored-payments.ts",
     "./activenow-ledger": "./src/entry/activenow-ledger.ts",
-    "./deploy-smoke": "./src/entry/deploy-smoke.ts"
+    "./deploy-smoke": "./src/entry/deploy-smoke.ts",
+    "./payments-consistency": "./src/entry/payments-consistency.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
