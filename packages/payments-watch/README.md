@@ -112,6 +112,12 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 - **Reads:** Supabase config and Fees, then for each enabled ActiveNow Account one login and the settlements index and upcoming table (at most 6 ActiveNow requests per Account). A block page stops further ActiveNow reads. Other Account errors are recorded and the export continues.
 - **Writes:** none. No cache, Payment, event or notification.
 
+## Post-deploy smoke
+
+- `./deploy-smoke` (`src/entry/deploy-smoke.ts`) is read-only. **Input:** optional `{ month? }` (`YYYY-MM`, same rules as `./stored-payments`). **Output:** `timezone`, `month`, `feeCount`, `enabledFeeCount`, `paymentHeadCount`, `childrenWithEnabledFee` (Child IDs only), `lastSavedAt`, `diagnosis` (codes: `no_fee_rows`, `all_fees_disabled`, `before_notify_day`, `no_amount_for_month`, `check_missing`), `scheduledConsecutiveFailures`, and `scheduledAlert` (`two_failures_in_a_row` when the last two `scheduled-check` runs failed). It prints no personal data and no secrets.
+- `scheduled-smoke` (`kody.jobs`, cron `15 8 * * *` UTC) runs the smoke export after the daily pass. It rejects when `scheduledAlert` is set, so Kody can alert.
+- Each `scheduled-check` run appends its result (`ok` or fail) in the package storage (`scheduled-check-outcomes`, at most ten rows).
+
 ## The `./stored-payments` export
 
 - **Input:** `{ childId?, month? }`. `month` is `YYYY-MM`. It is the current month in the Family time zone by default, and at most 12 months back. Other keys are rejected.

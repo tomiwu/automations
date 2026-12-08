@@ -12,7 +12,8 @@
     "./app": "./src/entry/app.ts",
     "./telegram-update": "./src/entry/telegram-update.ts",
     "./stored-payments": "./src/entry/stored-payments.ts",
-    "./activenow-ledger": "./src/entry/activenow-ledger.ts"
+    "./activenow-ledger": "./src/entry/activenow-ledger.ts",
+    "./deploy-smoke": "./src/entry/deploy-smoke.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -43,6 +44,13 @@
         "schedule": {
           "type": "cron",
           "expression": "0 8 * * *"
+        }
+      },
+      "scheduled-smoke": {
+        "entry": "./src/entry/scheduled-smoke.ts",
+        "schedule": {
+          "type": "cron",
+          "expression": "15 8 * * *"
         }
       }
     },
