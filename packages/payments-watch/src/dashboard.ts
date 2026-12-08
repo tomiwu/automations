@@ -1,9 +1,10 @@
-import type { StorageAdapter } from "@automations/librus-data";
+import type { Fee, Payment, StorageAdapter } from "@automations/librus-data";
 import { localDate, t, type Language, type MessageKey } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
 import { formatAmount } from "./engine.ts";
 import { buildDashboard, type Dashboard, type DashboardRow } from "./dashboard-data.ts";
 import type { DashboardUser } from "./dashboard-config.ts";
+import { buildPaymentZbpQr } from "./payment-qr.ts";
 
 export interface DashboardDeps {
   storage: StorageAdapter;
@@ -143,10 +144,33 @@ const paidCells = (language: Language, row: DashboardRow): string[] => [
   t(language, `dashboard.source.${row.amountSource}`),
 ];
 
-function viewHtml(context: Context, view: Dashboard): string {
+const pngToBase64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
+
+async function unpaidQrCells(
+  context: Context,
+  fees: readonly Fee[],
+  payments: readonly Payment[],
+  rows: readonly DashboardRow[],
+): Promise<string[]> {
+  const feeOf = new Map(fees.map((fee) => [fee.id, fee]));
+  const paymentOf = new Map(payments.map((payment) => [payment.id, payment]));
+  const alt = escapeHtml(t(context.language, "dashboard.qr_alt"));
+  return Promise.all(
+    rows.map(async (row) => {
+      const payment = paymentOf.get(row.paymentId);
+      const fee = payment && feeOf.get(payment.feeId);
+      if (!payment || !fee) return "<td></td>";
+      const png = (await buildPaymentZbpQr(fee, row.child, payment)).png;
+      return `<td><img alt="${alt}" src="data:image/png;base64,${pngToBase64(png)}" width="120" height="120"></td>`;
+    }),
+  );
+}
+
+function viewHtml(context: Context, view: Dashboard, unpaidQr: readonly string[]): string {
   const lang = context.language;
+  const unpaidExtra = view.unpaid.map((row, index) => `${unpaidQr[index] ?? "<td></td>"}${actionCell(context, row)}`);
   return [
-    section(lang, "dashboard.unpaid", [...ROW_HEAD, "dashboard.col.actions"], view.unpaid.map(rowCells), view.unpaid.map((row) => actionCell(context, row))),
+    section(lang, "dashboard.unpaid", [...ROW_HEAD, "dashboard.col.qr", "dashboard.col.actions"], view.unpaid.map(rowCells), unpaidExtra),
     section(lang, "dashboard.next_due", ROW_HEAD, view.nextDue.map(rowCells)),
     section(lang, "dashboard.paid", PAID_HEAD, view.paid.map((row) => paidCells(lang, row)), view.paid.map((row) => refundCell(lang, row))),
     section(lang, "dashboard.cancelled", ROW_HEAD, view.cancelled.map(rowCells)),
@@ -163,7 +187,8 @@ async function overview(context: Context): Promise<Response> {
   const [config, fees, payments] = await Promise.all([storage.loadConfig(familyId), storage.listFees(familyId), storage.listPayments(familyId)]);
   const today = localDate(now(), config.family.timezone);
   const view = buildDashboard({ children: config.children, fees, payments, today, timezone: config.family.timezone });
-  return html(page(context, viewHtml(context, view)));
+  const unpaidQr = await unpaidQrCells(context, fees, payments, view.unpaid);
+  return html(page(context, viewHtml(context, view, unpaidQr)));
 }
 
 async function login(request: Request, context: Context): Promise<Response> {
