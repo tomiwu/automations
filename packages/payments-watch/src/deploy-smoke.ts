@@ -37,25 +37,6 @@ function childrenWithEnabledFees(fees: readonly Fee[]): string[] {
   return [...new Set(fees.filter((fee) => fee.enabled).map((fee) => fee.childId))].sort();
 }
 
-function feeRowDiagnosis(fees: readonly Fee[], enabled: readonly Fee[]): DeploySmokeDiagnosis[] {
-  const codes: DeploySmokeDiagnosis[] = [];
-  if (fees.length === 0) codes.push("no_fee_rows");
-  if (fees.length > 0 && enabled.length === 0) codes.push("all_fees_disabled");
-  return codes;
-}
-
-function paymentHeadDiagnosis(enabled: readonly Fee[], month: string, day: number, paymentHeadCount: number): DeploySmokeDiagnosis[] {
-  if (enabled.length === 0 || paymentHeadCount > 0) return [];
-  if (enabled.every((fee) => day < fee.notifyDay)) return ["before_notify_day"];
-  if (enabled.every((fee) => !configAmount(fee, month))) return ["no_amount_for_month"];
-  return [];
-}
-
-function checkDiagnosis(fees: readonly Fee[], lastSavedAt: Record<string, string | null>): DeploySmokeDiagnosis[] {
-  const missing = childrenWithEnabledFees(fees).some((childId) => lastSavedAt[childId] === null);
-  return missing ? ["check_missing"] : [];
-}
-
 function diagnose(
   fees: readonly Fee[],
   enabled: readonly Fee[],
@@ -63,14 +44,17 @@ function diagnose(
   day: number,
   paymentHeadCount: number,
   lastSavedAt: Record<string, string | null>,
+  enabledChildIds: readonly string[],
 ): DeploySmokeDiagnosis[] {
-  return [
-    ...new Set([
-      ...feeRowDiagnosis(fees, enabled),
-      ...paymentHeadDiagnosis(enabled, month, day, paymentHeadCount),
-      ...checkDiagnosis(fees, lastSavedAt),
-    ]),
-  ];
+  const codes: DeploySmokeDiagnosis[] = [];
+  if (fees.length === 0) codes.push("no_fee_rows");
+  if (fees.length > 0 && enabled.length === 0) codes.push("all_fees_disabled");
+  if (enabled.length > 0 && paymentHeadCount === 0) {
+    if (enabled.every((fee) => day < fee.notifyDay)) codes.push("before_notify_day");
+    else if (enabled.every((fee) => !configAmount(fee, month))) codes.push("no_amount_for_month");
+  }
+  if (enabledChildIds.some((childId) => lastSavedAt[childId] === null)) codes.push("check_missing");
+  return codes;
 }
 
 /**
@@ -85,11 +69,11 @@ export async function deploySmokeExport(
   checkKeys(object, ["month"]);
   const fees = await deps.storage.listFees(deps.familyId);
   const enabled = fees.filter((fee) => fee.enabled);
+  const enabledChildIds = childrenWithEnabledFees(fees);
   const stored = await storedPaymentsExport(deps, object);
   const day = Number(localDate(deps.runtime.now(), stored.timezone).slice(8));
   const outcomes = await readScheduledOutcomes(deps.outcomes);
   const scheduledConsecutiveFailures = consecutiveScheduledFailures(outcomes);
-  const diagnosis = diagnose(fees, enabled, stored.month, day, stored.payments.length, stored.lastSavedAt);
   const body: DeploySmokeExport = {
     timezone: stored.timezone,
     month: stored.month,
@@ -97,8 +81,8 @@ export async function deploySmokeExport(
     enabledFeeCount: enabled.length,
     paymentHeadCount: stored.payments.length,
     lastSavedAt: stored.lastSavedAt,
-    childrenWithEnabledFee: childrenWithEnabledFees(fees),
-    diagnosis,
+    childrenWithEnabledFee: enabledChildIds,
+    diagnosis: diagnose(fees, enabled, stored.month, day, stored.payments.length, stored.lastSavedAt, enabledChildIds),
     scheduledConsecutiveFailures,
     ...(scheduledConsecutiveFailures >= 2 ? { scheduledAlert: "two_failures_in_a_row" as const } : {}),
   };

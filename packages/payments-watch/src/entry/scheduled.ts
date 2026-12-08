@@ -19,14 +19,12 @@ export default async function scheduled(input: unknown = {}): Promise<{ ok: true
   const notifier = deps.paymentPhotos ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
   const now = deps.runtime.now();
-  let ok = true;
+  let ok = false;
   try {
     const failures = await runPaymentsWatch({ ...deps, messenger: telegramMessenger, source, notifier, client: deps.paymentPhotos ? telegramClient : undefined });
     if (failures.length > 0) throw new Error(failures.join("; "));
+    ok = true;
     return { ok: true };
-  } catch (error) {
-    ok = false;
-    throw error;
   } finally {
     await pushScheduledOutcome(store, ok, now);
   }

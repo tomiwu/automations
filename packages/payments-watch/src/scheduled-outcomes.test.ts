@@ -14,6 +14,10 @@ describe("scheduled outcomes", () => {
     expect(await readScheduledOutcomes(store())).toEqual([]);
   });
 
+  it("reads an empty list when the stored JSON is invalid", async () => {
+    expect(await readScheduledOutcomes(store("{not json"))).toEqual([]);
+  });
+
   it("appends outcomes and keeps at most ten", async () => {
     const bag = store();
     const at = new Date("2026-12-08T08:00:00Z");

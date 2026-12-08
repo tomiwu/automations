@@ -63,6 +63,7 @@ describe("deploySmokeExport", () => {
       paymentHeadCount: 0,
       childrenWithEnabledFee: [CHILD1],
       lastSavedAt: { [CHILD1]: null },
+      diagnosis: ["check_missing"],
     });
     const text = JSON.stringify(out);
     expect(text).not.toMatch(/Child One|Example Organizer|1000001|61109010140000071219812874/);
@@ -80,7 +81,12 @@ describe("deploySmokeExport", () => {
 
   it("diagnoses before notify day when there are no payment heads", async () => {
     const out = await deploySmokeExport(await setup([baseFee({ notifyDay: 20 })], "2026-12-10T09:00:00Z"));
-    expect(out.diagnosis).toContain("before_notify_day");
+    expect(out.diagnosis).toEqual(expect.arrayContaining(["before_notify_day", "check_missing"]));
+  });
+
+  it("diagnoses no amount for the month when notify day passed", async () => {
+    const out = await deploySmokeExport(await setup([baseFee({ amounts: {} })], "2026-12-10T09:00:00Z"));
+    expect(out.diagnosis).toEqual(expect.arrayContaining(["no_amount_for_month", "check_missing"]));
   });
 
   it("flags two failed scheduled runs in a row", async () => {

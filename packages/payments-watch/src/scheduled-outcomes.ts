@@ -10,11 +10,15 @@ export interface ScheduledOutcome {
 
 function parseOutcomes(raw: unknown): ScheduledOutcome[] {
   if (typeof raw !== "string" || raw === "") return [];
-  const parsed = JSON.parse(raw) as unknown;
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter((row): row is ScheduledOutcome => {
-    return typeof row === "object" && row !== null && typeof (row as ScheduledOutcome).at === "string" && typeof (row as ScheduledOutcome).ok === "boolean";
-  });
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((row): row is ScheduledOutcome => {
+      return typeof row === "object" && row !== null && typeof (row as ScheduledOutcome).at === "string" && typeof (row as ScheduledOutcome).ok === "boolean";
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function readScheduledOutcomes(store: CounterStore): Promise<ScheduledOutcome[]> {
