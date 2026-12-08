@@ -14,7 +14,8 @@
     "./stored-payments": "./src/entry/stored-payments.ts",
     "./activenow-ledger": "./src/entry/activenow-ledger.ts",
     "./deploy-smoke": "./src/entry/deploy-smoke.ts",
-    "./payments-consistency": "./src/entry/payments-consistency.ts"
+    "./payments-consistency": "./src/entry/payments-consistency.ts",
+    "./set-dashboard-read-journal": "./src/entry/set-dashboard-read-journal.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
