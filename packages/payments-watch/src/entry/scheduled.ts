@@ -1,6 +1,7 @@
 import { createTelegramNotifier } from "../notifier.ts";
 import { createPaymentFeeSource } from "../activenow-fee-source.ts";
 import { runPaymentsWatch } from "../run.ts";
+import { pushScheduledOutcome } from "../scheduled-outcomes.ts";
 import { entryDeps, telegramClient, telegramMessenger } from "./common.ts";
 
 /**
@@ -16,7 +17,15 @@ export default async function scheduled(input: unknown = {}): Promise<{ ok: true
   const deps = await entryDeps();
   const source = createPaymentFeeSource({ ...deps, ledgerStore: deps.counters! });
   const notifier = deps.paymentPhotos ? createTelegramNotifier(telegramClient) : undefined;
-  const failures = await runPaymentsWatch({ ...deps, messenger: telegramMessenger, source, notifier, client: deps.paymentPhotos ? telegramClient : undefined });
-  if (failures.length > 0) throw new Error(failures.join("; "));
-  return { ok: true };
+  const store = deps.counters!;
+  const now = deps.runtime.now();
+  let ok = false;
+  try {
+    const failures = await runPaymentsWatch({ ...deps, messenger: telegramMessenger, source, notifier, client: deps.paymentPhotos ? telegramClient : undefined });
+    if (failures.length > 0) throw new Error(failures.join("; "));
+    ok = true;
+    return { ok: true };
+  } finally {
+    await pushScheduledOutcome(store, ok, now);
+  }
 }
