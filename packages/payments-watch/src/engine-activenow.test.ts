@@ -107,6 +107,20 @@ describe("runPayments ActiveNow settled", () => {
     expect(kinds).toContain("PaymentPaid");
   });
 
+  it("marks a settled month in the Journal when journalPrimary is set", async () => {
+    const { storage, source } = sourceOf("2026-04-15T08:00:00Z");
+    await runPayments({
+      familyId: FAMILY_ID,
+      storage,
+      source,
+      now: new Date("2026-04-15T08:00:00Z"),
+      journalPrimary: true,
+    });
+    expect(await storage.listPayments(FAMILY_ID)).toEqual([]);
+    const [head] = await storage.listHeads(FAMILY_ID, { kinds: ["payment"] });
+    expect(head?.payload).toMatchObject({ month: "2026-04", status: "paid", decidedBy: "organizer:activenow" });
+  });
+
   it("keeps Telegram Notifications for an open month", async () => {
     const { storage, source } = sourceOf("2026-05-10T08:00:00Z");
     await runPayments({ familyId: FAMILY_ID, storage, source, now: new Date("2026-05-10T08:00:00Z") });

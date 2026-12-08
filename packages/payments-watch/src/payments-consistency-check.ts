@@ -1,10 +1,4 @@
-import {
-  comparePaymentsForMonth,
-  comparePaymentsProjection,
-  projectionRows,
-  type PaymentDifference,
-  type StorageAdapter,
-} from "@automations/librus-data";
+import { comparePaymentsForMonth, projectionRows, type PaymentDifference, type StorageAdapter } from "@automations/librus-data";
 
 export interface PaymentsConsistencyReport {
   month: string;

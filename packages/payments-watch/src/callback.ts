@@ -1,5 +1,6 @@
 import type { Fee, Payment, StorageAdapter } from "@automations/librus-data";
 import { t, type Config, type Language, type MessageKey, type Recipient } from "@automations/shared";
+import { loadDashboardPayments } from "./dashboard-source.ts";
 import { decidePayment } from "./decision.ts";
 import type { TelegramClient } from "./notifier.ts";
 
@@ -17,6 +18,8 @@ export interface CallbackDeps {
   familyId: string;
   storage: StorageAdapter;
   client: TelegramClient;
+  /** When true, Payments come from the Journal and decisions skip the projection table. */
+  journalPrimary?: boolean;
 }
 
 type Decision = "paid" | "skipped";
@@ -53,15 +56,6 @@ async function showStatus(deps: CallbackDeps, query: CallbackQuery, recipient: R
   });
 }
 
-async function findPayment(deps: CallbackDeps, paymentId: string): Promise<Payment | undefined> {
-  return (await deps.storage.listPayments(deps.familyId)).find((payment) => payment.id === paymentId);
-}
-
-async function findFee(deps: CallbackDeps, payment: Payment | undefined) {
-  if (!payment) return undefined;
-  return (await deps.storage.listFees(deps.familyId)).find((candidate) => candidate.id === payment.feeId);
-}
-
 function recipientOf(config: Config, query: CallbackQuery, fee: Fee): Recipient | undefined {
   return config.recipients.find(
     (candidate) => candidate.telegram_chat_id === query.chatId && candidate.child_ids.includes(fee.childId),
@@ -73,10 +67,19 @@ function languageOf(config: Config, query: CallbackQuery): Language {
   return chat?.language ?? config.family.default_language;
 }
 
+async function findCallbackPayment(deps: CallbackDeps, paymentId: string, fees: readonly Fee[]): Promise<Payment | undefined> {
+  const journalPrimary = deps.journalPrimary ?? false;
+  const fromJournal = await loadDashboardPayments(deps.storage, deps.familyId, fees, journalPrimary);
+  const matched = fromJournal.find((candidate) => candidate.id === paymentId);
+  if (matched || !journalPrimary) return matched;
+  return (await deps.storage.listPayments(deps.familyId)).find((candidate) => candidate.id === paymentId);
+}
+
 async function decide(deps: CallbackDeps, query: CallbackQuery, config: Config, parsed: Parsed): Promise<void> {
   const language = languageOf(config, query);
-  const payment = await findPayment(deps, parsed.paymentId);
-  const fee = await findFee(deps, payment);
+  const fees = await deps.storage.listFees(deps.familyId);
+  const payment = await findCallbackPayment(deps, parsed.paymentId, fees);
+  const fee = payment && fees.find((candidate) => candidate.id === payment.feeId);
   if (!payment || !fee) return answer(deps, query, language, "payment.callback.unknown");
   const recipient = recipientOf(config, query, fee);
   if (!recipient) return answer(deps, query, language, "payment.callback.denied");
@@ -92,7 +95,18 @@ async function apply(
 ): Promise<void> {
   const { storage, familyId } = deps;
   if (subject.payment.status === "cancelled") return answer(deps, query, recipient.language, "payment.callback.cancelled");
-  if (await decidePayment({ storage, familyId, ...subject, decision: parsed.decision, decidedBy: query.chatId, at: new Date() })) {
+  const journalPrimary = deps.journalPrimary ?? false;
+  if (
+    await decidePayment({
+      storage,
+      familyId,
+      ...subject,
+      decision: parsed.decision,
+      decidedBy: query.chatId,
+      at: new Date(),
+      journalPrimary,
+    })
+  ) {
     return showStatus(deps, query, recipient, parsed.decision);
   }
   return answer(deps, query, recipient.language, "payment.callback.already");

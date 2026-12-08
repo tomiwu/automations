@@ -62,6 +62,9 @@ export const telegramClient: TelegramClient = {
 
 /** Dependencies for the `telegram-update` webhook. */
 export async function updateDeps(): Promise<UpdateDeps> {
-  const { runtime, storage, familyId } = await entryDeps();
-  return { callback: { familyId, storage, client: telegramClient }, log: (message) => runtime.log("info", message) };
+  const { runtime, storage, familyId, journalPrimary = false } = await entryDeps();
+  return {
+    callback: { familyId, storage, client: telegramClient, journalPrimary },
+    log: (message) => runtime.log("info", message),
+  };
 }

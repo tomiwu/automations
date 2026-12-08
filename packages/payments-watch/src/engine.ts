@@ -40,7 +40,7 @@ interface RunContext {
   /** The Journal events of this pass. They are appended in one call at the end. */
   events: NewJournalEvent[];
   /** The Payments of the Family at the start of the pass (for the cancel of a disabled Fee and of an Organizer page). */
-  payments: readonly Payment[];
+  payments: Payment[];
   /** The good page readings of this pass, for the Organizer cancel. */
   watched: Watched[];
   /** Fees of the current month that the Organizer already settled (ActiveNow ledger). */
@@ -258,11 +258,18 @@ async function storedForDue(context: RunContext, fee: Fee, found: FeeAmount, exi
   });
 }
 
+function keepContextPayment(context: RunContext, fee: Fee, payment: Payment): void {
+  const index = context.payments.findIndex((item) => item.feeId === fee.id && item.month === context.month);
+  if (index >= 0) context.payments[index] = payment;
+  else context.payments.push(payment);
+}
+
 async function applyDuePayment(context: RunContext, fee: Fee, found: FeeAmount, settled: boolean): Promise<void> {
   const existing = context.payments.find((item) => item.feeId === fee.id && item.month === context.month);
   if (existing && existing.status !== "pending") return;
   const stored = await storedForDue(context, fee, found, existing);
   const payment = await journalPayment(context, fee, stored, found);
+  keepContextPayment(context, fee, payment);
   if (settled) context.settled.push(fee);
   else await notifyPayment(context, fee, payment);
 }
@@ -289,21 +296,25 @@ async function checkEvents(run: PaymentRun, fees: readonly Fee[]): Promise<NewJo
   );
 }
 
+async function markFeeSettled(context: RunContext, run: PaymentRun, fee: Fee, payment: Payment): Promise<void> {
+  await decidePayment({
+    storage: run.storage,
+    familyId: run.familyId,
+    payment,
+    fee,
+    decision: "paid",
+    decidedBy: "organizer:activenow",
+    at: context.now,
+    journalPrimary: context.journalPrimary,
+  });
+}
+
 async function markSettled(context: RunContext, run: PaymentRun): Promise<void> {
   if (context.settled.length === 0) return;
-  const payments = await run.storage.listPayments(run.familyId);
+  const payments = context.journalPrimary ? context.payments : await run.storage.listPayments(run.familyId);
   for (const fee of context.settled) {
     const payment = payments.find((item) => item.feeId === fee.id && item.month === context.month);
-    if (!payment || payment.status !== "pending") continue;
-    await decidePayment({
-      storage: run.storage,
-      familyId: run.familyId,
-      payment,
-      fee,
-      decision: "paid",
-      decidedBy: "organizer:activenow",
-      at: context.now,
-    });
+    if (payment?.status === "pending") await markFeeSettled(context, run, fee, payment);
   }
 }
 
