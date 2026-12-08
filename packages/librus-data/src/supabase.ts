@@ -74,6 +74,7 @@ function toFee(row: Row): Fee {
     nip: row.nip === null ? null : String(row.nip),
     account: String(row.account),
     title: String(row.title),
+    payerId: row.payer_id == null ? null : String(row.payer_id),
     dueDay: Number(row.due_day),
     notifyDay: Number(row.notify_day),
     reminderDay: Number(row.reminder_day),

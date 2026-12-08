@@ -100,11 +100,26 @@ describe("Payment photos (reminder = QR photo again)", () => {
     expect(reminders.find((p) => p.chatId === "1000002")!.caption.split("\n")[0]).toBe("Przypomnienie: brak wpłaty.");
     const [payment] = await storage.listPayments(FAMILY_ID);
     expect(en.buttons).toEqual([`pay:${payment!.id}:paid`, `pay:${payment!.id}:skip`]);
-    expect(en.qr).toBe("|PL|61109010140000071219812874|016000|Example Recipient|Example fee|||");
+    expect(en.qr).toBe("|PL|61109010140000071219812874|016000|Example Recipient|Example fee 01/2026|||");
     const first = telegram.photos.filter((p) => !/Reminder|Przypomnienie/.test(p.caption));
     expect(first).toHaveLength(2);
     expect(payment!.remindedAt).not.toBeNull();
     expect(payment!.notifiedAt).not.toBeNull();
+  });
+
+  it("puts <payer ID> <child first name> <MM/YYYY> in the QR title of the first Notification and of the reminder", async () => {
+    const { deps, telegram, storage } = setup("2026-01-15T08:00:00Z");
+    storage.setFee({ ...fee, payerId: "AB12CD34/2026" });
+    expect(await runPaymentsWatch(deps)).toEqual([]);
+    expect(telegram.photos).toHaveLength(4);
+    const titles = telegram.photos.map((p) => p.qr.split("|")[5]);
+    expect(titles).toEqual(Array(4).fill("AB12CD34/2026 Child 01/2026"));
+  });
+
+  it("uses the Fee title and the month in the QR title when the payer ID is missing", async () => {
+    const { deps, telegram } = setup("2026-01-15T08:00:00Z");
+    expect(await runPaymentsWatch(deps)).toEqual([]);
+    expect(telegram.photos.map((p) => p.qr.split("|")[5])).toEqual(Array(4).fill("Example fee 01/2026"));
   });
 
   it("does not send when the Payment is paid or skipped", async () => {

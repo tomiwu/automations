@@ -331,8 +331,14 @@ describe("set-fee and list-fees", () => {
     await runAdmin(base, deps);
     expect(store.fees?.[0]).toMatchObject({
       family_id: "f1", child_id: "c1", nip: "5260001246", account: NRB, due_day: 15, notify_day: 10, reminder_day: 14,
-      amounts: { "2026-09": 15000, "2026-10": 15000 }, source_url: null, account_id: null,
+      amounts: { "2026-09": 15000, "2026-10": 15000 }, source_url: null, account_id: null, payer_id: null,
     });
+  });
+
+  it("stores the payer ID for the QR title", async () => {
+    const { deps, store } = setup();
+    await runAdmin([...base, "--payer-id", "AB12CD34/2026"], deps);
+    expect(store.fees?.[0]).toMatchObject({ payer_id: "AB12CD34/2026" });
   });
 
   it("accepts an account with spaces and no NIP", async () => {
@@ -353,6 +359,8 @@ describe("set-fee and list-fees", () => {
     ["amounts", "2026-9=100", "amounts"],
     ["amounts", "2026-09=0", "amounts"],
     ["amounts", "2026-09=1.5", "amounts"],
+    ["payer-id", "", "payer-id"],
+    ["payer-id", "A".repeat(33), "payer-id"],
   ])("rejects bad --%s %s", async (name, value, message) => {
     const { deps, calls } = setup();
     await expect(runAdmin(withOption(name, value), deps)).rejects.toThrow(message);

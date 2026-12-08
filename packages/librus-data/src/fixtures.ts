@@ -17,6 +17,7 @@ export function exampleFee(overrides: Partial<Fee> = {}): Fee {
     nip: null,
     account: "61109010140000071219812874",
     title: "Example fee",
+    payerId: null,
     dueDay: 15,
     notifyDay: 10,
     reminderDay: 14,

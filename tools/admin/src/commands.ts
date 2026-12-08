@@ -128,6 +128,14 @@ function checkedNip(value: string | undefined): string | null {
   return value;
 }
 
+const PAYER_ID_MAX = 32;
+
+function checkedPayerId(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  if (value === "" || value.length > PAYER_ID_MAX) throw new Error(`Option --payer-id must have 1 to ${PAYER_ID_MAX} characters`);
+  return value;
+}
+
 function feeDays(flags: Flags): { due_day: number; notify_day: number; reminder_day: number } {
   const dueDay = intInRange(required(flags, "due-day"), 1, 28, "due-day");
   const notifyDay = intInRange(flags["notify-day"] ?? "10", 1, 28, "notify-day");
@@ -143,6 +151,7 @@ const setFee: Command = async (flags, _positional, deps) => {
     organizer: required(flags, "organizer"),
     recipient_name: required(flags, "recipient-name"),
     title: required(flags, "title"),
+    payer_id: checkedPayerId(optional(flags, "payer-id")),
     amounts: parseAmounts(optional(flags, "amounts") ?? ""),
     source_url: optional(flags, "source-url") ?? null,
     account_id: optional(flags, "account-id") ?? null,

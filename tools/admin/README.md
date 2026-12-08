@@ -25,7 +25,7 @@ The CLI never takes a secret value as an argument. `--login-secret` and `--passw
 | `add-account` | `--family`, `--child`, `--service`, `--login-secret`, `--password-secret`, `--origin`, `--group` |
 | `add-activity` | `--family`, `--child`, `--name`, `--weekday` (1 = Monday to 7 = Sunday), `--start`, `--end`, `--account`, `--place` |
 | `add-recipient` | `--family`, `--chat-id`, `--language`, `--children` (comma-separated Child IDs) |
-| `set-fee` | `--family`, `--child`, `--organizer`, `--recipient-name`, `--account` (NRB, 26 digits, checksum checked), `--title`, `--due-day` (1-28), `--nip` (optional, checksum checked), `--notify-day` (default 10, less than due day), `--reminder-day` (default 14), `--amounts` (`YYYY-MM=grosze,...`), `--source-url`, `--account-id` |
+| `set-fee` | `--family`, `--child`, `--organizer`, `--recipient-name`, `--account` (NRB, 26 digits, checksum checked), `--title`, `--due-day` (1-28), `--nip` (optional, checksum checked), `--notify-day` (default 10, less than due day), `--reminder-day` (default 14), `--amounts` (`YYYY-MM=grosze,...`), `--source-url`, `--account-id`, `--payer-id` (optional, the agreement or payer ID for the QR title, 1-32 characters) |
 | `list-fees` | `--family` (optional) |
 | `payments-consistency` | `--family`. Read only. Compares the Journal heads of the `payment:` streams with the `payments` table. It prints each difference (stream, Payment id, field) and no amounts. It fails when there is a difference. |
 | `add-day-off` | `--child`, `--from`, `--to` (optional), `--reason`, `--source-stream`, `--dry-run`. See "Manual day off from a message". |

@@ -116,6 +116,8 @@ export interface Fee {
   nip: string | null;
   account: string;
   title: string;
+  /** Agreement or payer ID for the ZBP QR title. Optional: without it the title uses the Fee title. */
+  payerId?: string | null;
   dueDay: number;
   notifyDay: number;
   reminderDay: number;
