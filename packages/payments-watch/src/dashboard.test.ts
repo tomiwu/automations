@@ -1,6 +1,8 @@
 import { createMemoryStorage } from "@automations/librus-data";
 import type { Fee } from "@automations/librus-data";
 import type { Config } from "@automations/shared";
+import jsQR from "jsqr";
+import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import { handleDashboard, tokenDigest, type DashboardDeps } from "./dashboard.ts";
 
@@ -63,6 +65,7 @@ describe("access", () => {
     expect(body).toContain('action="/login"');
     expect(body).not.toContain("Child One");
     expect(body).not.toContain("150.50");
+    expect(body).not.toContain("data:image/png;base64,");
   });
 
   it("gives a user that is not on the allowlist no session and no data", async () => {
@@ -146,6 +149,43 @@ describe("read view", () => {
     const empty = { ...d, storage: createMemoryStorage({ configs: [config] }) };
     const body = await (await handleDashboard(get("/", await sessionCookie(d)), empty, "")).text();
     expect(body).toContain("Nothing to show.");
+  });
+});
+
+describe("QR preview", () => {
+  const qrTitleOf = (body: string): string => {
+    const encoded = body.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)?.[1];
+    if (!encoded) throw new Error("no QR image in the page");
+    const image = PNG.sync.read(Buffer.from(encoded, "base64"));
+    return jsQR(new Uint8ClampedArray(image.data), image.width, image.height)?.data?.split("|")[5] ?? "";
+  };
+
+  it("shows a QR preview on each pending Payment after login", async () => {
+    const d = await deps();
+    const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
+    expect(body).toContain("<th>QR</th>");
+    expect(body.match(/data:image\/png;base64,/g)).toHaveLength(1);
+    expect(qrTitleOf(body)).toBe("Example fee 02/2026");
+  });
+
+  it("uses the #298 title rule in the QR preview", async () => {
+    const storage = createMemoryStorage({ configs: [config] });
+    storage.setFee({ ...fee, payerId: "AB12CD34/2026" });
+    await storage.upsertPayment({ familyId: FAMILY, feeId: fee.id, month: "2026-02", amount: 15050, amountSource: "config" });
+    const d: DashboardDeps = {
+      storage,
+      familyId: FAMILY,
+      now: () => new Date("2026-02-10T08:00:00Z"),
+      allowlist: [{ user: "adult-one", tokenDigest: await tokenDigest(TOKEN) }],
+    };
+    const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
+    expect(qrTitleOf(body)).toBe("AB12CD34/2026 Child 02/2026");
+  });
+
+  it("shows no QR preview without a session", async () => {
+    const body = await (await handleDashboard(get("/"), await deps(), "")).text();
+    expect(body).not.toContain("data:image/png;base64,");
+    expect(body).not.toContain("<th>QR</th>");
   });
 });
 
