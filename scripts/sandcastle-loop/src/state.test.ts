@@ -14,11 +14,8 @@ function temp(): string {
 }
 
 describe("statePaths", () => {
-  it("puts the pid, lock, status and webhook files in the state directory", () => {
+  it("puts the status and webhook files in the state directory", () => {
     expect(statePaths("/workspace/example-state")).toEqual({
-      dir: "/workspace/example-state",
-      pid: "/workspace/example-state/loop.pid",
-      lock: "/workspace/example-state/loop.lock",
       status: "/workspace/example-state/loop.status.json",
       webhook: "/workspace/example-state/webhook.env",
     });

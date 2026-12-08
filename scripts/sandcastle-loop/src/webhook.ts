@@ -22,7 +22,7 @@ function valueOf(text: string, name: string): string {
 export function parseWebhookFile(text: string): WebhookConfig | undefined {
   const url = valueOf(text, "LOOP_WEBHOOK_URL");
   const key = valueOf(text, "LOOP_WEBHOOK_KEY");
-  return /^https?:\/\//.test(url) && key ? { url, key } : undefined;
+  return url.startsWith("https://") && key ? { url, key } : undefined;
 }
 
 export type EventData = { repo?: string; issue?: number; pr?: string; message?: string; exit_code?: number };

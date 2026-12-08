@@ -1,25 +1,15 @@
-// Loop state files: pid, lock and status. They live in one state directory outside /tmp,
-// for example /workspace/automations-state.
+// Loop state files. They live in one state directory outside /tmp, for example /workspace/automations-state.
+// The start script (sandcastle-loop.sh) owns loop.pid and loop.lock. The loop writes the status file.
 import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export interface StatePaths {
-  dir: string;
-  pid: string;
-  lock: string;
   status: string;
   webhook: string;
 }
 
-/** The files in the state directory. */
 export function statePaths(dir: string): StatePaths {
-  return {
-    dir,
-    pid: join(dir, "loop.pid"),
-    lock: join(dir, "loop.lock"),
-    status: join(dir, "loop.status.json"),
-    webhook: join(dir, "webhook.env"),
-  };
+  return { status: join(dir, "loop.status.json"), webhook: join(dir, "webhook.env") };
 }
 
 export interface LoopStatus {
@@ -67,7 +57,7 @@ export class StatusFile {
       updated_at: this.now().toISOString(),
       last_progress_at: this.lastProgress,
     };
-    mkdirSync(join(this.path, ".."), { recursive: true, mode: 0o700 });
+    mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     const temp = `${this.path}.tmp`;
     writeFileSync(temp, `${JSON.stringify(status, null, 2)}\n`, { mode: 0o600 });
     chmodSync(temp, 0o600);

@@ -11,7 +11,7 @@ describe("loadConfig", () => {
       { provider: "cursor", model: GROK_CURSOR_MODEL },
     ]);
     expect(c.logDir).toBe("/workspace/loops/example-repo");
-    expect(c.state).toMatchObject({ dir: "/workspace/example-repo-state", status: "/workspace/example-repo-state/loop.status.json" });
+    expect(c.state.status).toBe("/workspace/example-repo-state/loop.status.json");
     expect(c.requiredChecks).toEqual(["build", "sql", "secrets"]);
     expect(c.checks).toContain("npm run crap");
     expect(c.sort).toEqual(["priority", "number"]);
@@ -28,7 +28,7 @@ describe("loadConfig", () => {
 
   it("reads LOOP_STATE_DIR and LOOP_REQUIRED_CHECKS", () => {
     const c = loadConfig({ LOOP_STATE_DIR: "/state/x", LOOP_REQUIRED_CHECKS: "ci, lint" }, "/w/r", "/p");
-    expect(c.state.pid).toBe("/state/x/loop.pid");
+    expect(c.state.status).toBe("/state/x/loop.status.json");
     expect(c.state.webhook).toBe("/state/x/webhook.env");
     expect(c.requiredChecks).toEqual(["ci", "lint"]);
     expect(loadConfig({ LOOP_WEBHOOK_FILE: "/secrets/hook.env" }, "/w/r", "/p").state.webhook).toBe("/secrets/hook.env");

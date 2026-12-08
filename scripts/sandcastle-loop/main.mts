@@ -31,7 +31,7 @@ import { withLock } from "./src/lock.ts";
 import { ModelOrder, withFallback } from "./src/models.ts";
 import { preflight } from "./src/preflight.ts";
 import { buildRedactor, secretValuesFromEnv } from "./src/redact.ts";
-import { ciState as stateOfSha, mergePlan, parseJobs, type CiState, type Job } from "./src/required-checks.ts";
+import { ciState, mergePlan, parseJobs, type CiState, type Job } from "./src/required-checks.ts";
 import { retrySync, retryingExec } from "./src/retry.ts";
 import { StatusFile } from "./src/state.ts";
 import { parseWebhookFile, sendEvent, type EventData, type LoopEvent } from "./src/webhook.ts";
@@ -155,7 +155,7 @@ function ciSnapshot(url: string): CiSnapshot {
   const sha = headSha(url);
   const ids = sha ? quiet("gh", ["run", "list", ...repoFlags, "--commit", sha, "--json", "databaseId", "--jq", ".[].databaseId"]).split("\n").filter(Boolean) : [];
   const jobs = ids.flatMap((id) => parseJobs(quiet("gh", ["run", "view", id, ...repoFlags, "--json", "jobs", "--jq", ".jobs"])) ?? []);
-  return { sha, jobs, state: stateOfSha(sha, ids.length, jobs, config.requiredChecks) };
+  return { sha, jobs, state: ciState(sha, ids.length, jobs, config.requiredChecks) };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

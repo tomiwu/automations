@@ -2,7 +2,7 @@
 # Pre-commit checks, in order: format, lint, typecheck, tests, coverage, CRAP.
 # It stops at the first failure and names it. Run it before each commit: bash scripts/precommit.sh
 # The repository has no formatter or linter package (Node 22 does the job), so:
-#   format = no whitespace errors in the diff (git diff --check) and no tab or CR in the tracked shell scripts
+#   format = no whitespace errors in the diff (git diff --check) and no CR line end in the tracked shell scripts
 #   lint   = bash -n on every shell script, and the privacy check (no personal data)
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1

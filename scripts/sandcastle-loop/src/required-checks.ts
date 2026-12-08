@@ -40,10 +40,10 @@ export function requiredState(jobs: Job[], required: string[]): CiState {
   return allReported && named.every(passed) ? "success" : "pending";
 }
 
-/** The CI state of one head SHA: `runIds` is the number of workflow runs on it, `jobs` are their jobs. */
-export function ciState(sha: string, runIds: number, jobs: Job[], required: string[]): CiState {
+/** The CI state of one head SHA: `runCount` is the number of workflow runs on it, `jobs` are their jobs. */
+export function ciState(sha: string, runCount: number, jobs: Job[], required: string[]): CiState {
   if (!sha) return "pending";
-  if (runIds === 0) return "none";
+  if (runCount === 0) return "none";
   return jobs.length ? requiredState(jobs, required) : "pending";
 }
 

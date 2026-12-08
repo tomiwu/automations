@@ -26,7 +26,8 @@ describe("parseWebhookFile", () => {
   it("reads the URL and the key, with or without quotes", () => {
     expect(parseWebhookFile(`# note\nLOOP_WEBHOOK_URL="https://hooks.example.com/loop"\nLOOP_WEBHOOK_KEY=${FAKE_KEY}\n`)).toEqual(config);
   });
-  it("is off without a key, without a URL or with a bad URL", () => {
+  it("is off without a key, without a URL or with a URL that is not https", () => {
+    expect(parseWebhookFile(`LOOP_WEBHOOK_URL=http://hooks.example.com/loop\nLOOP_WEBHOOK_KEY=${FAKE_KEY}`)).toBeUndefined();
     expect(parseWebhookFile(`LOOP_WEBHOOK_URL=https://hooks.example.com/loop`)).toBeUndefined();
     expect(parseWebhookFile(`LOOP_WEBHOOK_KEY=${FAKE_KEY}`)).toBeUndefined();
     expect(parseWebhookFile(`LOOP_WEBHOOK_URL=file:///etc/x\nLOOP_WEBHOOK_KEY=${FAKE_KEY}`)).toBeUndefined();

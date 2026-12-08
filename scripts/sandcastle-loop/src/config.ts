@@ -15,7 +15,7 @@ export interface LoopConfig {
   label: string;
   models: ModelSpec[];
   logDir: string;
-  /** The pid, lock, status and webhook files (not /tmp). */
+  /** The status and webhook files (not /tmp). */
   state: StatePaths;
   /** The GitHub jobs that must be `success` on the head SHA before a merge. */
   requiredChecks: string[];
@@ -121,7 +121,7 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string,
   };
 }
 
-/** The state files. LOOP_WEBHOOK_FILE moves the webhook file (URL and key) to another place outside .sandcastle/.env. */
+/** LOOP_WEBHOOK_FILE moves the webhook file (URL and key) to another place outside .sandcastle/.env. */
 function stateOf(env: Record<string, string | undefined>, repoName: string): StatePaths {
   const paths = statePaths(text(env, "LOOP_STATE_DIR", `/workspace/${repoName}-state`));
   return { ...paths, webhook: text(env, "LOOP_WEBHOOK_FILE", paths.webhook) };
