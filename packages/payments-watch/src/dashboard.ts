@@ -4,6 +4,7 @@ import { decidePayment } from "./decision.ts";
 import { formatAmount } from "./engine.ts";
 import { buildDashboard, type Dashboard, type DashboardRow } from "./dashboard-data.ts";
 import type { DashboardUser } from "./dashboard-config.ts";
+import { qrPreviewOf, type QrPreview, type QrSources } from "./dashboard-qr.ts";
 
 export interface DashboardDeps {
   storage: StorageAdapter;
@@ -130,6 +131,12 @@ function actionCell(context: Context, row: DashboardRow): string {
   return `<td>${decisionForm(context, row, "paid")}${decisionForm(context, row, "skip")}</td>`;
 }
 
+function qrCell(language: Language, preview: QrPreview | null): string {
+  if (!preview) return `<td>${escapeHtml(t(language, "dashboard.qr_unavailable"))}</td>`;
+  const alt = escapeHtml(t(language, "dashboard.qr_alt"));
+  return `<td><img src="${escapeHtml(preview.dataUrl)}" alt="${alt}" width="200" height="200"><br>${escapeHtml(preview.title)}</td>`;
+}
+
 function refundCell(language: Language, row: DashboardRow): string {
   return `<td>${row.refundCheck ? escapeHtml(t(language, "dashboard.refund_check")) : ""}</td>`;
 }
@@ -143,10 +150,11 @@ const paidCells = (language: Language, row: DashboardRow): string[] => [
   t(language, `dashboard.source.${row.amountSource}`),
 ];
 
-function viewHtml(context: Context, view: Dashboard): string {
+function viewHtml(context: Context, view: Dashboard, previews: readonly (QrPreview | null)[]): string {
   const lang = context.language;
+  const unpaidExtra = view.unpaid.map((row, index) => actionCell(context, row) + qrCell(lang, previews[index] ?? null));
   return [
-    section(lang, "dashboard.unpaid", [...ROW_HEAD, "dashboard.col.actions"], view.unpaid.map(rowCells), view.unpaid.map((row) => actionCell(context, row))),
+    section(lang, "dashboard.unpaid", [...ROW_HEAD, "dashboard.col.actions", "dashboard.col.qr"], view.unpaid.map(rowCells), unpaidExtra),
     section(lang, "dashboard.next_due", ROW_HEAD, view.nextDue.map(rowCells)),
     section(lang, "dashboard.paid", PAID_HEAD, view.paid.map((row) => paidCells(lang, row)), view.paid.map((row) => refundCell(lang, row))),
     section(lang, "dashboard.cancelled", ROW_HEAD, view.cancelled.map(rowCells)),
@@ -163,7 +171,9 @@ async function overview(context: Context): Promise<Response> {
   const [config, fees, payments] = await Promise.all([storage.loadConfig(familyId), storage.listFees(familyId), storage.listPayments(familyId)]);
   const today = localDate(now(), config.family.timezone);
   const view = buildDashboard({ children: config.children, fees, payments, today, timezone: config.family.timezone });
-  return html(page(context, viewHtml(context, view)));
+  const sources: QrSources = { fees, payments, children: config.children };
+  const previews = await Promise.all(view.unpaid.map((row) => qrPreviewOf(row.paymentId, sources)));
+  return html(page(context, viewHtml(context, view, previews)));
 }
 
 async function login(request: Request, context: Context): Promise<Response> {

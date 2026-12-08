@@ -2,6 +2,8 @@ import { createMemoryStorage } from "@automations/librus-data";
 import type { Fee } from "@automations/librus-data";
 import type { Config } from "@automations/shared";
 import { describe, expect, it } from "vitest";
+import { buildPaymentQr } from "./payment-qr.ts";
+import { pngDataUrl } from "./dashboard-qr.ts";
 import { handleDashboard, tokenDigest, type DashboardDeps } from "./dashboard.ts";
 
 const FAMILY = "00000000-0000-4000-8000-000000000001";
@@ -285,5 +287,52 @@ describe("Paid section details", () => {
     const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
     expect(body).toContain("Dashboard (&lt;b&gt;x&lt;/b&gt;)");
     expect(body).not.toContain("<b>x</b>");
+  });
+});
+
+describe("QR preview", () => {
+  const pending = async (d: DashboardDeps) => (await d.storage.listPayments(FAMILY)).find((payment) => payment.status === "pending")!;
+
+  it("shows the QR of a pending Payment, the same as the Notifier builds it, with the title rule", async () => {
+    const d = await deps();
+    const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
+    const { qr, title } = await buildPaymentQr(fee, await pending(d), "Child One");
+    expect(title).toBe("Example fee 02/2026");
+    expect(body).toContain(`src="${pngDataUrl(qr.png)}"`);
+    expect(body).toContain("Example fee 02/2026");
+    expect(body.match(/<img /g)).toHaveLength(1);
+  });
+
+  it("uses the payer ID and the first name in the title", async () => {
+    const d = await deps();
+    (d.storage as ReturnType<typeof createMemoryStorage>).setFee({ ...fee, payerId: "AB12CD34/2026" });
+    const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
+    expect(body).toContain("AB12CD34/2026 Child 02/2026");
+  });
+
+  it("shows no QR and no data without a session", async () => {
+    const d = await deps();
+    for (const cookie of ["", "payments_dashboard=adult-one.abc"]) {
+      const body = await (await handleDashboard(get("/", cookie), d, "")).text();
+      expect(body).not.toContain("data:image");
+      expect(body).not.toContain("<img");
+      expect(body).not.toContain("Example fee");
+    }
+  });
+
+  it("shows no QR for a paid Payment", async () => {
+    const d = await deps();
+    await d.storage.setPaymentStatus((await pending(d)).id, "paid", "adult-one");
+    const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
+    expect(body).not.toContain("<img");
+  });
+
+  it("keeps the page when the QR cannot be built", async () => {
+    const d = await deps();
+    (d.storage as ReturnType<typeof createMemoryStorage>).setFee({ ...fee, account: "00000000000000000000000000" });
+    const body = await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text();
+    expect(body).not.toContain("<img");
+    expect(body).toContain("No QR code");
+    expect(body).toContain("150.50");
   });
 });
