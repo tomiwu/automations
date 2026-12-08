@@ -87,6 +87,7 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 - `runPaymentsWatch` runs the Payment engine with a `FeeSource`, then delivers the Outbox to the Recipients. It gives the failure texts.
 - `./scheduled` (`src/entry/scheduled.ts`) is the job `scheduled-check`. It runs once a day at 08:00 UTC (cron is in UTC). It takes no input and rejects when a step failed.
 - `./configure` (`src/entry/configure.ts`) takes `{ supabaseUrl, familyId, credentialKey, dashboardReadJournal? }`. Only the owner calls it. `dashboardReadJournal` switches the Dashboard to the Journal (default `false`, the table).
+- `./set-dashboard-read-journal` (`src/entry/set-dashboard-read-journal.ts`) takes `{ dashboardReadJournal: true | false }` and nothing else. It reads the stored deployment config, changes only that flag and saves the config again. The other stored fields (including `credentialKey`) stay byte-identical, and the owner does not pass the key. It fails and writes nothing when the config is not set or the input is wrong. It returns only the new value, for example `{ "dashboardReadJournal": true }`. Only the owner calls it through Kody (the same access as `./configure`).
 - Only the entry files import the Kody runtime. The only Kody secret is `SUPABASE_KEY`. The delivery uses `TELEGRAM_BOT_TOKEN` through `@tomiwu/telegram`.
 
 ## Dashboard
@@ -129,8 +130,9 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 - `lastSavedAt` maps each Child ID to the time of the last `CheckCompleted` in `check:payments-watch:<childId>`, or `null` before the first check.
 - It never returns a bank account, NIP, title, recipient or source URL.
 - **Fetches:** the config, the payment heads and the check heads. This is 3 Supabase fetches. There is no organizer or Librus fetch.
-- The Dashboard reads the `payments` table by default. Set `dashboardReadJournal: true` in `./configure` after the December dual-write check passes and the owner confirms the switch (decisions P2/P3). Then the Dashboard uses the same Journal heads as this export. Migration `0019_payments_projection.sql` makes the `payments` table read-only for the watcher; the engine writes the Journal only.
+- The Dashboard reads the `payments` table by default. Set `dashboardReadJournal: true` with `./set-dashboard-read-journal` (no key needed; `./configure` also takes it) after the December dual-write check passes and the owner confirms the switch (decisions P2/P3). Then the Dashboard uses the same Journal heads as this export. Migration `0019_payments_projection.sql` makes the `payments` table read-only for the watcher; the engine writes the Journal only.
 
 ## Payments consistency
 
+- **Switch the flag.** After a December `./payments-consistency` run compares real payments, the owner calls `./set-dashboard-read-journal` with `{ dashboardReadJournal: true }`. To go back to the table, the owner calls it with `false`. The export changes no other field.
 - `./payments-consistency` (`src/entry/payments-consistency.ts`) is read-only. **Input:** `{ month }` (`YYYY-MM`). **Output:** `ok`, counts, `differenceCount` and `lines` (counts and each difference: stream, Payment id, field; no amounts and no personal data). It compares the Journal payment heads with the `payments` table for one month (`comparePaymentsForMonth` of `@automations/librus-data`). The owner can use the same check with `admin payments-consistency --family <id> --month YYYY-MM`.
