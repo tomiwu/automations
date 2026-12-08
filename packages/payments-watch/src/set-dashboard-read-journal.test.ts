@@ -23,13 +23,12 @@ function fakeStorage(initial?: unknown): KodyStorage & { data: Map<string, unkno
 vi.mock("kody:runtime", () => ({ packageContext: undefined, packageStorage: () => undefined }));
 
 describe("setDashboardReadJournal", () => {
-  it("uses the storage key of ./configure", async () => {
-    const shared = await import("@automations/shared/kody");
+  it("changes the config that ./configure saves and the watcher loads", async () => {
+    const { saveDeploymentConfig, loadDeploymentConfig } = await import("@automations/shared/kody");
     const storage = fakeStorage();
-    await setDashboardReadJournal(storage, { dashboardReadJournal: true }).catch(() => undefined);
-    await shared.saveDeploymentConfig(storage, { supabaseUrl: "https://example.supabase.co", familyId: "family-1", credentialKey: KEY });
-    expect([...storage.data.keys()]).toEqual([shared.DEPLOYMENT_CONFIG_KEY]);
-    expect(await setDashboardReadJournal(storage, { dashboardReadJournal: true })).toEqual({ dashboardReadJournal: true });
+    await saveDeploymentConfig(storage, { supabaseUrl: "https://example.supabase.co", familyId: "family-1", credentialKey: KEY });
+    await setDashboardReadJournal(storage, { dashboardReadJournal: true });
+    expect((await loadDeploymentConfig(storage)).dashboardReadJournal).toBe(true);
   });
 
   it("turns the flag on and returns only the new value", async () => {
@@ -76,7 +75,7 @@ describe("setDashboardReadJournal", () => {
     }
     await setDashboardReadJournal(fakeStorage("{" + KEY), { dashboardReadJournal: true }).catch((error: Error) => texts.push(error.message));
     await setDashboardReadJournal(fakeStorage(`[${KEY}]`), { dashboardReadJournal: true }).catch((error: Error) => texts.push(error.message));
-    texts.push(...logs.flatMap((spy) => spy.mock.calls.map((call) => call.join(" "))).filter((text) => !text.startsWith('{"dashboardReadJournal"')));
+    texts.push(...logs.flatMap((spy) => spy.mock.calls.map((call) => call.join(" "))));
     expect(texts.length).toBeGreaterThan(5);
     for (const text of texts) expect(text).not.toContain(KEY);
     vi.restoreAllMocks();
