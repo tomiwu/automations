@@ -37,6 +37,29 @@ function childrenWithEnabledFees(fees: readonly Fee[]): string[] {
   return [...new Set(fees.filter((fee) => fee.enabled).map((fee) => fee.childId))].sort();
 }
 
+function noPaymentHeadDiagnosis(
+  enabled: readonly Fee[],
+  month: string,
+  day: number,
+): DeploySmokeDiagnosis | undefined {
+  if (enabled.every((fee) => day < fee.notifyDay)) return "before_notify_day";
+  if (enabled.every((fee) => !configAmount(fee, month))) return "no_amount_for_month";
+  return undefined;
+}
+
+function feeSetupDiagnosis(
+  fees: readonly Fee[],
+  enabled: readonly Fee[],
+  month: string,
+  day: number,
+  paymentHeadCount: number,
+): DeploySmokeDiagnosis | undefined {
+  if (fees.length === 0) return "no_fee_rows";
+  if (enabled.length === 0) return "all_fees_disabled";
+  if (paymentHeadCount === 0) return noPaymentHeadDiagnosis(enabled, month, day);
+  return undefined;
+}
+
 function diagnose(
   fees: readonly Fee[],
   enabled: readonly Fee[],
@@ -47,12 +70,8 @@ function diagnose(
   enabledChildIds: readonly string[],
 ): DeploySmokeDiagnosis[] {
   const codes: DeploySmokeDiagnosis[] = [];
-  if (fees.length === 0) codes.push("no_fee_rows");
-  if (fees.length > 0 && enabled.length === 0) codes.push("all_fees_disabled");
-  if (enabled.length > 0 && paymentHeadCount === 0) {
-    if (enabled.every((fee) => day < fee.notifyDay)) codes.push("before_notify_day");
-    else if (enabled.every((fee) => !configAmount(fee, month))) codes.push("no_amount_for_month");
-  }
+  const setup = feeSetupDiagnosis(fees, enabled, month, day, paymentHeadCount);
+  if (setup) codes.push(setup);
   if (enabledChildIds.some((childId) => lastSavedAt[childId] === null)) codes.push("check_missing");
   return codes;
 }
