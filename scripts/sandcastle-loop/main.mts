@@ -30,11 +30,30 @@ import { issueText, nextIssue, type Exec } from "./src/issues.ts";
 import { withLock } from "./src/lock.ts";
 import { ModelOrder, withFallback } from "./src/models.ts";
 import { preflight } from "./src/preflight.ts";
-import { secretValuesFromEnv } from "./src/redact.ts";
+import { buildRedactor, secretValuesFromEnv } from "./src/redact.ts";
+import { ciState as stateOfSha, mergePlan, parseJobs, type CiState, type Job } from "./src/required-checks.ts";
 import { retrySync, retryingExec } from "./src/retry.ts";
+import { StatusFile } from "./src/state.ts";
+import { parseWebhookFile, sendEvent, type EventData, type LoopEvent } from "./src/webhook.ts";
 
 const config = loadConfig(process.env, process.cwd(), join(dirname(fileURLToPath(import.meta.url)), "prompts"));
 const repoFlags = config.repo ? ["--repo", config.repo] : [];
+
+// Status file (with last_progress_at) and events webhook. The URL and the key are in a file outside .sandcastle/.env.
+const status = new StatusFile(config.state.status, { pid: process.pid, repo: config.repo });
+const webhook = existsSync(config.state.webhook) ? parseWebhookFile(readFileSync(config.state.webhook, "utf8")) : undefined;
+const redact = buildRedactor([...secretValuesFromEnv(process.env), webhook?.key ?? ""]);
+const emit = (event: LoopEvent, data: EventData = {}) => sendEvent(webhook, event, { repo: config.repo, ...data }, {
+  fetch: (url, init) => fetch(url, init), redact, now: () => new Date(), log: console.log, timeoutMs: 10_000,
+});
+for (const name of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(name, (error) => {
+    console.error(redact(String(error instanceof Error ? error.stack : error)));
+    status.note("crashed");
+    void emit("loop_crashed", { message: String(error instanceof Error ? error.message : error).slice(0, 500) })
+      .finally(() => process.exit(1));
+  });
+}
 
 // "gh" and "git" in this file are the host commands LOOP_GH and LOOP_GIT (wrappers are allowed).
 const hostCommand = (cmd: string): string => (cmd === "gh" ? config.gh : cmd === "git" ? config.git : cmd);
@@ -120,30 +139,37 @@ async function runChecks(sandbox: sandcastle.Sandbox): Promise<{ ok: boolean; lo
   return { ok: r.exitCode === 0, log: `## checks (\`${config.checks}\`)\n${r.stdout}\n` };
 }
 
-// The token cannot read check rollups. Read the GitHub Actions runs for the PR head commit.
+// The token cannot read check rollups. Read the jobs of the GitHub Actions runs of the PR head commit.
 function headSha(url: string): string {
   return quiet("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]);
 }
 
-function ciState(url: string): "none" | "pending" | "success" | "failure" {
-  const out = quiet("gh", ["run", "list", ...repoFlags, "--commit", headSha(url), "--json", "status,conclusion"]);
-  let runs: { status: string; conclusion: string }[] = [];
-  try { runs = JSON.parse(out || "[]"); } catch { return "pending"; }
-  if (runs.length === 0) return "none";
-  if (runs.some((r) => r.status !== "completed")) return "pending";
-  return runs.every((r) => r.conclusion === "success" || r.conclusion === "skipped") ? "success" : "failure";
+interface CiSnapshot {
+  sha: string;
+  jobs: Job[];
+  state: CiState;
+}
+
+// The state of the required jobs on one exact head SHA.
+function ciSnapshot(url: string): CiSnapshot {
+  const sha = headSha(url);
+  const ids = sha ? quiet("gh", ["run", "list", ...repoFlags, "--commit", sha, "--json", "databaseId", "--jq", ".[].databaseId"]).split("\n").filter(Boolean) : [];
+  const jobs = ids.flatMap((id) => parseJobs(quiet("gh", ["run", "view", id, ...repoFlags, "--json", "jobs", "--jq", ".jobs"])) ?? []);
+  return { sha, jobs, state: stateOfSha(sha, ids.length, jobs, config.requiredChecks) };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function waitCi(url: string): Promise<boolean> {
+// Returns the verified head state when every required job is success. Returns undefined on a failure or a timeout.
+async function waitCi(url: string): Promise<CiSnapshot | undefined> {
   for (let i = 0; i < 120; i++) {
-    const state = ciState(url);
-    if (state === "success") return true;
-    if (state === "failure") return false;
+    const snapshot = ciSnapshot(url);
+    if (snapshot.state === "success") return snapshot;
+    if (snapshot.state === "failure") return undefined;
     await sleep(15_000);
   }
-  return false;
+  console.log(`Timeout: the required checks (${config.requiredChecks.join(", ")}) did not pass in 30 minutes.`);
+  return undefined;
 }
 
 function failedRunIds(url: string): string[] {
@@ -167,10 +193,10 @@ function failedCiLog(url: string): string {
 }
 
 // A failed CI can be a network error. Re-run the failed jobs one time before the fixer runs (LOOP_CI_RERUN=0 turns it off).
-async function rerunOnce(url: string): Promise<boolean> {
-  if (!config.ciRerun) return false;
+async function rerunOnce(url: string): Promise<CiSnapshot | undefined> {
+  if (!config.ciRerun) return undefined;
   const ids = failedRunIds(url);
-  if (!ids.length) return false;
+  if (!ids.length) return undefined;
   console.log(`CI failed for ${url}. Re-run the failed jobs one time before the fixer.`);
   for (const id of ids) tryStep("gh", ["run", "rerun", id, ...repoFlags, "--failed"]);
   await sleep(20_000);
@@ -206,13 +232,18 @@ async function groom(openTitles: string[]): Promise<string> {
   }
 }
 
-const idle = () => idleStep({
-  exec: sh, repo: config.repo, triageLabel: config.triageLabel, groom,
-  denylist: lines(config.denylistFile), secretValues: secretValuesFromEnv(process.env),
-  sleep: (ms) => sleep(ms).then(() => undefined), idleMs: config.idleMs, log: console.log,
-});
+const idle = async () => {
+  status.progress("idle");
+  await emit("loop_idle", { message: "No ready issue." });
+  return idleStep({
+    exec: sh, repo: config.repo, triageLabel: config.triageLabel, groom,
+    denylist: lines(config.denylistFile), secretValues: secretValuesFromEnv(process.env),
+    sleep: (ms) => sleep(ms).then(() => undefined), idleMs: config.idleMs, log: console.log,
+  });
+};
 
 const merged = new Set<number>();
+status.progress("start");
 console.log(`Models: ${config.models.map((m) => `${m.provider}:${m.model}`).join(", ")}`);
 
 for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
@@ -233,6 +264,7 @@ for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
   }
   console.log(`\n=== Iteration ${iteration}/${config.maxIterations}: issue #${issue.number} ${issue.title} ===\n`);
 
+  status.progress("implementing", { issue: issue.number });
   const text = issueText(sh, config.repo, issue.number);
   // Resume an open PR for this issue (for example after CI failed in an earlier run).
   const existing = JSON.parse(sh("gh", ["pr", "list", ...repoFlags, "--state", "open", "--json", "url,headRefName"]))
@@ -285,11 +317,13 @@ for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
     "--title", issue.title,
     "--body", `This PR implements #${issue.number}.\n\n${sh("git", ["log", "--reverse", "--format=%B", `main..${branch}`])}\n\nThe local checks pass: \`${config.checks}\`.\n\nCloses #${issue.number}`]);
   console.log(`PR: ${url}`);
+  status.progress("waiting for CI", { issue: issue.number, pr: url });
+  if (!existing) await emit("pr_opened", { issue: issue.number, pr: url });
   // Merge only when all GitHub Actions checks on the PR pass.
   let hasChecks = false;
   for (let wait = 0; wait < 12 && !hasChecks; wait++) {
     await sleep(15_000);
-    hasChecks = ciState(url) !== "none";
+    hasChecks = ciSnapshot(url).state !== "none";
   }
   if (!hasChecks) {
     console.log(`No CI checks started for ${url}. Do not merge. Stopping the loop.`);
@@ -301,10 +335,15 @@ for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
   for (let attempt = 0; attempt <= config.maxFixAttempts && !mergedOk; attempt++) {
     tryStep("gh", ["pr", "update-branch", url]);
     await sleep(20_000);
-    if (await waitCi(url) || (attempt === 0 && await rerunOnce(url))) {
-      mergedOk = tryStep("gh", ["pr", "merge", url, "--squash", "--delete-branch"]);
+    const verified = (await waitCi(url)) ?? (attempt === 0 ? await rerunOnce(url) : undefined);
+    if (verified) {
+      // Merge only when every required check on this exact head SHA is success. GitHub refuses the merge when the head changed.
+      const plan = mergePlan(url, verified.sha, verified.jobs, config.requiredChecks);
+      if (plan.ok) mergedOk = tryStep("gh", plan.args);
+      else console.log(`Refuse the merge of ${url}: ${plan.reason}.`);
       continue;
     }
+    await emit("ci_failed", { issue: issue.number, pr: url, message: `attempt ${attempt}` });
     if (attempt === config.maxFixAttempts) break;
     // CI failed. Give the CI log to the fixer agent, push the fix, and wait for CI again.
     console.log(`CI failed for ${url}. Run the fixer (attempt ${attempt + 1}).`);
@@ -329,8 +368,11 @@ for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
   const state = sh("gh", ["issue", "view", String(issue.number), ...repoFlags, "--json", "state", "--jq", ".state"]);
   if (state !== "CLOSED") sh("gh", ["issue", "close", String(issue.number), ...repoFlags, "--comment", `Merged in ${url}.`]);
   console.log(`Merged ${url}. Issue #${issue.number} is closed.`);
+  status.progress("merged", { issue: issue.number, pr: url });
   spawnSync(config.git, ["branch", "-D", branch]);
   merged.add(issue.number);
 }
 
 console.log("\nAll done.");
+status.progress("done");
+await emit("done", { exit_code: Number(process.exitCode ?? 0) });

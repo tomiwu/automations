@@ -11,7 +11,13 @@ cd /path/to/target-repo-checkout
 LOOP_REPO=owner/name /path/to/automations/scripts/sandcastle-loop.sh
 ```
 
-`sandcastle-loop.sh` takes a lock and a pid file per repository, sets `XDG_RUNTIME_DIR=/tmp/xdg-runtime-loop`, checks `LOOP_IMAGE`, and starts `main.mts` with `setsid nohup`. It removes `GH_TOKEN` and `GITHUB_TOKEN` from the environment of the loop. The log is `<LOOP_LOG_DIR>/<YYYYMMDD-HHMM>.log`. The link `current.log` points to the newest log.
+`sandcastle-loop.sh` takes a lock and a pid file per repository, sets `XDG_RUNTIME_DIR=/tmp/xdg-runtime-loop`, checks `LOOP_IMAGE`, and starts `main.mts` with `setsid nohup`. It removes the `GH_TOKEN` and `GITHUB_TOKEN` of the box, then loads the project PAT (the line `GH_TOKEN=` of `.sandcastle/.env`, read as text) for the doctor and the loop. The pid, lock and status files are in the state directory `<LOOP_STATE_DIR>` (default `/workspace/<repo name>-state`), not in `/tmp` and not in the log directory. The log is `<LOOP_LOG_DIR>/<YYYYMMDD-HHMM>.log`. The link `current.log` points to the newest log.
+
+## Merge gate, status and events
+
+- The loop squash-merges a PR only when every job of `LOOP_REQUIRED_CHECKS` has the conclusion `success` (a `skipped` job is allowed) on the exact head SHA. It reads the jobs of the workflow runs of that SHA, and runs `gh pr merge --squash --delete-branch --match-head-commit <sha>`. When the head changes, GitHub refuses the merge and the loop waits for the checks of the new head. There is no admin override.
+- `loop.status.json` has `pid`, `repo`, `state`, `issue`, `pr`, `started_at`, `updated_at` and `last_progress_at`. `last_progress_at` moves when the loop starts an issue, opens a PR, merges, idles or ends. It does not move on a poll.
+- Events (POST, JSON, signed): `pr_opened`, `ci_failed`, `loop_idle`, `loop_crashed`, `done`. A failed send never stops the loop and the log never shows the URL or the key.
 
 ## Sandbox image
 
@@ -72,7 +78,13 @@ To see the next issue and run no agent: `DRY_RUN=1 npx tsx scripts/sandcastle-lo
 | `LOOP_REPO` | the current git repository | `owner/name` of the repository |
 | `LOOP_LABEL` | `Sandcastle` | Label of the issues to work on |
 | `LOOP_MODELS` | `claude:claude-sonnet-5-5,cursor:composer-2.5,cursor:grok-4.5-high` | Ordered list `provider:model`. Providers: `claude` (Claude Code CLI), `cursor` (local Cursor `agent` CLI). See "Model fallback". |
-| `LOOP_LOG_DIR` | `/workspace/loops/<repo name>` | Directory for the logs, the lock and the pid file |
+| `LOOP_LOG_DIR` | `/workspace/loops/<repo name>` | Directory for the logs |
+| `LOOP_STATE_DIR` | `/workspace/<repo name>-state` | State directory (mode 700): `loop.pid`, `loop.lock`, `loop.status.json` (with `last_progress_at`) and `webhook.env` |
+| `LOOP_ENV_FILE` | `.sandcastle/.env` | Dotenv file with the project PAT as `GH_TOKEN`. The start script reads only that line. |
+| `LOOP_REQUIRED_CHECKS` | `build,sql,secrets` | GitHub Actions job names that must be `success` (or `skipped`) on the exact head SHA before the loop merges. The names are the job names of the check runs, so they must be the same as the required checks of the branch protection. |
+| `LOOP_WEBHOOK_FILE` | `<LOOP_STATE_DIR>/webhook.env` | Dotenv file with `LOOP_WEBHOOK_URL` and `LOOP_WEBHOOK_KEY` (not `.sandcastle/.env`). Without both values the webhook is off. |
+| `LOOP_WEBHOOK_URL` | in the webhook file | `https://` URL that receives the events |
+| `LOOP_WEBHOOK_KEY` | in the webhook file | HMAC key. The body is signed (`X-Loop-Signature: sha256=<hex>`); the key is never sent. The redaction filter masks the URL and the key. |
 | `LOOP_CHECKS` | `npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run crap` | Command that runs in the sandbox. Exit code 0 means the checks pass. |
 | `LOOP_IMAGE` | the Sandcastle default | Name of the Podman image for the sandbox |
 | `LOOP_SORT` | `priority,number` | Queue order. See below. |
