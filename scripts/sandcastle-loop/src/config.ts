@@ -1,6 +1,8 @@
 import { dirname, join } from "node:path";
 import { DEFAULT_SORT, parseSort, type SortKey } from "./queue.ts";
+import { DEFAULT_REQUIRED_CHECKS, parseRequired } from "./required-checks.ts";
 import { DEFAULT_RETRY_DELAYS, parseDelays, parseTransient } from "./retry.ts";
+import { statePaths, type StatePaths } from "./state.ts";
 
 export interface ModelSpec {
   provider: "claude" | "cursor";
@@ -13,6 +15,10 @@ export interface LoopConfig {
   label: string;
   models: ModelSpec[];
   logDir: string;
+  /** The status and webhook files (not /tmp). */
+  state: StatePaths;
+  /** The GitHub jobs that must be `success` on the head SHA before a merge. */
+  requiredChecks: string[];
   checks: string;
   image: string | undefined;
   sort: SortKey[];
@@ -101,6 +107,8 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string,
     label: text(env, "LOOP_LABEL", "Sandcastle"),
     models: parseModels(text(env, "LOOP_MODELS", DEFAULT_MODELS)),
     logDir: text(env, "LOOP_LOG_DIR", `/workspace/loops/${repoName}`),
+    state: stateOf(env, repoName),
+    requiredChecks: parseRequired(text(env, "LOOP_REQUIRED_CHECKS", DEFAULT_REQUIRED_CHECKS)),
     checks: text(env, "LOOP_CHECKS", DEFAULT_CHECKS),
     image: env.LOOP_IMAGE || undefined,
     sort: parseSort(text(env, "LOOP_SORT", DEFAULT_SORT)),
@@ -111,6 +119,12 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string,
     ...hostSettings(env, defaultPromptDir),
     ...idleSettings(env),
   };
+}
+
+/** LOOP_WEBHOOK_FILE moves the webhook file (URL and key) to another place outside .sandcastle/.env. */
+function stateOf(env: Record<string, string | undefined>, repoName: string): StatePaths {
+  const paths = statePaths(text(env, "LOOP_STATE_DIR", `/workspace/${repoName}-state`));
+  return { ...paths, webhook: text(env, "LOOP_WEBHOOK_FILE", paths.webhook) };
 }
 
 function idleMode(value: string | undefined): "groom" | "stop" {

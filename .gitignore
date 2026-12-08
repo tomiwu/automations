@@ -13,3 +13,6 @@ seed.json
 
 # Suspended package, removed from the code (#254). Never commit it again.
 packages/kradziejka/
+
+# The loop events webhook (URL and key). It belongs in the loop state directory, never in the repository.
+webhook.env

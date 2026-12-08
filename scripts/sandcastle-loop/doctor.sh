@@ -92,9 +92,9 @@ host_checks() {
     podman image exists "$LOOP_IMAGE" || fail "podman image exists $LOOP_IMAGE" "scripts/sandcastle-loop/build-image.sh"
     ok "image $LOOP_IMAGE"
   fi
-  env -u GH_TOKEN -u GITHUB_TOKEN $GH auth status >/dev/null 2>&1 || fail "gh auth status" "$GH auth login"
+  $GH auth status >/dev/null 2>&1 || fail "gh auth status" "$GH auth login"
   if [ -n "${LOOP_REPO:-}" ]; then
-    env -u GH_TOKEN -u GITHUB_TOKEN $GH repo view "$LOOP_REPO" --json name >/dev/null 2>&1 \
+    $GH repo view "$LOOP_REPO" --json name >/dev/null 2>&1 \
       || fail "gh repo view $LOOP_REPO" "$GH auth login (an account with access to $LOOP_REPO)"
   fi
   ok "gh auth"

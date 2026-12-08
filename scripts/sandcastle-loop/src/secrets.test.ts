@@ -61,6 +61,21 @@ describe("redact-filter with a failing podman", () => {
   });
 });
 
+describe("redact-filter with the webhook file", () => {
+  it("masks the webhook URL and key of LOOP_WEBHOOK_FILE", () => {
+    const dir = tempDir();
+    const hookFile = join(dir, "webhook.env");
+    writeFileSync(hookFile, "LOOP_WEBHOOK_URL=https://hooks.example.com/fake-path-77\nLOOP_WEBHOOK_KEY=fake-webhook-key-5551234\n");
+    const result = spawnSync(tsx, [join(root, "redact-filter.mts")], {
+      env: { ...linked(dir, ["node"]), LOOP_WEBHOOK_FILE: hookFile, REDACT_ENV_FILE: join(dir, "none.env") },
+      input: "post https://hooks.example.com/fake-path-77 key fake-webhook-key-5551234\n",
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(`post ${"[REDACTED]"} key ${"[REDACTED]"}\n`);
+  });
+});
+
 describe("check-no-secrets.sh", () => {
   const script = join(root, "check-no-secrets.sh");
 
@@ -90,24 +105,28 @@ describe("check-no-secrets.sh", () => {
 });
 
 // The start script runs the loop in the background. Wait until it ends, so the temp dir can go.
-function waitForLoop(logDir: string): void {
-  const pidFile = join(logDir, "loop.pid");
+function waitForLoop(stateDir: string): void {
+  const pidFile = join(stateDir, "loop.pid");
   if (existsSync(pidFile)) waitForExit(Number(readFileSync(pidFile, "utf8")));
 }
 
 describe("sandcastle-loop.sh", () => {
-  function start(doctor: string, installHooks = "") {
+  function start(doctor: string, installHooks = "", extraEnv: Record<string, string> = {}) {
     const dir = tempDir();
     const logDir = join(dir, "logs");
+    const stateDir = join(dir, "state");
     const marker = join(dir, "npx-called");
-    executable(join(dir, "npx"), `touch "${marker}"; exit 0`);
+    executable(join(dir, "npx"), `echo "GH_TOKEN=$GH_TOKEN" >"${dir}/npx-env"; touch "${marker}"; exit 0`);
     executable(join(dir, "doctor"), doctor);
     const result = spawnSync(join(scriptsDir, "sandcastle-loop.sh"), [], {
-      env: { ...linked(dir), LOOP_REPO: "owner/example", LOOP_LOG_DIR: logDir, LOOP_DOCTOR: join(dir, "doctor"), LOOP_INSTALL_HOOKS: installHooks },
+      env: {
+        ...linked(dir), LOOP_REPO: "owner/example", LOOP_LOG_DIR: logDir, LOOP_STATE_DIR: stateDir,
+        LOOP_ENV_FILE: join(dir, "missing.env"), LOOP_DOCTOR: join(dir, "doctor"), LOOP_INSTALL_HOOKS: installHooks, ...extraEnv,
+      },
       encoding: "utf8",
     });
-    waitForLoop(logDir);
-    return { result, logDir, marker, dir };
+    waitForLoop(stateDir);
+    return { result, logDir, stateDir, marker, dir };
   }
 
   it("creates the log file with mode 600", () => {
@@ -119,6 +138,33 @@ describe("sandcastle-loop.sh", () => {
     expect(existsSync(join(logDir, "current.log"))).toBe(true);
   });
 
+  it("keeps the pid, lock and status files in the state directory, not in the log directory", () => {
+    const { result, logDir, stateDir } = start("exit 0");
+    expect(result.status).toBe(0);
+    expect(readdirSync(stateDir).sort()).toEqual(["loop.lock", "loop.pid", "loop.status.json"]);
+    expect(readdirSync(logDir).filter((f) => /^loop\./.test(f))).toEqual([]);
+    expect(Number(readFileSync(join(stateDir, "loop.pid"), "utf8"))).toBeGreaterThan(0);
+    const status = JSON.parse(readFileSync(join(stateDir, "loop.status.json"), "utf8"));
+    expect(status).toMatchObject({ repo: "owner/example", state: "starting" });
+    expect(status.last_progress_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect((statSync(stateDir).mode & 0o777).toString(8)).toBe("700");
+  });
+
+  it("removes the GH_TOKEN of the box and loads the project PAT from the env file", () => {
+    const dir = tempDir();
+    const envFile = join(dir, "project.env");
+    writeFileSync(envFile, `OTHER_KEY=other-value-1\nGH_TOKEN="github_pat_FAKEPROJECT0123"\n`);
+    const { dir: runDir } = start("exit 0", "", { LOOP_ENV_FILE: envFile, GH_TOKEN: "ghp_FAKEBOXTOKEN0123" });
+    expect(readFileSync(join(runDir, "npx-env"), "utf8").trim()).toBe("GH_TOKEN=github_pat_FAKEPROJECT0123");
+  });
+
+  it("starts the loop without GH_TOKEN when the env file has no project PAT", () => {
+    const { result, dir } = start("exit 0", "", { GH_TOKEN: "ghp_FAKEBOXTOKEN0123" });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("no GH_TOKEN (project PAT)");
+    expect(readFileSync(join(dir, "npx-env"), "utf8").trim()).toBe("GH_TOKEN=");
+  });
+
   it("installs the git hooks before the loop starts", () => {
     const { result, dir, marker } = start("exit 0", 'touch "$LOOP_LOG_DIR/../hooks-installed"');
     expect(result.status).toBe(0);
@@ -127,10 +173,10 @@ describe("sandcastle-loop.sh", () => {
   });
 
   it("does not start the loop when the hook install fails", () => {
-    const { result, logDir, marker } = start("exit 0", "exit 1");
+    const { result, stateDir, marker } = start("exit 0", "exit 1");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("The hook install failed. The loop does not start.");
-    expect(existsSync(join(logDir, "loop.pid"))).toBe(false);
+    expect(existsSync(join(stateDir, "loop.pid"))).toBe(false);
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -141,17 +187,24 @@ describe("sandcastle-loop.sh", () => {
   });
 
   it("does not start the loop when the doctor fails", () => {
-    const { result, logDir, marker } = start('echo "DOCTOR FAIL: podman info -> fix: podman system migrate"; exit 1');
+    const { result, stateDir, marker } = start('echo "DOCTOR FAIL: podman info -> fix: podman system migrate"; exit 1');
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("DOCTOR FAIL: podman info");
     expect(result.stderr).toContain("The doctor failed. The loop does not start.");
-    expect(existsSync(join(logDir, "loop.pid"))).toBe(false);
+    expect(existsSync(join(stateDir, "loop.pid"))).toBe(false);
     expect(existsSync(marker)).toBe(false);
   });
 });
 
 describe("main.mts", () => {
   const main = readFileSync(join(root, "main.mts"), "utf8");
+
+  it("merges only with --match-head-commit through mergePlan, and keeps its state files outside /tmp", () => {
+    expect(main).toContain("mergePlan(");
+    expect(main).not.toContain('"--delete-branch"]');
+    expect(main).toContain("config.state.status");
+    expect(main).not.toMatch(/\/tmp\/[a-z-]*loop[a-z.-]*(pid|lock|status)/);
+  });
 
   it("has no `|| true` in the sandbox-ready hook and runs the doctor before the agents", () => {
     expect(main).not.toContain("|| true");
