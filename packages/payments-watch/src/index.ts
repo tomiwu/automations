@@ -1,3 +1,5 @@
+export { buildQrTitle } from "./qr-title.ts";
+export type { QrTitleInput } from "./qr-title.ts";
 export { buildZbpQr, buildZbpText, cleanField, isValidNip, isValidNrb } from "./zbp.ts";
 export type { ZbpInput, ZbpQr } from "./zbp.ts";
 export { createConfigFeeSource } from "./fee-source.ts";

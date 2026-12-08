@@ -143,6 +143,7 @@ const setFee: Command = async (flags, _positional, deps) => {
     organizer: required(flags, "organizer"),
     recipient_name: required(flags, "recipient-name"),
     title: required(flags, "title"),
+    payer_id: optional(flags, "payer-id") ?? null,
     amounts: parseAmounts(optional(flags, "amounts") ?? ""),
     source_url: optional(flags, "source-url") ?? null,
     account_id: optional(flags, "account-id") ?? null,

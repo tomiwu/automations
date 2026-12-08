@@ -212,6 +212,7 @@ export function createFakePostgrest(startTime: Date, expectedKey: string): FakeP
         nip: fee.nip,
         account: fee.account,
         title: fee.title,
+        payer_id: fee.payerId ?? null,
         due_day: fee.dueDay,
         notify_day: fee.notifyDay,
         reminder_day: fee.reminderDay,

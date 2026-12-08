@@ -7,6 +7,7 @@
 import type { Fee, OutboxEntry, Payment, StorageAdapter } from "@automations/librus-data";
 import type { Child, Config, Recipient } from "@automations/shared";
 import type { Notifier } from "./notifier.ts";
+import { buildQrTitle } from "./qr-title.ts";
 import { PAYMENT_KEY } from "./sent-journal.ts";
 import { buildZbpQr } from "./zbp.ts";
 
@@ -63,7 +64,8 @@ function dropReason(target: Target): string | undefined {
 
 async function send(deps: PaymentDeliveryDeps, target: Required<Target>): Promise<void> {
   const { fee, payment } = target;
-  const qr = await buildZbpQr({ nip: fee.nip ?? "", nrb: fee.account, amountGrosze: payment.amount, recipient: fee.recipientName, title: fee.title });
+  const title = buildQrTitle({ payerId: fee.payerId, childName: target.child.name, month: payment.month, feeTitle: fee.title });
+  const qr = await buildZbpQr({ nip: fee.nip ?? "", nrb: fee.account, amountGrosze: payment.amount, recipient: fee.recipientName, title });
   const messageId = await deps.notifier.sendPayment(target.recipient, { child: target.child, fee, payment, reminder: target.reminder }, qr);
   if (typeof messageId === "number") await storeMessageId(deps, target.entry.key, messageId);
 }
