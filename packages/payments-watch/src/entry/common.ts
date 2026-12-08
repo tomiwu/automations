@@ -25,17 +25,32 @@ export const telegramMessenger: Messenger = {
  * `host` lets an export count every fetch (Supabase, credentials and the services) with one counter.
  */
 export async function entryDeps(host: KodyHost = kodyHost) {
-  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false } = await loadDeploymentConfig(kodyStorage());
+  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false } =
+    await loadDeploymentConfig(kodyStorage());
   const supabase = { url: supabaseUrl, key: SUPABASE_KEY_PLACEHOLDER, fetch: host.fetch };
   const resolve = createCredentialResolver(createSupabaseCredentialStore(supabase), await importCredentialKey(credentialKey), familyId);
   const runtime = createKodyRuntime(host, resolve);
-  return { runtime, storage: createSupabaseStorage(supabase), familyId, paymentPhotos, counters: kodyStorage() };
+  return {
+    runtime,
+    storage: createSupabaseStorage(supabase),
+    familyId,
+    paymentPhotos,
+    journalPrimary: dashboardReadJournal,
+    counters: kodyStorage(),
+  };
 }
 
 /** Dependencies for the Dashboard app: the storage, the Family and the allowlist from the package storage. */
 export async function dashboardDeps(): Promise<DashboardDeps> {
-  const { storage, familyId } = await entryDeps();
-  return { storage, familyId, allowlist: await loadDashboardAllowlist(kodyStorage()), now: () => new Date() };
+  const { storage, familyId, journalPrimary = false } = await entryDeps();
+  return {
+    storage,
+    familyId,
+    allowlist: await loadDashboardAllowlist(kodyStorage()),
+    now: () => new Date(),
+    readJournal: journalPrimary,
+    journalPrimary,
+  };
 }
 
 /** Calls the bot API through the external `telegram` package. The token stays in the Kody secret. */

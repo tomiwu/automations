@@ -1,6 +1,8 @@
 import {
   checkCompletedForPayments,
+  paymentIdForStream,
   paymentStream,
+  paymentsFromJournalHeads,
   planPaymentCancelled,
   planPaymentDue,
   planPaymentReappeared,
@@ -23,11 +25,14 @@ export interface PaymentRun {
   now: Date;
   /** Where the counters of the Organizer cancel are kept. Without it, no Payment is cancelled for an Organizer page. */
   counters?: CounterStore;
+  /** When true, the watcher writes the Journal only (the `payments` table is read-only). */
+  journalPrimary?: boolean;
 }
 
 interface RunContext {
   storage: StorageAdapter;
   config: Config;
+  journalPrimary: boolean;
   day: number;
   month: string;
   /** The heads of the `payment:` streams of the Family, read once. */
@@ -101,15 +106,19 @@ function journalState(stored: Payment, found: FeeAmount, head: JournalEvent | un
  * Plans the Journal event of a pending Payment and sets the projection to the amount that was found.
  * Returns the Payment as the Notifications must show it.
  */
+async function syncPendingAmount(context: RunContext, stored: Payment, next: Payment): Promise<Payment> {
+  if (next.amount === stored.amount && next.amountSource === stored.amountSource) return stored;
+  if (!context.journalPrimary) await context.storage.updatePendingAmount(stored.id, next.amount, next.amountSource);
+  return { ...stored, amount: next.amount, amountSource: next.amountSource };
+}
+
 async function journalPayment(context: RunContext, fee: Fee, stored: Payment, found: FeeAmount): Promise<Payment> {
   if (stored.status !== "pending") return stored;
   const head = context.heads.get(paymentStream(fee.childId, fee.id, stored.month));
   const next = journalState(stored, found, head);
   const event = await planPaymentDue(head, fee, next);
   if (event) context.events.push(event);
-  if (next.amount === stored.amount && next.amountSource === stored.amountSource) return stored;
-  await context.storage.updatePendingAmount(stored.id, next.amount, next.amountSource);
-  return { ...stored, amount: next.amount, amountSource: next.amountSource };
+  return syncPendingAmount(context, stored, next);
 }
 
 /** The head to cancel: the stored head, or a `PaymentDue` (appended first) for a Payment made before the Journal. */
@@ -132,7 +141,7 @@ async function cancelDisabled(context: RunContext, fee: Fee): Promise<void> {
   const event = base && (await planPaymentCancelled(base, "fee_disabled", context.now));
   if (!event) return;
   context.events.push(event);
-  await context.storage.cancelPendingPayment(payment.id);
+  if (!context.journalPrimary) await context.storage.cancelPendingPayment(payment.id);
 }
 
 /** Keeps the page reading of a Fee that already has a Payment this month. A new Payment has nothing to cancel. */
@@ -155,7 +164,7 @@ async function cancelOrganizer(context: RunContext, { watched, reason, evidence 
   const event = base && (await planPaymentCancelled(base, reason, context.now, evidence));
   if (!event) return;
   context.events.push(event);
-  await context.storage.cancelPendingPayment(payment.id);
+  if (!context.journalPrimary) await context.storage.cancelPendingPayment(payment.id);
 }
 
 /**
@@ -164,6 +173,7 @@ async function cancelOrganizer(context: RunContext, { watched, reason, evidence 
  */
 async function flagRefund(context: RunContext, { watched }: CancelDue): Promise<void> {
   const { fee, payment } = watched;
+  if (context.journalPrimary) return;
   if (!(await context.storage.flagRefundCheck(payment.id, context.now))) return;
   const child = context.config.children.find((candidate) => candidate.id === fee.childId);
   for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
@@ -182,7 +192,7 @@ async function reappear(context: RunContext, { fee, payment }: Watched): Promise
   const event = head && (await planPaymentReappeared(head));
   if (!event) return;
   context.events.push(event);
-  await context.storage.reopenCancelledPayment(payment.id);
+  if (!context.journalPrimary) await context.storage.reopenCancelledPayment(payment.id);
 }
 
 /** A paid Payment gets the refund-check flag. A pending Payment is cancelled. */
@@ -218,16 +228,40 @@ async function prepareDueFee(context: RunContext, fee: Fee): Promise<boolean> {
   return isDue(context, fee);
 }
 
-async function applyDuePayment(context: RunContext, fee: Fee, found: FeeAmount, settled: boolean): Promise<void> {
-  const existing = context.payments.find((item) => item.feeId === fee.id && item.month === context.month);
-  if (existing && existing.status !== "pending") return;
-  const stored = await context.storage.upsertPayment({
+function draftPayment(context: RunContext, fee: Fee, found: FeeAmount): Payment {
+  return {
+    id: paymentIdForStream(paymentStream(fee.childId, fee.id, context.month)),
+    familyId: fee.familyId,
+    feeId: fee.id,
+    month: context.month,
+    amount: found.amount,
+    amountSource: found.source,
+    status: "pending",
+    notifiedAt: null,
+    remindedAt: null,
+    decidedAt: null,
+    decidedBy: null,
+    refundCheckAt: null,
+    createdAt: context.now,
+  };
+}
+
+async function storedForDue(context: RunContext, fee: Fee, found: FeeAmount, existing: Payment | undefined): Promise<Payment> {
+  if (existing) return existing;
+  if (context.journalPrimary) return draftPayment(context, fee, found);
+  return context.storage.upsertPayment({
     familyId: fee.familyId,
     feeId: fee.id,
     month: context.month,
     amount: found.amount,
     amountSource: found.source,
   });
+}
+
+async function applyDuePayment(context: RunContext, fee: Fee, found: FeeAmount, settled: boolean): Promise<void> {
+  const existing = context.payments.find((item) => item.feeId === fee.id && item.month === context.month);
+  if (existing && existing.status !== "pending") return;
+  const stored = await storedForDue(context, fee, found, existing);
   const payment = await journalPayment(context, fee, stored, found);
   if (settled) context.settled.push(fee);
   else await notifyPayment(context, fee, payment);
@@ -306,14 +340,19 @@ export async function runPayments(run: PaymentRun): Promise<void> {
   const today = localDate(run.now, config.family.timezone);
   const fees = await run.storage.listFees(run.familyId);
   const heads = await run.storage.listHeads(run.familyId, { kinds: ["payment"] });
+  const journalPrimary = run.journalPrimary ?? false;
+  const needPayments = journalPrimary || fees.some((fee) => !fee.enabled || (run.counters && fee.sourceUrl));
+  const tablePayments = needPayments ? await run.storage.listPayments(run.familyId) : [];
+  const payments = journalPrimary ? paymentsFromJournalHeads(heads, fees, run.familyId, tablePayments) : tablePayments;
   const context: RunContext = {
     storage: run.storage,
     config,
+    journalPrimary,
     day: Number(today.slice(8)),
     month: today.slice(0, 7),
     heads: new Map(heads.map((head) => [head.stream, head])),
     events: [],
-    payments: fees.some((fee) => !fee.enabled || (run.counters && fee.sourceUrl)) ? await run.storage.listPayments(run.familyId) : [],
+    payments,
     watched: [],
     settled: [],
     now: run.now,

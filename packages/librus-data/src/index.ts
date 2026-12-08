@@ -29,6 +29,14 @@ export type { CredentialStore, SupabaseCredentialStoreOptions } from "./credenti
 export { checkEvent, contentHash, monthRange, planEvents, projectHeads, projectStream } from "./journal.ts";
 export { checkCompletedForPayments, paymentPayload, paymentStream, planPaymentCancelled, planPaymentDecision, planPaymentDue, planPaymentReappeared, planPaymentSent } from "./payment-journal.ts";
 export type { PaymentCancelReason, PaymentDecision, PaymentInput, PaymentSent } from "./payment-journal.ts";
-export { COMPARED_FIELDS, comparePaymentsProjection, projectionRows } from "./payments-consistency.ts";
+export {
+  COMPARED_FIELDS,
+  comparePaymentsForMonth,
+  comparePaymentsProjection,
+  paymentHeadsForMonth,
+  projectionRows,
+  projectionRowsForMonth,
+} from "./payments-consistency.ts";
 export type { PaymentDifference, PaymentHead, ProjectionRow } from "./payments-consistency.ts";
+export { paymentIdForStream, paymentsFromJournalHeads } from "./journal-payments.ts";
 export type { Classifier, Observed, PlanInput, StreamState } from "./journal.ts";

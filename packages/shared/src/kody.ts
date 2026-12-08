@@ -72,13 +72,15 @@ export interface DeploymentConfig {
   activenowCacheHours?: number;
   /** payments-watch: send the Payment Notifications and reminders as QR photos with Paid and Skip. Optional; default false (text). */
   paymentPhotos?: boolean;
+  /** payments-watch: the Dashboard reads the Journal payment heads, not the `payments` table. Optional; default false (table). */
+  dashboardReadJournal?: boolean;
   /** Fetches that the watchers keep free in the week for the time-critical jobs. Optional; the default is 150. */
   fetchReserve?: number;
 }
 
 export const DEPLOYMENT_CONFIG_KEY = "deployment-config";
 
-const CONFIG_KEYS = new Set(["supabaseUrl", "familyId", "credentialKey", "activenowCacheHours", "fetchReserve", "paymentPhotos"]);
+const CONFIG_KEYS = new Set(["supabaseUrl", "familyId", "credentialKey", "activenowCacheHours", "fetchReserve", "paymentPhotos", "dashboardReadJournal"]);
 
 function configObject(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("The config must be an object.");
@@ -134,6 +136,12 @@ function photosOf(value: unknown): { paymentPhotos?: boolean } {
   return { paymentPhotos: value };
 }
 
+function journalReadOf(value: unknown): { dashboardReadJournal?: boolean } {
+  if (value === undefined) return {};
+  if (typeof value !== "boolean") throw new Error("dashboardReadJournal must be true or false.");
+  return { dashboardReadJournal: value };
+}
+
 /** Validates a deployment config. Unknown keys are rejected. */
 export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
   const config = configObject(raw);
@@ -143,6 +151,7 @@ export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
     credentialKey: keyOf(config.credentialKey),
     ...hoursOf(config.activenowCacheHours),
     ...photosOf(config.paymentPhotos),
+    ...journalReadOf(config.dashboardReadJournal),
     ...reserveOf(config.fetchReserve),
   };
 }

@@ -417,6 +417,12 @@ describe("payments-consistency", () => {
     ]);
     expect(out.join("\n")).not.toContain("15050");
   });
+
+  it("filters one month with --month", async () => {
+    const { deps, out } = seeded([{ stream, payload }]);
+    await runAdmin(["payments-consistency", "--family", "f1", "--month", "2026-12"], deps);
+    expect(out[0]).toBe("Month 2026-12: table 1, Journal 1, differences: 0");
+  });
 });
 
 describe("add-day-off and remove-day-off", () => {

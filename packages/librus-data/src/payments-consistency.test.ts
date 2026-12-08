@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { comparePaymentsProjection, projectionRows, type PaymentHead, type ProjectionRow } from "./payments-consistency.ts";
+import {
+  comparePaymentsForMonth,
+  comparePaymentsProjection,
+  projectionRows,
+  type PaymentHead,
+  type ProjectionRow,
+} from "./payments-consistency.ts";
 import type { Payment } from "./storage.ts";
 
 const STREAM = "payment:c1:f1:2026-12";
@@ -41,6 +47,20 @@ describe("comparePaymentsProjection", () => {
     expect(comparePaymentsProjection([other, lesson], [row])).toEqual([
       { stream: STREAM, paymentId: "p1", problem: "missing_head" },
       { stream: other.stream, paymentId: null, problem: "missing_row" },
+    ]);
+  });
+});
+
+describe("comparePaymentsForMonth", () => {
+  it("counts and compares one month only", () => {
+    const november: PaymentHead = { stream: "payment:c1:f1:2026-11", payload: { month: "2026-11", status: "paid" } };
+    expect(comparePaymentsForMonth([head, november], [row], "2026-12")).toEqual({
+      journalCount: 1,
+      tableCount: 1,
+      differences: [],
+    });
+    expect(comparePaymentsForMonth([head, november], [row], "2026-11").differences).toEqual([
+      { stream: november.stream, paymentId: null, problem: "missing_row" },
     ]);
   });
 });
