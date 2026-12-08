@@ -27,13 +27,13 @@ function firstName(name: string): string {
 }
 
 /** Cuts the head so that the month at the end stays complete. */
-function fit(head: string, tail: string): string {
-  const room = TITLE_MAX - (tail === "" ? 0 : tail.length + 1);
-  return [cleanField(head, room), tail].filter(Boolean).join(" ");
+function fit(head: string, month: string): string {
+  if (month === "") return cleanField(head, TITLE_MAX);
+  return `${cleanField(head, TITLE_MAX - month.length - 1)} ${month}`.trim();
 }
 
 export function buildQrTitle(input: QrTitleInput): string {
   const payerId = cleanField(input.payerId ?? "", TITLE_MAX);
-  const head = payerId === "" ? input.feeTitle : `${payerId} ${cleanField(firstName(input.childName), TITLE_MAX)}`;
+  const head = payerId === "" ? input.feeTitle : `${payerId} ${firstName(input.childName)}`;
   return fit(head, monthLabel(input.month));
 }
