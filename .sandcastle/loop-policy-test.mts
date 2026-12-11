@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CURSOR_FALLBACK_MODELS, CURSOR_REVIEW_MODEL_DEFAULT, buildAgentChain, cursorFallbackModels, cursorReviewModel, isForbiddenModel, modelFamily,
   agentBeforePhase, effortFor, isFormatOnlyFailure, limitWait, nextAgentAfterStall, parseResetAt, phaseOfName, sleepUntil, stallKind, writeStatus,
 } from "./loop-policy.mts";
 
@@ -71,6 +72,40 @@ check("effort: env override", effortFor("reviewer", { EFFORT_REVIEWER: "xhigh" }
 check("effort: bad env value ignored", effortFor("fixer", { EFFORT_FIXER: "turbo" }) === "medium");
 check("phase: fixer with fmt log -> fixer-format", phaseOfName("fixer-1", fmtLog) === "fixer-format");
 check("phase: fixer with test log -> fixer", phaseOfName("fixer-2", testLog) === "fixer");
+
+// #310: project-blueprint v0.4 model selection (the owner, 2026-12-11).
+const v04 = ["gemini-4-hydrogen-medium", "gpt-6-luna-medium", "claude-haiku-5-5-medium", "gemini-4-neon-medium", "gpt-6.1-sol-medium", "claude-sonnet-5-5-medium", "claude-opus-5-5-medium"];
+check("v0.4: default Cursor fallback order", JSON.stringify(CURSOR_FALLBACK_MODELS) === JSON.stringify(v04), CURSOR_FALLBACK_MODELS.join(","));
+check("v0.4: no env -> defaults", JSON.stringify(cursorFallbackModels({})) === JSON.stringify(v04));
+const claudeOnly = ["claude-sonnet-5-5"];
+const def = buildAgentChain({ claudeModels: claudeOnly, cursorModels: cursorFallbackModels({}), cursorReady: true, cursorFirst: false });
+check("v0.4: default chain is Claude first, then the Cursor fallback order",
+  def.join(" -> ") === ["Claude Code (claude-sonnet-5-5)", ...v04.map((m) => `Cursor CLI (${m})`)].join(" -> "), def.join(" -> "));
+const cur = buildAgentChain({ claudeModels: claudeOnly, cursorModels: cursorFallbackModels({}), cursorReady: true, cursorFirst: true });
+check("v0.4: AGENT=cursor puts the Cursor fallback order first, then Claude", cur[0] === "Cursor CLI (gemini-4-hydrogen-medium)" && cur.at(-1) === "Claude Code (claude-sonnet-5-5)" && cur.length === 8);
+check("v0.4: no Cursor key or CURSOR_FALLBACK=0 -> Claude only", buildAgentChain({ claudeModels: claudeOnly, cursorModels: v04, cursorReady: false, cursorFirst: false }).join() === "Claude Code (claude-sonnet-5-5)");
+const claudeLimit = "You've hit your 5-hour limit · resets 1:30pm (UTC)";
+check("v0.4: Claude limit -> first Cursor fallback (Hydrogen)", def[nextAgentAfterStall(def, 0, claudeLimit)] === "Cursor CLI (gemini-4-hydrogen-medium)");
+check("v0.4: Hydrogen stall -> Luna", def[nextAgentAfterStall(def, 1, "usage limit")] === "Cursor CLI (gpt-6-luna-medium)");
+check("v0.4: Luna stall -> Haiku 5.5", def[nextAgentAfterStall(def, 2, "usage limit")] === "Cursor CLI (claude-haiku-5-5-medium)");
+check("v0.4: back to Claude after the reset", agentBeforePhase(def, 3, now - 1, now) === 0);
+check("v0.4: stay on the fallback before the reset", agentBeforePhase(def, 3, now + 60_000, now) === 3);
+const banned = /composer|grok|-fast\b|fable/i;
+check("v0.4: defaults have no composer, grok, -fast or fable", ![...CURSOR_FALLBACK_MODELS, CURSOR_REVIEW_MODEL_DEFAULT, ...def].some((m) => banned.test(m)));
+for (const m of ["composer-2.5", "composer-2.5-fast", "grok-4.7-high", "cursor-grok-4.6-high", "gpt-6-luna-medium-fast", "claude-fable-5-2"])
+  check(`v0.4: forbidden model ${m}`, isForbiddenModel(m));
+check("v0.4: allowed models are not forbidden", v04.every((m) => !isForbiddenModel(m)));
+const throws = (env: Record<string, string>) => { try { cursorFallbackModels(env); return false; } catch { return true; } };
+check("v0.4: CURSOR_MODEL=composer-2.5 throws", throws({ CURSOR_MODEL: "composer-2.5" }));
+check("v0.4: CURSOR_MODELS with a -fast id throws", throws({ CURSOR_MODELS: "gemini-4-hydrogen-medium,gpt-6-luna-medium-fast" }));
+check("v0.4: CURSOR_REVIEW_MODEL=grok-4.7-high throws", throws({ CURSOR_REVIEW_MODEL: "grok-4.7-high" }));
+check("v0.4: CURSOR_MODELS override", cursorFallbackModels({ CURSOR_MODELS: "gpt-6-luna-high, gemini-4-hydrogen-high" }).join() === "gpt-6-luna-high,gemini-4-hydrogen-high");
+check("v0.4: legacy CURSOR_MODEL allowed id goes first", cursorFallbackModels({ CURSOR_MODEL: "gpt-6-luna-medium" })[0] === "gpt-6-luna-medium");
+check("v0.4: model family drops the effort", modelFamily("claude-sonnet-5-5-medium") === "claude-sonnet-5-5" && modelFamily("claude-haiku-5-5-thinking-high") === "claude-haiku-5-5");
+check("v0.4: Cursor reviewer differs from a Hydrogen author", cursorReviewModel("gemini-4-hydrogen-medium") === "gpt-6.1-sol-medium");
+check("v0.4: Cursor reviewer differs from a Sol author", cursorReviewModel("gpt-6.1-sol-medium") === "gemini-4-neon-medium");
+check("v0.4: Cursor reviewer is never the author", v04.every((m) => modelFamily(cursorReviewModel(m)) !== modelFamily(m)));
+check("v0.4: Cursor reviewer default is allowed", !banned.test(CURSOR_REVIEW_MODEL_DEFAULT) && !banned.test(cursorReviewModel("gpt-6.1-sol-high")));
 
 const dir = mkdtempSync(join(tmpdir(), "loop-policy-"));
 const f = join(dir, "status.json");
