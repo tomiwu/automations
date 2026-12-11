@@ -169,3 +169,67 @@ export function writeStatus(file: string, status: LoopStatus): void {
 }
 
 export const modelOfLabel = (label: string) => label.match(/\(([^)]+)\)/)?.[1] ?? label;
+
+// ---------- Model selection (project-blueprint v0.4, the owner 2026-12-11), #310 ----------
+
+// Cursor CLI fallback models, in order: Gemini 4 Hydrogen, GPT-6 Luna, Haiku 5.5, then the stronger
+// set (Gemini 4 Neon, GPT-6.1-Sol, Sonnet 5.5, Opus 5.5). Medium effort. Ids from `agent --list-models`.
+export const CURSOR_FALLBACK_MODELS: readonly string[] = [
+  "gemini-4-hydrogen-medium",
+  "gpt-6-luna-medium",
+  "claude-haiku-5-5-medium",
+  "gemini-4-neon-medium",
+  "gpt-6.1-sol-medium",
+  "claude-sonnet-5-5-medium",
+  "claude-opus-5-5-medium",
+];
+// Review model on the Cursor CLI. It must differ from the author model.
+export const CURSOR_REVIEW_MODEL_DEFAULT = "gpt-6.1-sol-medium";
+// Review model on the Cursor CLI when the author is the default review model.
+export const CURSOR_REVIEW_MODEL_ALT = "gemini-4-neon-medium";
+
+// Models that the loop must not use: Composer 2.5 (any variant), Grok 4.7 (not recommended), any
+// `-fast` id (FAST mode only when latency matters), and claude-fable (the owner, 2026-11-21).
+export const isForbiddenModel = (model: string): boolean => /composer|grok|-fast\b|fable/i.test(model.trim());
+
+// The Cursor fallback list: CURSOR_MODELS (comma list), else the legacy CURSOR_MODEL as the first
+// model followed by the other defaults, else the defaults. Throws on a forbidden model.
+export function cursorFallbackModels(env: Record<string, string | undefined> = process.env): string[] {
+  const list = (env.CURSOR_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+  const first = (env.CURSOR_MODEL ?? "").trim();
+  const models = list.length ? list
+    : first ? [first, ...CURSOR_FALLBACK_MODELS.filter((m) => m !== first)]
+    : [...CURSOR_FALLBACK_MODELS];
+  const bad = [...models, env.CURSOR_REVIEW_MODEL ?? ""].filter((m) => m && isForbiddenModel(m));
+  if (bad.length) throw new Error(`Forbidden loop model: ${bad.join(", ")}. Use the blueprint v0.4 fallback models.`);
+  return [...new Set(models)];
+}
+
+export const cursorLabel = (model: string) => `Cursor CLI (${model})`;
+export const claudeLabel = (model: string) => `Claude Code (${model})`;
+
+export interface ChainOptions {
+  claudeModels: string[];
+  cursorModels: string[];
+  cursorReady: boolean;
+  cursorFirst: boolean;
+}
+
+// Agent chain labels. Default: Claude Code first, then the Cursor CLI fallback models.
+// cursorFirst (AGENT=cursor): the Cursor CLI models first, then Claude Code.
+export function buildAgentChain(o: ChainOptions): string[] {
+  const claude = o.claudeModels.map(claudeLabel);
+  const cursor = o.cursorReady ? o.cursorModels.map(cursorLabel) : [];
+  return o.cursorFirst && cursor.length ? [...cursor, ...claude] : [...claude, ...cursor];
+}
+
+// The model family of a model id, without the provider prefix and the effort suffix.
+export function modelFamily(model: string): string {
+  return model.trim().replace(/^cursor-/, "").replace(/-(?:thinking-)?(?:none|minimal|low|medium|high|xhigh|max)$/, "");
+}
+
+// Review model on the Cursor CLI: the configured review model, or the alternative when it is the author model.
+export function cursorReviewModel(authorModel: string, reviewModel = CURSOR_REVIEW_MODEL_DEFAULT): string {
+  if (modelFamily(authorModel) !== modelFamily(reviewModel)) return reviewModel;
+  return modelFamily(authorModel) === modelFamily(CURSOR_REVIEW_MODEL_ALT) ? CURSOR_REVIEW_MODEL_DEFAULT : CURSOR_REVIEW_MODEL_ALT;
+}

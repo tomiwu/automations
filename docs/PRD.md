@@ -172,6 +172,8 @@ Goal: the scheduled Kody jobs save to Supabase all data that the calendar sync n
 | Exports | extend `./events`; new exports | new exports `./stored-lessons`, `./stored-sessions`, `./stream-history` | Different shapes; `./events` keeps its output. |
 | Freshness | timestamp of last change; check event | `CheckCompleted` event each pass | Without a change there is no event, so "last change" cannot show staleness. |
 | Homework window | 14 days ahead only; as the Watcher reads it | as the Watcher reads it (7 days back, all ahead) | No extra Librus request. |
+| Sandcastle loop models (2026-12-11, source: project-blueprint v0.4 "Model selection", #310) | Claude Code only; Claude Code with a Cursor fallback | Claude Code first (`claude-sonnet-5-5` from the start script, reviewer `claude-opus-5-5`). On a Claude limit, the Cursor CLI fallback models in this order: `gemini-4-hydrogen-medium`, `gpt-6-luna-medium`, `claude-haiku-5-5-medium`, then the stronger set `gemini-4-neon-medium`, `gpt-6.1-sol-medium`, `claude-sonnet-5-5-medium`, `claude-opus-5-5-medium`. The loop goes back to Claude Code after the reset (`agentBeforePhase`). | the owner, 2026-12-11: do not wait idle on a Claude limit. Never Composer 2.5, Grok 4.7, a `-fast` id or claude-fable. |
+| Sandcastle reviewer on the Cursor CLI (2026-12-11, source: project-blueprint v0.4, #310) | same model as the author; a different allowed model | `CURSOR_REVIEW_MODEL`, default `gpt-6.1-sol-medium`. When the author is GPT-6.1 Sol, the reviewer is `gemini-4-neon-medium`. | The reviewer stays a different model than the author. |
 
 ## Code factory
 

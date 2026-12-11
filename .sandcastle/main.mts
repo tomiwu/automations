@@ -14,7 +14,8 @@
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts                (default: Claude Code, Sonnet 5.5)
-//   AGENT=cursor MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts   (option: Cursor, Composer 2.5 Fast)
+//   AGENT=cursor MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts   (option: Cursor CLI first, blueprint v0.4 fallback models)
+//   PRINT_AGENT_CHAIN=1 npx tsx .sandcastle/main.mts              (print the "Agent chain:" line and stop; no agent, no GitHub call)
 //   DRY_RUN=1 npx tsx .sandcastle/main.mts                        (print the next issue and the packages, run no agent)
 // If the Cursor agent fails because of credits or limits, the loop changes to Claude.
 //
@@ -28,6 +29,13 @@
 //   of the changed workspaces pass. One forced retry (stop_hook_active).
 // - Effort per phase (EFFORT_<PHASE>), REVIEW_MODEL for the reviewer (default claude-opus-5-5).
 // - Status file STATUS_FILE (JSON: phase, model, issue, startedAt, lastOutputAt).
+//
+// Model selection (project-blueprint v0.4, the owner 2026-12-11, #310):
+// - Claude Code is the primary agent. On a Claude limit, the loop changes to the Cursor CLI fallback
+//   models in this order: Gemini 4 Hydrogen, GPT-6 Luna, Haiku 5.5, then Gemini 4 Neon, GPT-6.1-Sol,
+//   Sonnet 5.5, Opus 5.5. It goes back to Claude at the start of a phase after the reset.
+// - The Cursor fallback is in the chain when .sandcastle/.env has CURSOR_API_KEY and CURSOR_FALLBACK is not 0.
+// - No Composer 2.5, no Grok, no `-fast` id, no claude-fable.
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
@@ -35,12 +43,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CLAUDE_LIMIT, LIMIT_ERROR, effortFor, isClaudeLabel, limitWait, modelOfLabel, nextAgentAfterStall, phaseOfName, sleepUntil, stallKind, writeStatus,
+  CLAUDE_LIMIT, CURSOR_REVIEW_MODEL_DEFAULT, LIMIT_ERROR, agentBeforePhase, buildAgentChain, cursorFallbackModels, cursorReviewModel,
+  effortFor, isClaudeLabel, limitWait, modelOfLabel, nextAgentAfterStall, phaseOfName, sleepUntil, stallKind, writeStatus,
 } from "./loop-policy.mts";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
-const CURSOR_MODEL = process.env.CURSOR_MODEL ?? "composer-2.5-fast";
 // tomiwu 2026-11-13: next work on Opus 5.5. The start script can set another model.
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL ?? "claude-opus-5-5";
 const CLAUDE_FALLBACK_MODEL = process.env.CLAUDE_FALLBACK_MODEL ?? "";
@@ -54,14 +62,40 @@ interface PhaseOpts { effort: ReturnType<typeof effortFor>; env: Record<string, 
 type Provider = ReturnType<typeof sandcastle.cursor>;
 const claude = (model: string) => (o?: PhaseOpts): Provider =>
   sandcastle.claudeCode(model, o ? { effort: o.effort, env: o.env } : undefined);
-const cursorAgent = { label: `Cursor CLI (${CURSOR_MODEL})`, make: (): Provider => sandcastle.cursor(CURSOR_MODEL) };
-const claudeAgents = [
-  { label: `Claude Code (${CLAUDE_MODEL})`, make: claude(CLAUDE_MODEL) },
-  ...(CLAUDE_FALLBACK_MODEL && CLAUDE_FALLBACK_MODEL !== CLAUDE_MODEL ? [{ label: `Claude Code (${CLAUDE_FALLBACK_MODEL})`, make: claude(CLAUDE_FALLBACK_MODEL) }] : []),
-];
-// AGENT=cursor: Cursor first, then Claude. Default: Claude only (the automations .env has no Cursor key).
-const AGENTS: { label: string; make: (o?: PhaseOpts) => Provider }[] = process.env.AGENT === "cursor" ? [cursorAgent, ...claudeAgents] : claudeAgents;
-const LABELS = AGENTS.map((a) => a.label);
+// Sandcastle copies the keys of .sandcastle/.env into the sandbox. Thus the Cursor CLI can authenticate
+// only when the file has the key. This function reads only if the value is empty. It never logs the value.
+function cursorKeyReady(): boolean {
+  if (process.env.CURSOR_FALLBACK === "0") return false;
+  let line = "";
+  try {
+    line = readFileSync(".sandcastle/.env", "utf8").split("\n").find((l) => /^\s*CURSOR_API_KEY\s*=/.test(l)) ?? "";
+  } catch {
+    return false;
+  }
+  const value = line.replace(/^[^=]*=/, "").trim().replace(/^["']|["']$/g, "");
+  return value.length > 0;
+}
+const CURSOR_READY = cursorKeyReady();
+const CURSOR_MODELS = cursorFallbackModels(process.env);
+const CURSOR_REVIEW_MODEL = process.env.CURSOR_REVIEW_MODEL ?? CURSOR_REVIEW_MODEL_DEFAULT;
+const CLAUDE_MODELS = [CLAUDE_MODEL, ...(CLAUDE_FALLBACK_MODEL && CLAUDE_FALLBACK_MODEL !== CLAUDE_MODEL ? [CLAUDE_FALLBACK_MODEL] : [])];
+// Default: Claude Code first, then the Cursor CLI fallback models (blueprint v0.4).
+// AGENT=cursor: the Cursor CLI models first, then Claude Code.
+const LABELS = buildAgentChain({ claudeModels: CLAUDE_MODELS, cursorModels: CURSOR_MODELS, cursorReady: CURSOR_READY, cursorFirst: process.env.AGENT === "cursor" });
+const AGENTS: { label: string; make: (o?: PhaseOpts) => Provider }[] = LABELS.map((label) => {
+  const model = modelOfLabel(label);
+  return isClaudeLabel(label) ? { label, make: claude(model) } : { label, make: (): Provider => sandcastle.cursor(model) };
+});
+const AGENT_CHAIN_LINE = `Agent chain: ${LABELS.join(" -> ")}. Reviewer: ${REVIEW_MODEL}.`
+  + (CURSOR_READY ? ` Cursor reviewer: ${CURSOR_REVIEW_MODEL}.` : " Cursor CLI fallback is off (no CURSOR_API_KEY in .sandcastle/.env, or CURSOR_FALLBACK=0).");
+if (process.env.PRINT_AGENT_CHAIN) {
+  console.log(AGENT_CHAIN_LINE);
+  process.exit(0);
+}
+// The model that the agent at agentIndex used last (the author), to keep the reviewer different.
+let lastAuthorModel = "";
+// Wall-clock time (ms) when the Claude limit resets. Undefined: Claude has no known limit.
+let claudeResetAtMs: number | undefined;
 let agentIndex = 0;
 let pauses = 0;
 let currentIssue: number | null = null;
@@ -81,11 +115,20 @@ async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions & { che
   const name = options.name ?? "phase";
   const baseSha = (await sandbox.exec("git rev-parse HEAD")).stdout.trim();
   for (;;) {
+    const back = agentBeforePhase(LABELS, agentIndex, claudeResetAtMs, Date.now());
+    if (back !== agentIndex) {
+      console.log(`The Claude limit reset time has passed. Change from ${LABELS[agentIndex]} back to ${LABELS[back]}.`);
+      agentIndex = back;
+      claudeResetAtMs = undefined;
+    }
     const o: PhaseOpts = { effort: effortFor(phaseOfName(name, checkLog)), env: { LOOP_STOP_GATE: "1", LOOP_PHASE: name, LOOP_BASE_SHA: baseSha } };
     const a = AGENTS[agentIndex];
-    const useReview = name === "reviewer" && isClaudeLabel(a.label) && REVIEW_MODEL;
-    const label = useReview ? `Claude Code (${REVIEW_MODEL})` : a.label;
-    const provider = useReview ? claude(REVIEW_MODEL)(o) : a.make(o);
+    const onClaude = isClaudeLabel(a.label);
+    const authorModel = modelOfLabel(a.label);
+    const reviewModel = onClaude ? REVIEW_MODEL : cursorReviewModel(lastAuthorModel || authorModel, CURSOR_REVIEW_MODEL);
+    const label = name !== "reviewer" ? a.label : onClaude ? `Claude Code (${REVIEW_MODEL})` : `Cursor CLI (${reviewModel})`;
+    const provider = name !== "reviewer" ? a.make(o) : onClaude ? claude(REVIEW_MODEL)(o) : sandcastle.cursor(reviewModel);
+    if (name === "implementer") lastAuthorModel = authorModel;
     loopStatus = { phase: name, startedAt: new Date().toISOString(), lastOutputAt: null, note: `${label}, effort ${o.effort}` };
     saveStatus();
     const beat = setInterval(() => {
@@ -112,7 +155,11 @@ async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions & { che
     if (isClaudeLabel(a.label) && CLAUDE_LIMIT.test(failure)) {
       const w = limitWait(failure, Date.now(), PAUSE_MINUTES, LIMIT_MAX_HOURS);
       until = w.untilMs;
+      claudeResetAtMs = w.untilMs;
       console.log(`Claude limit: ${w.reason}.`);
+    } else if (claudeResetAtMs !== undefined && claudeResetAtMs > Date.now()) {
+      // A known Claude reset in the future: wait for it (also after a Cursor failure).
+      until = claudeResetAtMs;
     }
     const next = nextAgentAfterStall(LABELS, agentIndex, failure);
     if (next >= 0) { agentIndex = next; console.log(`Agent: ${AGENTS[agentIndex].label} (fallback).`); continue; }
@@ -123,6 +170,7 @@ async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions & { che
     saveStatus();
     await sleepUntil(until);
     agentIndex = 0;
+    claudeResetAtMs = undefined;
   }
 }
 
@@ -249,7 +297,7 @@ function prLog(branch: string): string {
 }
 
 const merged = new Set<number>();
-console.log(`Agent chain: ${LABELS.join(" -> ")}. Reviewer: ${REVIEW_MODEL}.`);
+console.log(AGENT_CHAIN_LINE);
 saveStatus();
 
 for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
