@@ -1,78 +1,79 @@
 # automations
 
-Generic watchers for school and after-school activity apps. The watchers find new Items (grades, messages, lessons, sessions) and send Notifications to Recipients on Telegram, in the language of each Recipient.
+![TypeScript](https://img.shields.io/badge/TypeScript-Node%2022%2B-3178c6)
+![Database: Supabase](https://img.shields.io/badge/database-Supabase-3ecf8e)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-The code runs on the [Kody](https://kody.codes) platform first. A runtime interface lets plain Node run it later.
+automations is a set of watchers for school and after-school activity apps. The watchers find new items (grades, messages, lessons, sessions) and send notifications to recipients on Telegram, in the language of each recipient.
 
-Start here: [system overview](docs/overview.md).
+The code runs on the [Kody](https://kody.codes) platform. A runtime interface lets plain Node run it later.
 
-## Packages
+## Key features
 
-| Path | Purpose |
-|---|---|
-| `packages/shared` | Runtime interface, config types, i18n catalogs (`pl`, `en`), common helpers |
-| `packages/librus-data` | `StorageAdapter` and the Supabase implementation |
-| `packages/librus-watch` | Librus watcher, exports and morning report |
-| `packages/activities-watch` | ActiveNow, Edusky and Mondo watchers |
-| `packages/payments-watch` | Payment notices with a transfer QR code and the payments dashboard |
-| `tools/admin` | Admin CLI to add families, children, accounts and recipients |
-| `tools/privacy-check` | Privacy gate: hashed private words and heuristics for personal data |
+- **Four service watchers:** Librus, ActiveNow, Edusky and Mondo.
+- **Telegram notifications** with an outbox. A repeated run does not send the same notification twice.
+- **Two languages.** All user text is in i18n catalogs (`pl`, `en`). Each recipient gets its own language.
+- **Payment notices.** Payment notices with a transfer QR code, Paid and Skip buttons in Telegram, and a payments dashboard. The bot never pays (ADR 0005).
+- **Event journal.** An append-only journal records what the jobs saw (ADR 0006). Read-only exports give stored lessons, sessions and payments to other tools, for example a calendar sync.
+- **Encrypted logins.** Service logins are AES-256-GCM ciphertext in Supabase (ADR 0001). The database holds only the names of secrets.
+- **Configuration in the database.** One deployment serves one family. The code has no hard-coded person.
+- **Privacy gate.** `npm run privacy` checks tracked files for personal data. It prints places and categories, never values.
+- **Synthetic tests.** All tests use fakes and invented data. They need no service account, no database project, no Telegram bot and no network.
 
-Docs: [architecture](docs/architecture.md), [Supabase setup](docs/supabase-setup.md), [Kody deploy](docs/kody-deploy.md), [adding a Child](docs/adding-a-child.md), [running on Node](docs/running-on-node.md). See [the PRD](docs/PRD.md) for the plan.
+## Quick start
 
-## Architecture
-
-A Watcher reads a Service (Librus, ActiveNow, Edusky, Mondo) for each Account of a Child and records new Items through the `StorageAdapter`. Each new Item makes Outbox entries, one for each Recipient. The Notifier sends the Outbox entries to Telegram in the language of the Recipient. Watcher code uses the `Runtime` interface (fetch, secrets, time, logs, schedules), so the same code runs on Kody and on plain Node. See [docs/architecture.md](docs/architecture.md) and the ADRs in [docs/adr/](docs/adr). The words are in [CONTEXT.md](CONTEXT.md).
-
-## Run it locally with the synthetic fixtures
+You need Node.js 22 or later.
 
 ```sh
 npm ci
 npm test
 ```
 
-All tests use fakes and invented data (`Child One`, `Example School`, chat ID `1000001`). They need no account at a Service, no Supabase project, no Telegram bot and no network. `packages/librus-data/src/fixtures.ts` and `examples/seed.example.json` hold the fictional Family. `npm run test:sql:local` runs the SQL tests on a throwaway Postgres container.
-
-## Configure your own Family
-
-1. Make the database: [docs/supabase-setup.md](docs/supabase-setup.md).
-2. Copy [examples/seed.example.json](examples/seed.example.json) to a file out of the repository (`seed.json` is git-ignored), enter your data and import it with the admin CLI. Or add the rows one by one: [docs/adding-a-child.md](docs/adding-a-child.md).
-3. Enter the secret values in the secret store of your platform under the NAMES of your seed file. For plain Node, copy `.env.example` to `.env` (git-ignored): [docs/running-on-node.md](docs/running-on-node.md). For Kody: [docs/kody-deploy.md](docs/kody-deploy.md).
-
-All Family configuration is in the database. The code has no hard-coded person. The repository contains no personal data. The database holds only the NAMES of secrets. The secret values stay in the secret store of the platform. See `examples/` for generic secret names such as `CHILD1_LIBRUS_LOGIN`.
-
-## Privacy gate
-
-`npm run privacy` checks the tracked files for private words (salted hashes only, the plain list stays on your computer), e-mail addresses, phone numbers, account numbers, private IP addresses, Telegram chat IDs and tokens. It prints places and categories, never values. See [tools/privacy-check/README.md](tools/privacy-check/README.md). If you fork the project for your own Family, add your own private words before your first commit.
-
-## Development
+All checks before a push:
 
 ```sh
-npm ci
-npm run typecheck
-npm test
-npm run crap   # fails if a function has a CRAP score of 6 or more
-npm run test:sql:local   # migration changed: SQL tests on a throwaway postgres:17
+npm run check
 ```
 
-When you change a file in `supabase/migrations`, run `npm run test:sql:local` before the push. It needs podman or docker, and `psql` in the `PATH`.
+To configure your own family, see [docs/supabase-setup.md](docs/supabase-setup.md), [docs/adding-a-child.md](docs/adding-a-child.md) and [docs/kody-deploy.md](docs/kody-deploy.md).
 
-Run `scripts/install-hooks.sh` one time in a new clone. It installs the pre-commit hook (gitleaks, the privacy check and the typecheck of the staged workspaces) and the pre-push hook (the full `scripts/ci-local.sh` on each commit of a push, about 2.5 minutes, with a cache of green commits) for all worktrees. `--no-verify` is not allowed. See `CONTRIBUTING.md`.
+## How it was built
 
-Before a push, run `npm run check`. It runs typecheck, test, crap, the privacy check and gitleaks (when gitleaks is installed) in order, stops at the first failure and names the failed step. `npm run crap:changed` runs crap only in the workspaces that changed against `origin/main` (`-- --dry-run` prints the list, `-- --base <ref>` changes the base). See `tools/dev-checks`.
+The project started on 21 October 2026. It has 161 commits on `main`. Each change was one GitHub issue, built by an automated agent loop, and merged only when all CI gates were green.
 
-Requirements: Node 22 or later. The repository uses npm workspaces.
+1. **Shared base (21 Oct).** A monorepo with CI, a `Runtime` interface with Kody and Node implementations, the Supabase schema with row-level security and a restricted role, and a `StorageAdapter` with an in-memory fake and contract tests.
+2. **Watchers ported (21 to 22 Oct).** The Librus, ActiveNow, Edusky and Mondo watchers moved into the monorepo and read their configuration from storage. An admin CLI adds families, children, accounts and recipients.
+3. **Secrets and deploy (22 Oct).** Encrypted service credentials in Supabase, and CI that applies migrations and deploys to Kody after green checks on `main`.
+4. **Payments (23 Oct).** Fees and payments tables, a transfer QR code builder, a payment engine, QR photos with Paid and Skip buttons in Telegram, and a dashboard.
+5. **Event journal (9 to 10 Nov).** An append-only journal with stream heads, read-only stored exports, and a pure calendar plan that creates and updates events but never deletes them.
+6. **Public release and hardening (11 Nov to 8 Dec).** Personal data removed, a privacy CI gate, message attachments delivered to Telegram, real billing pages read for payments, and a switch of the dashboard to the journal behind a flag.
 
-A new git worktree needs its own `npm ci`. With a `node_modules` linked from another checkout, the workspace packages come from that checkout and the tests run old code. Each workspace's vitest stops at once with "workspace packages resolve outside this checkout: run npm ci here" (`vitest.global-setup.ts`, `tools/test-setup`).
+```mermaid
+flowchart LR
+  S["School and activity services: Librus, ActiveNow, Edusky, Mondo"] --> W["Watchers"]
+  W -- "new items" --> ST["StorageAdapter"]
+  ST --> DB[("Supabase: config, encrypted logins, outbox, journal")]
+  W --> OB["Outbox: one entry per recipient"]
+  OB --> N["Notifier"] --> TG["Telegram: notifications, Paid / Skip buttons"]
+  DB --> EX["Stored exports (read-only)"] --> CAL["Calendar sync"]
+  RT["Runtime interface: Kody or Node"] -.-> W
+```
 
-## Optional agent loop of the maintainer
+## Documentation
 
-`.sandcastle/` and `scripts/sandcastle-loop/` are optional development tooling of the maintainer. They run an agent loop that works on the issues of the repository. They are not necessary to run the packages, the tests or the admin CLI. You can ignore them.
+| Document | Content |
+| --- | --- |
+| [docs/overview.md](docs/overview.md) | The whole system on one screen |
+| [docs/architecture.md](docs/architecture.md) | Architecture and rules |
+| [docs/PRD.md](docs/PRD.md) | Product requirements |
+| [docs/adr/](docs/adr/) | Architecture decisions |
+| [CONTEXT.md](CONTEXT.md) | Glossary of the domain words |
+| [docs/supabase-setup.md](docs/supabase-setup.md) | Database setup |
+| [docs/kody-deploy.md](docs/kody-deploy.md) | Deploy to Kody |
+| [docs/running-on-node.md](docs/running-on-node.md) | Run on plain Node |
+| [tools/privacy-check/README.md](tools/privacy-check/README.md) | Privacy gate |
+| [SECURITY.md](SECURITY.md) | Security policy |
 
-## Contributing and security
-
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). [docs/public-release.md](docs/public-release.md) tells how the public repository is made from a private one.
-
-## License
+## Licence
 
 MIT. See [LICENSE](LICENSE).
