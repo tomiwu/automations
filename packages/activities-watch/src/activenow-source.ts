@@ -4,7 +4,7 @@
  * `Runtime.secret`. They go only into the login form.
  */
 import * as cheerio from "cheerio";
-import { localDate, type Runtime } from "@automations/shared";
+import { localDate, type Account, type Runtime } from "@automations/shared";
 import { parseActiveNowEvents } from "./activenow-parse.ts";
 import { ACTIVENOW_CACHE_TTL_MS, goodEntry, isFresh, keptEntry, loadEntry, nextFetchAt, saveEntry, type CacheEntry, type CacheStore } from "./activenow-cache.ts";
 import { toSession } from "./activenow-sessions.ts";
@@ -12,9 +12,14 @@ import { createHttp, formBody, type Http, type HttpResult, type RequestOptions }
 import { inWindow, type Session } from "./sessions.ts";
 import { firstActivity, type ActivityTarget, type SessionSource, type SourceReading } from "./targets.ts";
 
-interface Login {
+export interface Login {
   login: string;
   password: string;
+}
+
+/** The login and password of an Account, read from its secret names. */
+export async function loginOf(runtime: Runtime, account: Account): Promise<Login> {
+  return { login: await runtime.secret(account.login_secret), password: await runtime.secret(account.password_secret) };
 }
 
 /** True when the page is the login form. */
@@ -29,8 +34,6 @@ export class ActiveNowLoginRedirectError extends Error {
     this.name = "ActiveNowLoginRedirectError";
   }
 }
-
-export const isActiveNowLoginRedirect = (error: unknown): boolean => error instanceof ActiveNowLoginRedirectError;
 
 /** One authenticated ActiveNow session: the cookie jar and the page of the panel after the login. */
 export interface ActiveNowSession {
@@ -129,15 +132,11 @@ export interface ActiveNowOptions {
   run?: ActiveNowRun;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function fetchSessions(runtime: Runtime, target: ActivityTarget, timezone: string, run?: ActiveNowRun): Promise<Session[]> {
   const activity = firstActivity(target);
-  const secrets = {
-    login: await runtime.secret(target.account.login_secret),
-    password: await runtime.secret(target.account.password_secret),
-  };
-  const html = await allLessons(createHttp(runtime), target, secrets, run);
+  const html = await allLessons(createHttp(runtime), target, await loginOf(runtime, target.account), run);
   return windowed(parseActiveNowEvents(html).map((event) => toSession(event, target.child, activity)), runtime, timezone);
 }
 

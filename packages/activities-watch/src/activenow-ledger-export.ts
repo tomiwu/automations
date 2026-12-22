@@ -1,8 +1,8 @@
 import { localDate, type FetchCount, type FetchCounter, type Runtime } from "@automations/shared";
-import type { LedgerBannerState, LedgerEntryKind, LedgerTransfer, StorageAdapter } from "@automations/librus-data";
+import type { LedgerBannerState, LedgerCheckOutcome, LedgerEntryKind, LedgerTransfer, StorageAdapter } from "@automations/librus-data";
 import { withFetches } from "@tomiwu/librus-watch";
-import { readActiveNowLedger } from "./activenow-ledger.ts";
-import { isActiveNowBlock, isActiveNowLoginRedirect } from "./activenow-source.ts";
+import { ledgerFailureOutcome, readActiveNowLedger } from "./activenow-ledger.ts";
+import { loginOf, messageOf } from "./activenow-source.ts";
 import { checkKeys, inputObject } from "./exports.ts";
 import { createHttp } from "./http.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
@@ -17,8 +17,6 @@ export interface LedgerExportDeps {
   familyId: string;
   counter?: FetchCounter;
 }
-
-export type LedgerExportOutcome = "ok" | "login_redirect" | "block" | "error";
 
 export interface LedgerExportEntry {
   date: string;
@@ -38,7 +36,7 @@ export interface LedgerExportAccount {
   entries: LedgerExportEntry[];
   olderEntries: number;
   error: string | null;
-  outcome: LedgerExportOutcome;
+  outcome: LedgerCheckOutcome;
 }
 
 export interface ActivenowLedgerExport {
@@ -63,7 +61,7 @@ export function fromDay(today: string, monthsBack: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}-01`;
 }
 
-const shortError = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, MAX_ERROR);
+const shortError = (error: unknown): string => messageOf(error).replace(/\s+/g, " ").slice(0, MAX_ERROR);
 
 function shell(target: ActivityTarget): LedgerExportAccount {
   const { account, child } = target;
@@ -73,15 +71,9 @@ function shell(target: ActivityTarget): LedgerExportAccount {
   };
 }
 
-function outcomeOf(error: unknown): Exclude<LedgerExportOutcome, "ok"> {
-  if (isActiveNowBlock(error)) return "block";
-  return isActiveNowLoginRedirect(error) ? "login_redirect" : "error";
-}
-
 async function readAccount(deps: LedgerExportDeps, target: ActivityTarget, window: { today: string; from: string }): Promise<LedgerExportAccount> {
   const { account, child } = target;
-  const secrets = { login: await deps.runtime.secret(account.login_secret), password: await deps.runtime.secret(account.password_secret) };
-  const read = await readActiveNowLedger(createHttp(deps.runtime), account.origin, secrets, account.group ?? child.name);
+  const read = await readActiveNowLedger(createHttp(deps.runtime), account.origin, await loginOf(deps.runtime, account), account.group ?? child.name);
   const entries = read.entries.filter((entry) => entry.date >= window.from);
   return {
     ...shell(target),
@@ -96,11 +88,15 @@ async function readOrFail(deps: LedgerExportDeps, target: ActivityTarget, window
   try {
     return await readAccount(deps, target, window);
   } catch (error) {
-    return { ...shell(target), error: shortError(error), outcome: outcomeOf(error) };
+    return { ...shell(target), error: shortError(error), outcome: ledgerFailureOutcome(error) };
   }
 }
 
-const stops = (account: LedgerExportAccount): boolean => account.outcome === "block" || account.outcome === "login_redirect";
+const stops = (outcome: LedgerCheckOutcome): boolean => outcome === "block" || outcome === "login_redirect";
+
+const notRead = (target: ActivityTarget, after: LedgerCheckOutcome): LedgerExportAccount => ({
+  ...shell(target), outcome: after, error: `not read: stopped after ${after}`,
+});
 
 /**
  * Read-only diagnostics: a live read of the ledger of each enabled ActiveNow Account. It ignores the 20 hour
@@ -117,10 +113,11 @@ export async function activenowLedgerExport(
   const today = localDate(deps.runtime.now(), config.family.timezone);
   const window = { today, from: fromDay(today, monthsBack) };
   const accounts: LedgerExportAccount[] = [];
-  let stopped: LedgerExportAccount | undefined;
+  let stopped: LedgerCheckOutcome | undefined;
   for (const target of activityTargets(config).targets.filter(({ account }) => account.service === "activenow")) {
-    accounts.push(stopped ? { ...shell(target), outcome: stopped.outcome, error: `not read: stopped after ${stopped.outcome}` } : await readOrFail(deps, target, window));
-    if (!stopped && stops(accounts[accounts.length - 1]!)) stopped = accounts[accounts.length - 1];
+    const account = stopped ? notRead(target, stopped) : await readOrFail(deps, target, window);
+    accounts.push(account);
+    if (stops(account.outcome)) stopped = account.outcome;
   }
   deps.runtime.log("info", `activenow-ledger export: accounts=${accounts.length} failed=${accounts.filter((a) => a.outcome !== "ok").length}`);
   return withFetches(deps, { today, from: window.from, accounts });

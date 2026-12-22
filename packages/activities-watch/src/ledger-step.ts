@@ -1,8 +1,8 @@
 import { ledgerCheckStream } from "@automations/librus-data";
 import type { JournalEvent, LedgerCheckOutcome, StorageAdapter } from "@automations/librus-data";
 import { belowReserve, formatReserveSkip, type FetchBudget, type Runtime } from "@automations/shared";
-import { readActiveNowLedger, type ActiveNowLedgerRead } from "./activenow-ledger.ts";
-import { isActiveNowBlock, isActiveNowLoginRedirect, type ActiveNowRun } from "./activenow-source.ts";
+import { ledgerFailureOutcome, readActiveNowLedger, type ActiveNowLedgerRead } from "./activenow-ledger.ts";
+import { loginOf, messageOf, type ActiveNowRun } from "./activenow-source.ts";
 import { createHttp } from "./http.ts";
 import { appendLedger, appendLedgerFailure } from "./ledger-journal.ts";
 import type { ActivityTarget } from "./targets.ts";
@@ -30,8 +30,6 @@ export interface LedgerSummary {
   failed: number;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 export const formatLedgerSummary = (s: LedgerSummary): string =>
   `ledger: accounts=${s.accounts} due=${s.due} read=${s.read} changed=${s.changed} failed=${s.failed}`;
 
@@ -58,19 +56,14 @@ interface Failure {
   message: string;
 }
 
-function classify(error: unknown): Failure {
-  const message = messageOf(error);
-  if (isActiveNowBlock(error)) return { outcome: "block", message };
-  return { outcome: isActiveNowLoginRedirect(error) ? "login_redirect" : "error", message };
-}
+const classify = (error: unknown): Failure => ({ outcome: ledgerFailureOutcome(error), message: messageOf(error) });
 
 /** Reads on the session of the Sessions step when there is one. Otherwise it logs in once. */
 async function readOne(deps: LedgerStepDeps, target: ActivityTarget): Promise<ActiveNowLedgerRead> {
   const { account, child } = target;
   const shared = deps.run.sessions.get(account.id);
   if (shared) return readActiveNowLedger(shared.http, account.origin, null, account.group ?? child.name, { panel: shared.panel });
-  const secrets = { login: await deps.runtime.secret(account.login_secret), password: await deps.runtime.secret(account.password_secret) };
-  return readActiveNowLedger(createHttp(deps.runtime), account.origin, secrets, account.group ?? child.name);
+  return readActiveNowLedger(createHttp(deps.runtime), account.origin, await loginOf(deps.runtime, account), account.group ?? child.name);
 }
 
 const loginKey = (target: ActivityTarget): string => `${target.account.origin}|${target.account.login_secret}`;
@@ -86,22 +79,22 @@ export async function runLedgerStep(deps: LedgerStepDeps): Promise<LedgerSummary
   const now = deps.runtime.now();
   const due = all.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
   const summary: LedgerSummary = { accounts: all.length, due: due.length, read: 0, changed: 0, failed: 0 };
-  if (due.length > 0 && !(await skipReason(deps))) await readDue(deps, due, heads, summary);
+  if (due.length > 0 && (await mayRead(deps))) await readDue(deps, due, heads, summary);
   deps.runtime.log("info", formatLedgerSummary(summary));
   return summary;
 }
 
-/** Logs and returns a reason when no request may go out. */
-async function skipReason(deps: LedgerStepDeps): Promise<string | null> {
+/** False, with a log line, when no request may go out. */
+async function mayRead(deps: LedgerStepDeps): Promise<boolean> {
   if (deps.run.blocked) {
     deps.runtime.log("warn", "ledger: skipped, ActiveNow blocked this network in this run");
-    return "blocked";
+    return false;
   }
   if (await belowReserve(deps.budget, deps.fetchReserve)) {
     deps.runtime.log("warn", formatReserveSkip(["activenow ledger"]));
-    return "reserve";
+    return false;
   }
-  return null;
+  return true;
 }
 
 /** What stops the later reads of the run: a block page stops all, a login redirect stops one login. */

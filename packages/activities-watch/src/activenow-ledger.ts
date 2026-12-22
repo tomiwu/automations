@@ -1,7 +1,14 @@
 import * as cheerio from "cheerio";
 import { ledgerEntryKeys } from "@automations/librus-data";
-import type { LedgerSnapshot } from "@automations/librus-data";
-import { ActiveNowLoginRedirectError, checked, loginRejected, openActiveNowPanel } from "./activenow-source.ts";
+import type { LedgerCheckOutcome, LedgerEntryKind, LedgerRowInput, LedgerSnapshot } from "@automations/librus-data";
+import {
+  ActiveNowLoginRedirectError,
+  checked,
+  isActiveNowBlock,
+  loginRejected,
+  openActiveNowPanel,
+  type Login,
+} from "./activenow-source.ts";
 import type { Http } from "./http.ts";
 
 const AMOUNT = /(\d[\d\s ]*)(?:[,.](\d{1,2}))?/;
@@ -13,18 +20,10 @@ function grosze(text: string): number | undefined {
   return whole * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
-
 type Row = ReturnType<cheerio.CheerioAPI>;
 
-export type LedgerKind = "charge" | "payment";
-
-export interface LedgerRow {
-  date: string;
-  title: string;
-  /** Absolute amount in grosze. */
-  amount: number;
-  kind: LedgerKind;
-}
+/** A parsed row. `amount` is the absolute amount in grosze. */
+export type LedgerRow = LedgerRowInput;
 
 export interface LedgerBanner {
   debt: boolean;
@@ -96,8 +95,7 @@ const tokensOf = (classes: string): Set<string> => new Set(classes.split(/\s+/).
 
 /** Visible for tests: the colour token of a pill or mobile amount line. */
 export function ledgerColourOf(classes: string, mobileTextClass: string): "red" | "green" | null {
-  const parts = classes.split(/\s+/).filter(Boolean);
-  const last = parts[parts.length - 1];
+  const last = [...tokensOf(classes)].at(-1);
   if (last === "red" || last === "green") return last;
   if (mobileTextClass.includes("text-red")) return "red";
   if (mobileTextClass.includes("text-green")) return "green";
@@ -105,8 +103,8 @@ export function ledgerColourOf(classes: string, mobileTextClass: string): "red" 
 }
 
 /** The colour decides. An explicit sign that contradicts the colour is an error; an amount without a sign is fine. */
-function kindOf(colour: "red" | "green", sign: number): LedgerKind {
-  const kind: LedgerKind = colour === "red" ? "charge" : "payment";
+function kindOf(colour: "red" | "green", sign: number): LedgerEntryKind {
+  const kind: LedgerEntryKind = colour === "red" ? "charge" : "payment";
   const contradiction = kind === "charge" ? 1 : -1;
   if (sign === contradiction) throw new Error(COLOUR_SIGN);
   return kind;
@@ -136,19 +134,11 @@ function hasHeader($: cheerio.CheerioAPI, root: Row): boolean {
   return text.includes("Data") && text.includes("Tytuł") && text.includes("Kwota");
 }
 
-function desktopRows($: cheerio.CheerioAPI, root: Row): Row[] {
+function divsWithClasses($: cheerio.CheerioAPI, root: Row, test: (classes: string) => boolean): Row[] {
   return root
     .find("div")
     .toArray()
-    .filter((node) => isDesktopDataRow($(node).attr("class") ?? ""))
-    .map((node) => $(node));
-}
-
-function mobileRows($: cheerio.CheerioAPI, root: Row): Row[] {
-  return root
-    .find("div")
-    .toArray()
-    .filter((node) => isMobileCard($(node).attr("class") ?? ""))
+    .filter((node) => test($(node).attr("class") ?? ""))
     .map((node) => $(node));
 }
 
@@ -194,11 +184,9 @@ function tableRoot($: cheerio.CheerioAPI, fragment: boolean): Row {
 export function parseLedger(html: string, fragment = false): ParsedLedger {
   const $ = cheerio.load(html);
   const root = tableRoot($, fragment);
-  const desktopCount = desktopRows($, root).length;
-  if (!hasHeader($, root) && !(fragment && desktopCount === 0)) throw new Error(HEADER_MISSING);
-  const desktop = desktopRows($, root);
-  const mobile = mobileRows($, root);
-  if (desktop.length !== mobile.length) throw new Error(ROW_MISMATCH);
+  const desktop = divsWithClasses($, root, isDesktopDataRow);
+  if (!hasHeader($, root) && !(fragment && desktop.length === 0)) throw new Error(HEADER_MISSING);
+  if (desktop.length !== divsWithClasses($, root, isMobileCard).length) throw new Error(ROW_MISMATCH);
   return { rows: desktop.map((row) => rowFromDesktop($, row)), banner: parseBanner($) };
 }
 
@@ -226,16 +214,9 @@ function settlementsHref(html: string, origin: string): string {
   const link = $("a")
     .toArray()
     .find((node) => $(node).text().toLowerCase().includes("rozliczenia"));
-  if (!link) throw new Error("ActiveNow settlements: Rozliczenia link not found (site changed?)");
-  const href = $(link).attr("href");
+  const href = link && $(link).attr("href");
   if (!href) throw new Error("ActiveNow settlements: Rozliczenia link not found (site changed?)");
   return new URL(href, origin).toString();
-}
-
-
-export interface ActiveNowLedgerLogin {
-  login: string;
-  password: string;
 }
 
 export interface ActiveNowLedgerOptions {
@@ -248,6 +229,12 @@ export type ActiveNowLedgerRead = Omit<LedgerSnapshot, "accountId">;
 
 const byDate = (a: LedgerRow, b: LedgerRow): number => a.date.localeCompare(b.date);
 
+/** The outcome of a failed ledger read: a block page, a login redirect, or another error. */
+export function ledgerFailureOutcome(error: unknown): Exclude<LedgerCheckOutcome, "ok"> {
+  if (isActiveNowBlock(error)) return "block";
+  return error instanceof ActiveNowLoginRedirectError ? "login_redirect" : "error";
+}
+
 /** Like `checked`, and a login form instead of the page gives the typed redirect error. */
 async function checkedPage(http: Http, url: string, init?: Parameters<typeof checked>[2]): Promise<string> {
   const page = await checked(http, url, init);
@@ -255,7 +242,7 @@ async function checkedPage(http: Http, url: string, init?: Parameters<typeof che
   return page.text;
 }
 
-async function panelOf(http: Http, origin: string, secrets: ActiveNowLedgerLogin | null, profile: string | null, options: ActiveNowLedgerOptions): Promise<string> {
+async function panelOf(http: Http, origin: string, secrets: Login | null, profile: string | null, options: ActiveNowLedgerOptions): Promise<string> {
   if (options.panel === undefined && secrets === null) throw new Error("ActiveNow settlements: no login and no open session");
   const panel = options.panel ?? (await openActiveNowPanel(http, origin, secrets!, profile));
   if (loginRejected(panel)) throw new ActiveNowLoginRedirectError();
@@ -270,7 +257,7 @@ async function panelOf(http: Http, origin: string, secrets: ActiveNowLedgerLogin
 export async function readActiveNowLedger(
   http: Http,
   origin: string,
-  secrets: ActiveNowLedgerLogin | null,
+  secrets: Login | null,
   profile: string | null,
   options: ActiveNowLedgerOptions = {},
 ): Promise<ActiveNowLedgerRead> {
