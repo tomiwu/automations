@@ -11,8 +11,9 @@ import {
 } from "@automations/shared";
 import type { StorageAdapter } from "@automations/librus-data";
 import { deliverPending, type Messenger } from "@tomiwu/librus-watch";
-import type { ActiveNowOptions } from "./activenow-source.ts";
+import { newActiveNowRun, type ActiveNowOptions, type ActiveNowRun } from "./activenow-source.ts";
 import { runWatcher } from "./engine.ts";
+import { runLedgerStep } from "./ledger-step.ts";
 import { appendSessionsJournal, type AccountSessions } from "./journal-sessions.ts";
 import type { Session } from "./sessions.ts";
 import { createSource, type CreateSource } from "./source.ts";
@@ -125,13 +126,24 @@ async function journalStep(deps: RunDeps, config: Config, accounts: AccountSessi
   }
 }
 
+/** Reads the ledgers after the Sessions step. A failed read is saved as an outcome. Returns the failure text of a storage error. */
+async function ledgerStep(deps: RunDeps, targets: ActivityTarget[], run: ActiveNowRun): Promise<string[]> {
+  try {
+    await runLedgerStep({ runtime: deps.runtime, storage: deps.storage, familyId: deps.familyId, targets, run, budget: deps.budget, fetchReserve: deps.fetchReserve });
+    return [];
+  } catch (error) {
+    return [`ledger: ${messageOf(error)}`];
+  }
+}
+
 /**
  * Runs one scheduled pass. It loads the config from storage, runs the Watcher of each ActiveNow and
- * Edusky Account, and delivers the Outbox. A bad Account gives one error and the other Accounts still
+ * Edusky Account, saves the ActiveNow ledgers in the Journal, and delivers the Outbox. A bad Account gives one error and the other Accounts still
  * run. Returns all failure texts. The caller rejects when the list is not empty.
  */
 export async function runActivitiesWatch(input: RunDeps): Promise<string[]> {
-  const deps = await withReserve(input);
+  const run = newActiveNowRun();
+  const deps = await withReserve({ ...input, activeNow: { ...input.activeNow, run } });
   const config = await deps.storage.loadConfig(deps.familyId);
   const { targets, errors } = activityTargets(config);
   const failures = [...errors];
@@ -142,6 +154,7 @@ export async function runActivitiesWatch(input: RunDeps): Promise<string[]> {
     else read.push({ target, sessions: result.sessions });
   }
   failures.push(...(await journalStep(deps, config, read)));
+  failures.push(...(await ledgerStep(deps, targets, run)));
   try {
     await deliverPending({
       storage: deps.storage,

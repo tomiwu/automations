@@ -33,3 +33,14 @@ export { COMPARED_FIELDS, comparePaymentsForMonth, comparePaymentsProjection, pr
 export type { PaymentDifference, PaymentHead, ProjectionRow } from "./payments-consistency.ts";
 export { paymentIdForStream, paymentsFromJournalHeads } from "./journal-payments.ts";
 export type { Classifier, Observed, PlanInput, StreamState } from "./journal.ts";
+export { ledgerCheckStream, ledgerEntryKeys, ledgerStream, shortHash } from "./ledger.ts";
+export type {
+  LedgerBannerState,
+  LedgerCheck,
+  LedgerCheckOutcome,
+  LedgerEntry,
+  LedgerEntryKind,
+  LedgerRowInput,
+  LedgerSnapshot,
+  LedgerTransfer,
+} from "./ledger.ts";

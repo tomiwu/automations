@@ -14,6 +14,7 @@ import afterSchool from "kody:@tomiwu/activities-watch/after-school";
 | `./sessions` | none | `{ sessions, errors }`, every Session of the next 14 days, ordered by start | logs in to the apps, read-only |
 | `./stored-sessions` | `{ childId?, from?, to? }` | `{ timezone, from, to, accounts, sessions }`. Each Session has `childId` (the Journal `child_id`), `vanished`, `seq`, `lastChanged`. Each Account has `childId` and `lastSavedAt` | none (reads Supabase only, 3 fetches at most) |
 | `./after-school` | `{ childId, day: "YYYY-MM-DD", language?: "pl" \| "en" }` | `{ text }` | read-only |
+| `./activenow-ledger` | `{ monthsBack?: 1..6 }` (default 3; other keys are errors) | `{ today, from, accounts, fetches }`. Each Account has `accountId`, `childId`, `child`, `group`, `banner`, `transfer` (with `payuOnly`), `entries` (`{ date, title, amount, kind, upcoming }`, only `date >= from`), `olderEntries`, `error` and `outcome` (`ok`, `login_redirect`, `block`, `error`) | logs in to ActiveNow, read-only, writes nothing (no event, no cache). It ignores the 20 hour rule. A block page or a login redirect stops the later Accounts. For diagnostics: do not call it on a day when the scheduled run read the ledger already, if you can avoid it |
 | `./edusky-billing-shape` | none | `{ accounts, fetches? }`: shapes of the Edusky agreement and balance answers per Account (no values) | logs in to Edusky, read-only, 6 requests at most per Account |
 | `./mondo-billing-shape` | none | `{ accounts, fetches? }`: masked navigation, up to 3 billing-page skeletons per Account (no values) | logs in to Mondo, read-only, 5 requests at most per Account |
 | `./scheduled` | none | `{ ok: true }` | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
@@ -23,6 +24,10 @@ import afterSchool from "kody:@tomiwu/activities-watch/after-school";
 ## Journal
 
 `./scheduled` appends Session events to the append-only table `journal_events` (ADR 0006), once at the end of the run, from the Sessions that it read already. The calendar sync must use `./stored-sessions`. It must not use `./sessions`: that export logs in to the apps and stays for manual use. `from` defaults to today, `to` to `from` + 13 (at most 60 days). Check `lastSavedAt` of each Account for stale data. Nothing changes or deletes a Journal event.
+
+## Ledger
+
+After the Sessions step, `./scheduled` reads the ledger of each enabled ActiveNow Account and appends it to the Journal (stream `ledger:<account id>`, kind `ledger`, events `LedgerObserved` and `LedgerChanged`). Each attempt also appends one `LedgerChecked` event to `check:activities-watch:ledger:<account id>` with `outcome` (`ok`, `login_redirect`, `block`, `error`), `readAt` and `entries`. A failed read appends only the `LedgerChecked` event, never a snapshot. A reader must treat `outcome !== "ok"` as "could not check", not as "nothing to pay". The ledger is due when the check head is missing or its `readAt` is older than 20 hours, so each Account gets one attempt a day, also after a failure. The ledger step reuses the login of the Sessions step. It sends no Telegram message. Do not run extra manual ActiveNow logins on the same day as the scheduled run.
 
 ## Config
 

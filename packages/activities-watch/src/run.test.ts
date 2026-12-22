@@ -98,7 +98,7 @@ describe("runActivitiesWatch", () => {
     sources.get(NOW_ACCOUNT)!.current = [session()];
     sources.get(EDUSKY_ACCOUNT)!.error = new Error("down");
     await runActivitiesWatch(deps);
-    const types = (await storage.listEvents(FAMILY_ID)).map((e) => e.eventType);
+    const types = (await storage.listEvents(FAMILY_ID)).map((e) => e.eventType).filter((type) => !type.startsWith("Ledger"));
     expect(types.sort()).toEqual(["CheckCompleted", "SessionScheduled"]);
     storage.appendEvents = async () => Promise.reject(new Error("conflict"));
     const failures = await runActivitiesWatch(deps);
@@ -120,7 +120,8 @@ describe("runActivitiesWatch", () => {
     sources.get(NOW_ACCOUNT)!.current = [session()];
     await runActivitiesWatch(deps);
     expect(reads).toBe(2);
-    expect(calls).toEqual(["heads", "heads", "append"]);
+    // Sessions: 2 reads and 1 append. Ledger: 1 read of the check heads, 1 read of the snapshot head, 1 append.
+    expect(calls).toEqual(["heads", "heads", "append", "heads", "append"]);
   });
 
   it("builds the scope from the Service and the Account", () => {
