@@ -3,7 +3,7 @@ import type { JournalEvent, LedgerCheckOutcome, StorageAdapter } from "@automati
 import { belowReserve, formatReserveSkip, type FetchBudget, type Runtime } from "@automations/shared";
 import { ledgerFailureOutcome, readActiveNowLedger, type ActiveNowLedgerRead } from "./activenow-ledger.ts";
 import { loginOf, messageOf, type ActiveNowRun } from "./activenow-source.ts";
-import { createEduskyLedgerReader } from "./edusky-ledger.ts";
+import { createEduskyLedgerReader, type EduskyLedgerReader } from "./edusky-ledger.ts";
 import { createHttp } from "./http.ts";
 import { appendLedger, appendLedgerFailure } from "./ledger-journal.ts";
 import { LedgerReadFailure } from "./ledger-failure.ts";
@@ -79,7 +79,7 @@ async function readActiveNow(deps: LedgerStepDeps, target: ActivityTarget): Prom
 
 /** The readers of one run. The Edusky reader keeps its login reads, so Accounts of one login read once. */
 interface Readers {
-  edusky: ReturnType<typeof createEduskyLedgerReader>;
+  edusky: EduskyLedgerReader;
   organizers: OrganizerRun;
 }
 
@@ -109,11 +109,10 @@ const loginKey = (target: ActivityTarget): string => `${target.account.service}|
  * ledger value.
  */
 export async function runLedgerStep(deps: LedgerStepDeps): Promise<LedgerSummary> {
-  const all = deps.targets;
-  const heads = await readCheckHeads(deps, all);
+  const heads = await readCheckHeads(deps, deps.targets);
   const now = deps.runtime.now();
-  const due = all.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
-  const summary: LedgerSummary = { accounts: all.length, due: due.length, read: 0, changed: 0, failed: 0 };
+  const due = deps.targets.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
+  const summary: LedgerSummary = { accounts: deps.targets.length, due: due.length, read: 0, changed: 0, failed: 0 };
   if (due.length > 0 && (await mayRead(deps, due))) await readDue(deps, due, heads, summary);
   deps.runtime.log("info", formatLedgerSummary(summary));
   return summary;

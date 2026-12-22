@@ -53,6 +53,6 @@ export async function readMondoLedger(runtime: Runtime, target: ActivityTarget, 
     const balance = parseSaldo(answer.text);
     return { service: "mondo", entries: [], balance, banner: { debt: balance < 0, debtAmount: balance < 0 ? Math.abs(balance) : null }, transfer: null };
   } catch (error) {
-    throw asLedgerFailure(error);
+    throw asLedgerFailure(error, target);
   }
 }

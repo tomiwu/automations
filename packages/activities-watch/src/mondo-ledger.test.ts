@@ -127,6 +127,12 @@ describe("readMondoLedger", () => {
     const error = (await readMondoLedger(runtime, targetOf()).catch((reason: unknown) => reason)) as Error;
     expect(error.message).not.toMatch(/150|pass/);
   });
+
+  it("hides the Child name and the host in the error text of a missing child", async () => {
+    const { runtime } = setup({ "POST /login": { body: "<button>Other</button>" } });
+    const error = (await readMondoLedger(runtime, targetOf()).catch((reason: unknown) => reason)) as Error;
+    expect(error.message).toBe("Mondo: child <hidden> not found in the parent panel");
+  });
 });
 
 describe("parseSaldo zero", () => {

@@ -15,7 +15,7 @@ type Obj = Record<string, unknown>;
 export interface ParsedAgreement {
   /** Lower case text of the agreement (not of its rows), to match it to an Account. */
   text: string;
-  /** Charges and payments, oldest first, without keys. */
+  /** Charges and payments, without keys. */
   entries: LedgerRowInput[];
   /** Grosze of `debtValue`. */
   debt: number;
@@ -106,7 +106,9 @@ function textOf(value: unknown, skip: readonly string[] = [...PLAN, ...MADE, "tr
 
 const ACCOUNT_KEY = /^(nrb|iban|account|accountnumber|bankaccount|bankaccountnumber)$/i;
 
-const hasAccountKey = (value: Obj): boolean => Object.entries(value).some(([key, item]) => ACCOUNT_KEY.test(key) && typeof item === "string");
+/** The text under the first account key, or `undefined`. */
+const accountText = (value: Obj): string | undefined =>
+  Object.entries(value).find((entry): entry is [string, string] => ACCOUNT_KEY.test(entry[0]) && typeof entry[1] === "string")?.[1];
 
 function firstTransfer(values: readonly unknown[]): Obj | null {
   for (const value of values) {
@@ -120,7 +122,7 @@ function firstTransfer(values: readonly unknown[]): Obj | null {
 function transferObject(value: unknown): Obj | null {
   if (Array.isArray(value)) return firstTransfer(value);
   if (!isObject(value)) return null;
-  return hasAccountKey(value) ? value : firstTransfer(Object.values(value));
+  return accountText(value) === undefined ? firstTransfer(Object.values(value)) : value;
 }
 
 const digits = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value).replace(/^PL/i, "").replace(/\D/g, "") : "");
@@ -131,7 +133,7 @@ const textValue = (value: unknown): string | null => (typeof value === "string" 
 export function transferOf(documents: readonly Obj[]): LedgerTransfer | null {
   const object = firstTransfer(documents);
   if (!object) return null;
-  const nrb = digits(pick(object, [...Object.keys(object).filter((key) => ACCOUNT_KEY.test(key))]));
+  const nrb = digits(accountText(object));
   const nip = digits(pick(object, ["nip", "recipientNip", "taxId"]));
   return {
     recipientName: textValue(pick(object, ["recipientName", "receiverName", "payeeName", "recipient", "name"])),
@@ -139,8 +141,6 @@ export function transferOf(documents: readonly Obj[]): LedgerTransfer | null {
     account: isValidNrb(nrb) ? nrb : null,
   };
 }
-
-const byDate = (a: LedgerRowInput, b: LedgerRowInput): number => a.date.localeCompare(b.date);
 
 /** Grosze of `debtValue`. A missing value is 0 (the plan tells then). A value that is not an amount is a shape error. */
 function debtOf(raw: unknown): number {
@@ -162,5 +162,5 @@ export function parseAgreement(agreement: unknown, balance: unknown): ParsedAgre
     ...(plan ?? []).map((row) => chargeOf(row, title)),
     ...(rowsOf(sources, MADE) ?? []).map((row) => paymentOf(row, title)),
   ].filter(present);
-  return { text: textOf(agreement), entries: entries.sort(byDate), debt: debtOf(debt), transfer: transferOf(documents) };
+  return { text: textOf(agreement), entries, debt: debtOf(debt), transfer: transferOf(documents) };
 }

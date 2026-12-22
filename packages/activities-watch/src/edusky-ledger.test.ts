@@ -74,9 +74,9 @@ describe("parseAgreement", () => {
   it("maps plan rows to charges, made payments to payments, the debt and the transfer", () => {
     const parsed = parseAgreement(AGREEMENT_ONE, BALANCE_ONE);
     expect(parsed.entries).toEqual([
-      { date: "2026-10-02", kind: "payment", title: "UM/1/2026", amount: 12050 },
       { date: "2026-10-10", kind: "charge", title: "UM/1/2026", amount: 12050 },
       { date: "2026-11-10", kind: "charge", title: "UM/1/2026", amount: 12050 },
+      { date: "2026-10-02", kind: "payment", title: "UM/1/2026", amount: 12050 },
     ]);
     expect(parsed.debt).toBe(12050);
     expect(parsed.transfer).toEqual({ recipientName: "Example Foundation", nip: NIP, account: NRB });
@@ -149,6 +149,19 @@ describe("createEduskyLedgerReader", () => {
     const { runtime } = setup(answers);
     const all = targets();
     expect((await createEduskyLedgerReader(runtime, all).read(all[0]!)).entries).toHaveLength(4);
+  });
+
+  it("gives each Account the agreements that name its group before the agreements that name only its Child", async () => {
+    const answers = {
+      ...happy(),
+      [`GET ${API}ext/agreements/90210`]: json({ ...AGREEMENT_ONE, group: "Group Blue" }),
+      [`GET ${API}ext/agreements/90211`]: json({ ...AGREEMENT_TWO, child: { name: "Child Two" }, group: "Group Green" }),
+    };
+    const { runtime } = setup(answers);
+    const all = targets({ ...secondAccount, child_id: eduskyAccount.child_id, group: "Group Green" });
+    const reader = createEduskyLedgerReader(runtime, all);
+    expect((await reader.read(all[0]!)).entries.map((entry) => entry.title)).toEqual(["UM/1/2026", "UM/1/2026", "UM/1/2026"]);
+    expect((await reader.read(all[1]!)).entries.map((entry) => entry.title)).toEqual(["UM/2/2026"]);
   });
 
   it("gives an error, not an empty snapshot, when no agreement matches one of several Accounts", async () => {

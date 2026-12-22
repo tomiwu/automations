@@ -78,18 +78,23 @@ async function readLogin(runtime: Runtime, target: ActivityTarget, run?: Organiz
     for (const id of await agreementIds(http, api, token)) agreements.push(await readAgreement(http, api, token, id));
     return agreements;
   } catch (error) {
-    throw asLedgerFailure(error);
+    throw asLedgerFailure(error, target);
   }
 }
 
+const naming = (agreements: readonly ParsedAgreement[], text: string | null): ParsedAgreement[] =>
+  text ? agreements.filter((agreement) => agreement.text.includes(text.toLowerCase())) : [];
+
 /**
- * The agreements of one Account. The only Account of a login takes all of them, unless some name its group
- * or its Child. With several Accounts on a login, an agreement goes only to the Account whose group or Child it names.
+ * The agreements of one Account: the agreements that name its group or, when none does, its Child.
+ * The only Account of a login takes all of them when none names its group or Child. With several Accounts
+ * on a login and no match, the Account gets an error (never an empty snapshot).
  */
 export function agreementsOf(agreements: readonly ParsedAgreement[], target: ActivityTarget, siblings: number): ParsedAgreement[] {
-  const needles = [target.account.group, target.child.name].filter((text): text is string => Boolean(text)).map((text) => text.toLowerCase());
-  const named = agreements.filter((agreement) => needles.some((needle) => agreement.text.includes(needle)));
-  if (named.length > 0 || siblings === 1) return named.length > 0 ? named : [...agreements];
+  const byGroup = naming(agreements, target.account.group);
+  const named = byGroup.length > 0 ? byGroup : naming(agreements, target.child.name);
+  if (named.length > 0) return named;
+  if (siblings === 1) return [...agreements];
   throw new LedgerReadFailure("error", "Edusky: no agreement for the Account");
 }
 
