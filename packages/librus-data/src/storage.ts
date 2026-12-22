@@ -118,6 +118,8 @@ export interface Fee {
   title: string;
   /** Agreement or payer ID for the ZBP QR title. Optional: without it the title uses the Fee title. */
   payerId?: string | null;
+  /** True when the organizer needs the exact transfer title. The QR title then keeps the head complete and adds the month only if it fits. Default false. */
+  exactTitle?: boolean;
   dueDay: number;
   notifyDay: number;
   reminderDay: number;

@@ -15,6 +15,8 @@ export interface QrTitleInput {
   /** Month of the Payment as `YYYY-MM`. */
   month: string;
   feeTitle: string;
+  /** True: keep the head complete and add the month only if it fits in 32 characters. Default false. */
+  exactTitle?: boolean;
 }
 
 function monthLabel(month: string): string {
@@ -32,8 +34,16 @@ function fit(head: string, month: string): string {
   return `${cleanField(head, TITLE_MAX - month.length - 1)} ${month}`.trim();
 }
 
+/** Keeps the head complete. Adds the month only if the whole title fits. */
+function fitExact(head: string, month: string): string {
+  const cleanHead = cleanField(head, TITLE_MAX);
+  const withMonth = `${cleanHead} ${month}`;
+  return month === "" || withMonth.length > TITLE_MAX ? cleanHead : withMonth;
+}
+
 export function buildQrTitle(input: QrTitleInput): string {
   const payerId = cleanField(input.payerId ?? "", TITLE_MAX);
   const head = payerId === "" ? input.feeTitle : `${payerId} ${firstName(input.childName)}`;
-  return fit(head, monthLabel(input.month));
+  const month = monthLabel(input.month);
+  return input.exactTitle === true ? fitExact(head, month) : fit(head, month);
 }
