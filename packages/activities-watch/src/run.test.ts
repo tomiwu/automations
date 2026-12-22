@@ -120,8 +120,9 @@ describe("runActivitiesWatch", () => {
     sources.get(NOW_ACCOUNT)!.current = [session()];
     await runActivitiesWatch(deps);
     expect(reads).toBe(2);
-    // Sessions: 2 reads and 1 append. Ledger: 1 read of the check heads, 1 read of the snapshot head, 1 append.
-    expect(calls).toEqual(["heads", "heads", "append", "heads", "append"]);
+    // Sessions: 2 reads and 1 append. Ledger: 1 read of the check heads, then 1 append for each of the
+    // 2 Accounts (the fake apps give no ledger, so each Account saves one failed check and no snapshot).
+    expect(calls).toEqual(["heads", "heads", "append", "heads", "append", "append"]);
   });
 
   it("builds the scope from the Service and the Account", () => {

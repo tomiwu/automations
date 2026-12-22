@@ -6,6 +6,7 @@
 import * as cheerio from "cheerio";
 import { localDate, type Runtime } from "@automations/shared";
 import { createHttp, formBody, type Http } from "./http.ts";
+import type { OrganizerRun } from "./organizer-run.ts";
 import { parseMondoEvents, type MondoEvent } from "./mondo-parse.ts";
 import { inWindow, makeSession, type Session } from "./sessions.ts";
 import { firstActivity, type ActivityTarget, type SessionSource } from "./targets.ts";
@@ -15,7 +16,8 @@ export interface Login {
   password: string;
 }
 
-const loginRejected = (html: string): boolean => html.includes('name="login[password]"');
+/** True when the page is the login form. */
+export const loginRejected = (html: string): boolean => html.includes('name="login[password]"');
 
 /** Logs in with the form. Returns the page that the login opens: the parent panel with the child picker. */
 export async function loginPage(http: Http, origin: string, secrets: Login): Promise<string> {
@@ -45,11 +47,18 @@ export function childOf(html: string, name: string): { hash: string; selected: b
   return { hash, selected: !(button.attr("onclick") ?? "").includes("set-student") };
 }
 
-/** Logs in, selects the child and returns the class list of that child. */
-async function panelPage(http: Http, origin: string, secrets: Login, name: string): Promise<string> {
+/** Logs in and selects the child. Returns the hash of the child. */
+export async function openChild(http: Http, origin: string, secrets: Login, name: string): Promise<string> {
   const child = childOf(await loginPage(http, origin, secrets), name);
   if (!child.selected) await http.request(`${origin}/auth/set-student/${child.hash}`);
-  const response = await http.request(`${origin}/parent/xhr-activity/${child.hash}`, {
+  return child.hash;
+}
+
+/** Logs in, selects the child and returns the class list of that child. */
+async function panelPage(http: Http, origin: string, secrets: Login, name: string, share?: (childHash: string) => void): Promise<string> {
+  const hash = await openChild(http, origin, secrets, name);
+  share?.(hash);
+  const response = await http.request(`${origin}/parent/xhr-activity/${hash}`, {
     headers: { "x-requested-with": "XMLHttpRequest" },
   });
   if (response.status !== 200) throw new Error(`Mondo: class list failed (HTTP ${response.status})`);
@@ -69,7 +78,7 @@ function toSession(event: MondoEvent, target: ActivityTarget): Session {
  * Reads the Sessions of one Mondo Account for the next 14 days. The `group` of the Account is the text
  * of the Child in the child picker. An Account without a group uses the name of the Child.
  */
-export function createMondoSource(runtime: Runtime, target: ActivityTarget, timezone: string): SessionSource {
+export function createMondoSource(runtime: Runtime, target: ActivityTarget, timezone: string, run?: OrganizerRun): SessionSource {
   return {
     async sessions(): Promise<Session[]> {
       const { account, child } = target;
@@ -78,7 +87,9 @@ export function createMondoSource(runtime: Runtime, target: ActivityTarget, time
         login: await runtime.secret(account.login_secret),
         password: await runtime.secret(account.password_secret),
       };
-      const html = await panelPage(createHttp(runtime), account.origin, secrets, account.group ?? child.name);
+      const http = createHttp(runtime);
+      const share = (childHash: string): void => void run?.mondo.set(account.id, { http, childHash });
+      const html = await panelPage(http, account.origin, secrets, account.group ?? child.name, share);
       const today = localDate(runtime.now(), timezone);
       return parseMondoEvents(html)
         .map((event) => toSession(event, target))
