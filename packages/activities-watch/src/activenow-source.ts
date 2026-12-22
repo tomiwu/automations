@@ -17,7 +17,38 @@ interface Login {
   password: string;
 }
 
-const loginRejected = (html: string): boolean => html.includes('name="user[password]"');
+/** True when the page is the login form. */
+export const loginRejected = (html: string): boolean => html.includes('name="user[password]"');
+
+const LOGIN_REJECTED = "ActiveNow: login rejected (check credentials)";
+
+/** ActiveNow answered with the login form instead of a page of the panel. */
+export class ActiveNowLoginRedirectError extends Error {
+  constructor(message: string = LOGIN_REJECTED) {
+    super(message);
+    this.name = "ActiveNowLoginRedirectError";
+  }
+}
+
+export const isActiveNowLoginRedirect = (error: unknown): boolean => error instanceof ActiveNowLoginRedirectError;
+
+/** One authenticated ActiveNow session: the cookie jar and the page of the panel after the login. */
+export interface ActiveNowSession {
+  http: Http;
+  panel: string;
+}
+
+/**
+ * State that the ActiveNow Sessions step shares with the later steps of one run. A live login of the Sessions
+ * puts its session here, so the ledger step reuses it and does not log in again. `blocked` is true when the
+ * Sessions step got a block page: no later step sends a request.
+ */
+export interface ActiveNowRun {
+  sessions: Map<string, ActiveNowSession>;
+  blocked: boolean;
+}
+
+export const newActiveNowRun = (): ActiveNowRun => ({ sessions: new Map(), blocked: false });
 
 export const blockPage = (text: string): boolean => /Dostęp zablokowany|tymczasowo zablokowany/.test(text);
 
@@ -48,7 +79,7 @@ async function login(http: Http, origin: string, secrets: Login): Promise<string
     headers: { "content-type": "application/x-www-form-urlencoded", referer: `${origin}/users/sign_in` },
     body: formBody({ authenticity_token: token, "user[email]": secrets.login, "user[password]": secrets.password }),
   });
-  if (loginRejected(after.text)) throw new Error("ActiveNow: login rejected (check credentials)");
+  if (loginRejected(after.text)) throw new ActiveNowLoginRedirectError();
   return after.text;
 }
 
@@ -78,9 +109,10 @@ export async function openActiveNowPanel(
   return chooseProfile(http, origin, await login(http, origin, secrets), profile);
 }
 
-async function allLessons(http: Http, target: ActivityTarget, secrets: Login): Promise<string> {
+async function allLessons(http: Http, target: ActivityTarget, secrets: Login, run?: ActiveNowRun): Promise<string> {
   const { origin, group } = target.account;
-  await chooseProfile(http, origin, await login(http, origin, secrets), group);
+  const panel = await chooseProfile(http, origin, await login(http, origin, secrets), group);
+  run?.sessions.set(target.account.id, { http, panel });
   const page = await checked(http, `${origin}/client_panel/all_events/events?around_now=true`, {
     headers: { "x-requested-with": "XMLHttpRequest" },
   });
@@ -93,17 +125,19 @@ export interface ActiveNowOptions {
   store?: CacheStore;
   /** Time between two fetches of one Account. */
   ttlMs?: number;
+  /** Shares the live login and a block page of this source with the later steps of the run. */
+  run?: ActiveNowRun;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-async function fetchSessions(runtime: Runtime, target: ActivityTarget, timezone: string): Promise<Session[]> {
+async function fetchSessions(runtime: Runtime, target: ActivityTarget, timezone: string, run?: ActiveNowRun): Promise<Session[]> {
   const activity = firstActivity(target);
   const secrets = {
     login: await runtime.secret(target.account.login_secret),
     password: await runtime.secret(target.account.password_secret),
   };
-  const html = await allLessons(createHttp(runtime), target, secrets);
+  const html = await allLessons(createHttp(runtime), target, secrets, run);
   return windowed(parseActiveNowEvents(html).map((event) => toSession(event, target.child, activity)), runtime, timezone);
 }
 
@@ -127,10 +161,11 @@ async function attempt(
   target: ActivityTarget,
   timezone: string,
   previous: CacheEntry | undefined,
+  run?: ActiveNowRun,
 ): Promise<{ entry: CacheEntry; reading: SourceReading }> {
   const now = runtime.now();
   try {
-    const sessions = await fetchSessions(runtime, target, timezone);
+    const sessions = await fetchSessions(runtime, target, timezone, run);
     if (sessions.length === 0) {
       const entry = keptEntry(previous, now, null);
       return { entry, reading: fromCache(runtime, timezone, entry) };
@@ -138,6 +173,7 @@ async function attempt(
     const entry = goodEntry(now, sessions);
     return { entry, reading: { sessions, cached: false, fetchedAt: entry.fetchedAt } };
   } catch (error) {
+    if (run && isActiveNowBlock(error)) run.blocked = true;
     const message = messageOf(error);
     const entry = keptEntry(previous, now, message);
     return { entry, reading: fromCache(runtime, timezone, entry, message) };
@@ -165,13 +201,13 @@ export function createActiveNowSource(
   const ttlMs = options.ttlMs ?? ACTIVENOW_CACHE_TTL_MS;
   const { store } = options;
   async function read(): Promise<SourceReading> {
-    if (!store) return (await attempt(runtime, target, timezone, undefined)).reading;
+    if (!store) return (await attempt(runtime, target, timezone, undefined, options.run)).reading;
     const previous = await loadEntry(store, target.account.id);
     if (previous && isFresh(previous, runtime.now(), ttlMs)) {
       logLine(runtime, previous, ttlMs, false);
       return fromCache(runtime, timezone, previous, previous.error ?? undefined);
     }
-    const { entry, reading } = await attempt(runtime, target, timezone, previous);
+    const { entry, reading } = await attempt(runtime, target, timezone, previous, options.run);
     await saveEntry(store, target.account.id, entry);
     logLine(runtime, entry, ttlMs, true);
     return reading;

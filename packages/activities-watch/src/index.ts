@@ -12,3 +12,5 @@ export type { MailComparison, MailDifference, MailFact } from "./mail-compare.ts
 export { activityTargets } from "./targets.ts";
 export type { ActivityTarget, SessionSource } from "./targets.ts";
 export type { Session, SessionStatus } from "./sessions.ts";
+export { appendLedger, appendLedgerFailure } from "./ledger-journal.ts";
+export { ActiveNowLoginRedirectError } from "./activenow-source.ts";

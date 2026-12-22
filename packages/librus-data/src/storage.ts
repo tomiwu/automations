@@ -46,7 +46,7 @@ export interface DetailFilter {
   since?: Date;
 }
 
-export type JournalKind = "lesson" | "homework" | "session" | "check" | "payment" | "attachment" | ItemKind;
+export type JournalKind = "lesson" | "homework" | "session" | "check" | "payment" | "attachment" | "ledger" | ItemKind;
 
 export type OutboxKind = "text" | "document";
 

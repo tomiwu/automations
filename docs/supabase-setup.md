@@ -32,6 +32,8 @@ Each of them can run more than once. A second run of the copy adds no row.
 
 Migration `0011_journal_payment_kind.sql` replaces the check constraint on `journal_events.kind`, so the kind `payment` is allowed. It changes no row.
 
+Migration `0020_journal_ledger_kind.sql` does the same for the kind `ledger` (organizer ledgers that `activities-watch` saves). It keeps all older kinds, changes no row, and can run more than once.
+
 The migrations make the tables, the RLS policies and the role `automations_watcher`. The role can:
 
 - read the config tables (`families`, `children`, `accounts`, `activities`, `recipients`);

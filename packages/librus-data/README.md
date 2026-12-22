@@ -33,6 +33,8 @@
 - `projectStream(events)` and `projectHeads(heads)` give the Projection (the state of a stream). Each event carries the whole state, so the last event gives it.
 - `matchesJournalFilter` is the filter that the memory adapter and the fake PostgREST use.
 
+`src/ledger.ts` holds the organizer-neutral format of an organizer ledger (kind `ledger`, migration `0020_journal_ledger_kind.sql`): `LedgerSnapshot` (service, Account, banner, entries, optional balance and transfer details), `LedgerCheck` (the payload of a `LedgerChecked` event: `readAt`, `outcome`, `entries`, short `error`), the stream names `ledgerStream` (`ledger:<account id>`) and `ledgerCheckStream` (`check:activities-watch:ledger:<account id>`), and `ledgerEntryKeys`, which gives each row a stable `key` (date, kind, amount, a short hash of the title, and `#2`, `#3` for identical rows). The readers of ActiveNow, Edusky and Mondo write the same format.
+
 **Append-only rule.** A Journal event is never changed or deleted. The role `automations_watcher` has only `select` and `insert` on `journal_events`. A trigger rejects `update`, `delete` and `truncate` for all roles. `StorageAdapter` has no method that changes or removes an event, and a test checks that the Supabase adapter never sends `PATCH` or `DELETE` to `journal_events`. `purgeDelivered` never touches the table.
 
 `createMemoryStorage` is the in-memory fake. It uses no network.
