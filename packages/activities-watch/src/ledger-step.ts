@@ -3,8 +3,12 @@ import type { JournalEvent, LedgerCheckOutcome, StorageAdapter } from "@automati
 import { belowReserve, formatReserveSkip, type FetchBudget, type Runtime } from "@automations/shared";
 import { ledgerFailureOutcome, readActiveNowLedger, type ActiveNowLedgerRead } from "./activenow-ledger.ts";
 import { loginOf, messageOf, type ActiveNowRun } from "./activenow-source.ts";
+import { createEduskyLedgerReader, type EduskyLedgerReader } from "./edusky-ledger.ts";
 import { createHttp } from "./http.ts";
 import { appendLedger, appendLedgerFailure } from "./ledger-journal.ts";
+import { LedgerReadFailure } from "./ledger-failure.ts";
+import { readMondoLedger } from "./mondo-ledger.ts";
+import { newOrganizerRun, type OrganizerRun } from "./organizer-run.ts";
 import type { ActivityTarget } from "./targets.ts";
 
 /** The ledger of an Account is due when its last attempt is older than this. Two runs a day give one attempt a day. */
@@ -14,10 +18,12 @@ export interface LedgerStepDeps {
   runtime: Runtime;
   storage: StorageAdapter;
   familyId: string;
-  /** All targets of the run. Only the ActiveNow ones are read. */
+  /** All targets of the run: ActiveNow, Edusky and Mondo Accounts. */
   targets: readonly ActivityTarget[];
-  /** The sessions of the Sessions step, and its block flag. */
+  /** The ActiveNow sessions of the Sessions step, and its block flag. */
   run: ActiveNowRun;
+  /** The Edusky tokens and Mondo sessions of the Sessions step. Without it every read logs in. */
+  organizers?: OrganizerRun;
   budget?: FetchBudget;
   fetchReserve?: number;
 }
@@ -56,74 +62,112 @@ interface Failure {
   message: string;
 }
 
-const classify = (error: unknown): Failure => ({ outcome: ledgerFailureOutcome(error), message: messageOf(error) });
+const outcomeOf = (error: unknown): Failure["outcome"] => (error instanceof LedgerReadFailure ? error.outcome : ledgerFailureOutcome(error));
 
-/** Reads on the session of the Sessions step when there is one. Otherwise it logs in once. */
-async function readOne(deps: LedgerStepDeps, target: ActivityTarget): Promise<ActiveNowLedgerRead> {
+const classify = (error: unknown): Failure => ({ outcome: outcomeOf(error), message: messageOf(error) });
+
+/** The ledger of one Account, without the Account ID. Every organizer gives this format. */
+type LedgerRead = ActiveNowLedgerRead;
+
+/** Reads the ActiveNow ledger on the session of the Sessions step when there is one. Otherwise it logs in once. */
+async function readActiveNow(deps: LedgerStepDeps, target: ActivityTarget): Promise<LedgerRead> {
   const { account, child } = target;
   const shared = deps.run.sessions.get(account.id);
   if (shared) return readActiveNowLedger(shared.http, account.origin, null, account.group ?? child.name, { panel: shared.panel });
   return readActiveNowLedger(createHttp(deps.runtime), account.origin, await loginOf(deps.runtime, account), account.group ?? child.name);
 }
 
-const loginKey = (target: ActivityTarget): string => `${target.account.origin}|${target.account.login_secret}`;
+/** The readers of one run. The Edusky reader keeps its login reads, so Accounts of one login read once. */
+interface Readers {
+  edusky: EduskyLedgerReader;
+  organizers: OrganizerRun;
+}
+
+function readersOf(deps: LedgerStepDeps): Readers {
+  const organizers = deps.organizers ?? newOrganizerRun();
+  const edusky = deps.targets.filter(({ account }) => account.service === "edusky");
+  return { edusky: createEduskyLedgerReader(deps.runtime, edusky, organizers), organizers };
+}
+
+function readOne(deps: LedgerStepDeps, readers: Readers, target: ActivityTarget): Promise<LedgerRead> {
+  switch (target.account.service) {
+    case "edusky":
+      return readers.edusky.read(target);
+    case "mondo":
+      return readMondoLedger(deps.runtime, target, readers.organizers.mondo.get(target.account.id));
+    default:
+      return readActiveNow(deps, target);
+  }
+}
+
+const loginKey = (target: ActivityTarget): string => `${target.account.service}|${target.account.origin}|${target.account.login_secret}`;
 
 /**
- * Reads the ledger of each due ActiveNow Account and saves it in the Journal. A failed read saves only a
- * `LedgerChecked` event with the outcome. A block page stops all later reads of the run. A login redirect
- * stops the later reads of the same login. It sends no Telegram message and logs no ledger value.
+ * Reads the ledger of each due ActiveNow, Edusky and Mondo Account and saves it in the Journal. A failed read
+ * saves only a `LedgerChecked` event with the outcome. A block stops all later reads of the same service in the
+ * run. A login redirect stops the later reads of the same login. It sends no Telegram message and logs no
+ * ledger value.
  */
 export async function runLedgerStep(deps: LedgerStepDeps): Promise<LedgerSummary> {
-  const all = deps.targets.filter(({ account }) => account.service === "activenow");
-  const heads = await readCheckHeads(deps, all);
+  const heads = await readCheckHeads(deps, deps.targets);
   const now = deps.runtime.now();
-  const due = all.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
-  const summary: LedgerSummary = { accounts: all.length, due: due.length, read: 0, changed: 0, failed: 0 };
-  if (due.length > 0 && (await mayRead(deps))) await readDue(deps, due, heads, summary);
+  const due = deps.targets.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
+  const summary: LedgerSummary = { accounts: deps.targets.length, due: due.length, read: 0, changed: 0, failed: 0 };
+  if (due.length > 0 && (await mayRead(deps, due))) await readDue(deps, due, heads, summary);
   deps.runtime.log("info", formatLedgerSummary(summary));
   return summary;
 }
 
+/** The services of the targets, each once, in the order of the targets. */
+const servicesOf = (targets: readonly ActivityTarget[]): string[] => [...new Set(targets.map(({ account }) => account.service))];
+
 /** False, with a log line, when no request may go out. */
-async function mayRead(deps: LedgerStepDeps): Promise<boolean> {
-  if (deps.run.blocked) {
-    deps.runtime.log("warn", "ledger: skipped, ActiveNow blocked this network in this run");
-    return false;
-  }
+async function mayRead(deps: LedgerStepDeps, due: readonly ActivityTarget[]): Promise<boolean> {
   if (await belowReserve(deps.budget, deps.fetchReserve)) {
-    deps.runtime.log("warn", formatReserveSkip(["activenow ledger"]));
+    deps.runtime.log("warn", formatReserveSkip(servicesOf(due).map((service) => `${service} ledger`)));
     return false;
   }
   return true;
 }
 
-/** What stops the later reads of the run: a block page stops all, a login redirect stops one login. */
+/** What stops the later reads of the run: a block stops one service, a login redirect stops one login. */
 interface Stops {
-  blocked: boolean;
+  blocked: Set<string>;
   logins: Set<string>;
 }
 
-const isStopped = (stops: Stops, target: ActivityTarget): boolean => stops.blocked || stops.logins.has(loginKey(target));
+const isStopped = (stops: Stops, target: ActivityTarget): boolean => stops.blocked.has(target.account.service) || stops.logins.has(loginKey(target));
 
 function noteStop(stops: Stops, target: ActivityTarget, failure: Failure | null): void {
-  if (failure?.outcome === "block") stops.blocked = true;
+  if (failure?.outcome === "block") stops.blocked.add(target.account.service);
   if (failure?.outcome === "login_redirect") stops.logins.add(loginKey(target));
 }
 
+/** The stops that the run has at the start: a block page of the ActiveNow Sessions step. */
+function initialStops(deps: LedgerStepDeps, due: readonly ActivityTarget[]): Stops {
+  const stops: Stops = { blocked: new Set(), logins: new Set() };
+  if (deps.run.blocked && due.some(({ account }) => account.service === "activenow")) {
+    deps.runtime.log("warn", "ledger: skipped activenow, blocked this network in this run");
+    stops.blocked.add("activenow");
+  }
+  return stops;
+}
+
 async function readDue(deps: LedgerStepDeps, due: readonly ActivityTarget[], heads: CheckHeads, summary: LedgerSummary): Promise<void> {
-  const stops: Stops = { blocked: false, logins: new Set() };
+  const stops = initialStops(deps, due);
+  const readers = readersOf(deps);
   for (const target of due) {
     if (isStopped(stops, target)) continue;
-    noteStop(stops, target, await readAndSave(deps, target, headOfAccount(heads, target) ?? null, summary));
+    noteStop(stops, target, await readAndSave(deps, readers, target, headOfAccount(heads, target) ?? null, summary));
   }
 }
 
 /** Reads and saves one Account. Returns the failure when the read failed. A storage error is not caught. */
-async function readAndSave(deps: LedgerStepDeps, target: ActivityTarget, checkHead: JournalEvent | null, summary: LedgerSummary): Promise<Failure | null> {
+async function readAndSave(deps: LedgerStepDeps, readers: Readers, target: ActivityTarget, checkHead: JournalEvent | null, summary: LedgerSummary): Promise<Failure | null> {
   const { account } = target;
-  let read: ActiveNowLedgerRead;
+  let read: LedgerRead;
   try {
-    read = await readOne(deps, target);
+    read = await readOne(deps, readers, target);
   } catch (error) {
     const failure = classify(error);
     if (failure.outcome === "error") deps.runtime.log("warn", `ledger: read failed: ${failure.message}`);

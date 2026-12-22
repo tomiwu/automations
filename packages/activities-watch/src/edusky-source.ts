@@ -6,6 +6,7 @@
 import { addDays, localDate, type Runtime } from "@automations/shared";
 import { inGroup, toSession, type EduskyItem } from "./edusky-sessions.ts";
 import { createHttp, formBody, type Http } from "./http.ts";
+import { eduskyLoginKey, type OrganizerRun } from "./organizer-run.ts";
 import { inWindow, WINDOW_DAYS, type Session } from "./sessions.ts";
 import { firstActivity, type ActivityTarget, type SessionSource } from "./targets.ts";
 
@@ -92,8 +93,9 @@ export async function login(http: Http, origin: string, secrets: Login): Promise
 }
 
 /** Reads the calendar of everything that the parent login can see, from `today` to the end of the window. */
-async function calendar(http: Http, origin: string, secrets: Login, today: string): Promise<EduskyItem[]> {
+async function calendar(http: Http, origin: string, secrets: Login, today: string, remember?: (accessToken: string) => void): Promise<EduskyItem[]> {
   const accessToken = await login(http, origin, secrets);
+  remember?.(accessToken);
   const api = `${origin}/core/web/api/`;
   const user = await getJson<{ id_userdata: number }>(http, `${api}common/users/auth`, accessToken, "user");
   const range = `dateFrom=${today}&dateTo=${addDays(today, WINDOW_DAYS)}`;
@@ -104,7 +106,7 @@ async function calendar(http: Http, origin: string, secrets: Login, today: strin
  * Reads the Sessions of one Edusky Account for the next 14 days. The `group` of the Account is the text
  * of the group name in the app. A login that serves several Children lists the groups of all of them.
  */
-export function createEduskySource(runtime: Runtime, target: ActivityTarget, timezone: string): SessionSource {
+export function createEduskySource(runtime: Runtime, target: ActivityTarget, timezone: string, run?: OrganizerRun): SessionSource {
   return {
     async sessions(): Promise<Session[]> {
       const { account, child } = target;
@@ -115,7 +117,8 @@ export function createEduskySource(runtime: Runtime, target: ActivityTarget, tim
         clientSecret: await runtime.secret(CLIENT_SECRET_NAME),
       };
       const today = localDate(runtime.now(), timezone);
-      const items = await calendar(createHttp(runtime), account.origin, secrets, today);
+      const remember = (token: string): void => void run?.edusky.set(eduskyLoginKey(account), token);
+      const items = await calendar(createHttp(runtime), account.origin, secrets, today, remember);
       return items
         .filter((item) => inGroup(item, account.group))
         .map((item) => toSession(item, child, activity))

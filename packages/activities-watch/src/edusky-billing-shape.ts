@@ -62,14 +62,14 @@ function idsOf(rows: unknown): number[] {
 }
 
 /** The agreements in the answer of `common/users/auth`: an array under a key with `agreement` in its name. */
-function authIds(auth: unknown): number[] {
+export function authIds(auth: unknown): number[] {
   if (!isObject(auth)) return [];
   const key = Object.keys(auth).find((name) => /agreement/i.test(name) && idsOf(auth[name]).length > 0);
   return key ? idsOf(auth[key]) : [];
 }
 
 /** The agreements in the answer of the list endpoint: a top-level array, or under `data`, `items` or `rows`. */
-function listIds(list: unknown): number[] {
+export function listIds(list: unknown): number[] {
   if (Array.isArray(list)) return idsOf(list);
   if (!isObject(list)) return [];
   const key = LIST_KEYS.find((name) => idsOf(list[name]).length > 0);
