@@ -72,7 +72,15 @@ flowchart LR
 | [docs/kody-deploy.md](docs/kody-deploy.md) | Deploy to Kody |
 | [docs/running-on-node.md](docs/running-on-node.md) | Run on plain Node |
 | [tools/privacy-check/README.md](tools/privacy-check/README.md) | Privacy gate |
+| [docs/adding-a-child.md](docs/adding-a-child.md) | Add a child to a family |
+| [examples/seed.example.json](examples/seed.example.json) | Example seed data |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
 | [SECURITY.md](SECURITY.md) | Security policy |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Code of conduct |
+
+## Optional agent loop of the maintainer
+
+`.sandcastle/` and `scripts/sandcastle-loop/` are optional development tooling of the maintainer. They run an agent loop that works on the issues of the repository. They are not necessary to run the packages, the tests or the admin CLI. You can ignore them.
 
 ## Licence
 
