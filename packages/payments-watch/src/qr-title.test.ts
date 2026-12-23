@@ -101,6 +101,10 @@ describe("buildQrTitle with exactTitle", () => {
   it("returns the clean head when the month is not valid", () => {
     expect(buildQrTitle({ exactTitle: true, childName: "Child One", month: "bad", feeTitle: "Example fee" })).toBe("Example fee");
   });
+
+  it("returns only the month, without a space, when the head is empty", () => {
+    expect(buildQrTitle({ exactTitle: true, childName: "Child One", month, feeTitle: "" })).toBe("12/2026");
+  });
 });
 
 describe("buildQrTitle with exactTitle false", () => {
@@ -115,5 +119,6 @@ describe("buildQrTitle with exactTitle false", () => {
     const input = { payerId: "AB12CD34/2026", childName: "Childwithaverylongfirstname", month: "2026-12", feeTitle: "x" };
     expect(buildQrTitle({ ...input, exactTitle: false })).toBe("AB12CD34/2026 Childwitha 12/2026");
     expect(buildQrTitle({ ...input, exactTitle: undefined })).toBe("AB12CD34/2026 Childwitha 12/2026");
+    expect(buildQrTitle(input)).toBe("AB12CD34/2026 Childwitha 12/2026");
   });
 });

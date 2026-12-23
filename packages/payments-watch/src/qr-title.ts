@@ -37,8 +37,8 @@ function fit(head: string, month: string): string {
 /** Keeps the head complete. Adds the month only if the whole title fits. */
 function fitExact(head: string, month: string): string {
   const cleanHead = cleanField(head, TITLE_MAX);
-  const withMonth = `${cleanHead} ${month}`;
-  return month === "" || withMonth.length > TITLE_MAX ? cleanHead : withMonth;
+  const withMonth = `${cleanHead} ${month}`.trim();
+  return withMonth.length > TITLE_MAX ? cleanHead : withMonth;
 }
 
 export function buildQrTitle(input: QrTitleInput): string {
