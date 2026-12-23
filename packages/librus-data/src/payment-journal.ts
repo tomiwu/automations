@@ -39,7 +39,8 @@ export function paymentPayload(fee: Fee, payment: PaymentInput): Record<string, 
   };
 }
 
-const dayOf = (month: string, dueDay: number): string => `${month}-${String(dueDay).padStart(2, "0")}`;
+const dayOf = (month: string, dueDay: number | null): string | null =>
+  dueDay === null ? null : `${month}-${String(dueDay).padStart(2, "0")}`;
 
 /**
  * The event for a Payment that is due: `PaymentDue` if the stream is new, `PaymentChanged` if the head

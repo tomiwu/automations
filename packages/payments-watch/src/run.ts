@@ -1,11 +1,10 @@
-import type { StorageAdapter } from "@automations/librus-data";
+import type { Fee, StorageAdapter } from "@automations/librus-data";
 import { isFetchCapError, type Runtime } from "@automations/shared";
 import { deliverPending, type Messenger } from "@tomiwu/librus-watch";
 import { editCancelledMessages } from "./cancel-edit.ts";
 import type { Notifier, TelegramClient } from "./notifier.ts";
 import { deliverPaymentPhotos, withoutPaymentEntries } from "./payment-delivery.ts";
 import { recordSent } from "./sent-journal.ts";
-import { logActivenowPass } from "./activenow-fee-source.ts";
 import { runPayments } from "./engine.ts";
 import type { FeeSource } from "./fee-source.ts";
 import type { CounterStore } from "./organizer-cancel.ts";
@@ -27,6 +26,10 @@ export interface RunDeps {
   client?: TelegramClient;
   /** When true, the watcher writes the Journal only (the `payments` table is read-only). */
   journalPrimary?: boolean;
+  /** Send QR photos when the rules allow it. When false, each Payment entry goes as text with the buttons. Default true. */
+  sendQr?: boolean;
+  /** Fees that the ledger pass derived from fresh saved ledgers. Only with `journalPrimary`. */
+  derivedFees?: readonly Fee[];
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -35,7 +38,15 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 async function deliverPhotos(deps: RunDeps, storage: StorageAdapter, failures: string[]): Promise<string[]> {
   if (!deps.notifier) return [];
   try {
-    const { sent, failure } = await deliverPaymentPhotos({ storage, familyId: deps.familyId, notifier: deps.notifier, log: (m) => deps.runtime.log("info", m) });
+    const { sent, failure } = await deliverPaymentPhotos({
+      storage,
+      familyId: deps.familyId,
+      notifier: deps.notifier,
+      log: (m) => deps.runtime.log("info", m),
+      sendQr: deps.sendQr,
+      journalPrimary: deps.journalPrimary,
+      now: () => deps.runtime.now(),
+    });
     if (failure !== undefined) failures.push(`photos: ${messageOf(failure)}`);
     return sent;
   } catch (error) {
@@ -81,8 +92,8 @@ export async function runPaymentsWatch(deps: RunDeps): Promise<string[]> {
       now: runtime.now(),
       counters: deps.counters,
       journalPrimary: deps.journalPrimary,
+      derivedFees: deps.derivedFees,
     });
-    logActivenowPass(runtime, deps.source);
   } catch (error) {
     failures.push(`payments: ${messageOf(error)}`);
   }

@@ -26,6 +26,8 @@ export interface FeeSource {
   observationFor?(fee: Fee, month: string): PageObservation | undefined;
   /** When every matched charge of the month is covered on a checked ledger. */
   settledFor?(fee: Fee, month: string): Promise<boolean>;
+  /** The Service of the ledger that a Fee uses, when it uses one. */
+  serviceOf?(fee: Fee): string | undefined;
 }
 
 export function createConfigFeeSource(): FeeSource {

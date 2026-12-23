@@ -1,6 +1,7 @@
 import type { Fee, Payment } from "@automations/librus-data";
 import { t, type Child, type FetchFn, type Recipient } from "@automations/shared";
 import { formatAmount } from "./engine.ts";
+import { captionKeyOf, dueDateOf, reminderMarkerKeyOf } from "./payment-wording.ts";
 import type { ZbpQr } from "./zbp.ts";
 
 export interface PaymentNotice {
@@ -11,9 +12,13 @@ export interface PaymentNotice {
   reminder?: boolean;
 }
 
-/** Delivers a Payment and its QR code to a Recipient. Watcher code knows only this port. Gives the Telegram message ID when known. */
+/**
+ * Delivers a Payment to a Recipient. Watcher code knows only this port. Gives the Telegram message ID when known.
+ * With a QR code it sends a photo. With `null` it sends a text message (organizer, child, amount, due date when known,
+ * the buttons and the panel link when there is one). Both have the buttons Paid and Skip.
+ */
 export interface Notifier {
-  sendPayment(recipient: Recipient, notice: PaymentNotice, qr: ZbpQr): Promise<number | void>;
+  sendPayment(recipient: Recipient, notice: PaymentNotice, qr: ZbpQr | null): Promise<number | void>;
 }
 
 export type TelegramParams = Record<string, string | number | boolean | Uint8Array | object>;
@@ -29,8 +34,6 @@ export function messageIdOf(response: unknown): number | undefined {
   return typeof id === "number" ? id : record.result === undefined ? undefined : messageIdOf(record.result);
 }
 
-const pad = (value: number): string => String(value).padStart(2, "0");
-
 function differingConfigAmount({ fee, payment }: PaymentNotice): number | undefined {
   const configured = fee.amounts[payment.month];
   if (payment.amountSource !== "page" || !configured || configured === payment.amount) return undefined;
@@ -41,13 +44,13 @@ function captionOf(recipient: Recipient, notice: PaymentNotice): string {
   const { child, fee, payment } = notice;
   const language = recipient.language;
   const lines = [
-    ...(notice.reminder ? [t(language, "payment.reminder_marker")] : []),
-    t(language, "payment.caption", {
+    ...(notice.reminder ? [t(language, reminderMarkerKeyOf(fee))] : []),
+    t(language, captionKeyOf(fee), {
       child: child.name,
       organizer: fee.organizer,
       month: payment.month,
       amount: formatAmount(payment.amount),
-      date: `${payment.month}-${pad(fee.dueDay)}`,
+      date: dueDateOf(fee, payment.month),
       source: t(language, `payment.source.${payment.amountSource}`),
     }),
   ];
@@ -71,16 +74,22 @@ function buttonsOf(recipient: Recipient, payment: Payment) {
   };
 }
 
-/** The v1 adapter. It sends the QR code as a photo with a caption and the buttons `Paid` and `Skip`. */
+function textOf(recipient: Recipient, notice: PaymentNotice): string {
+  const caption = captionOf(recipient, notice);
+  const url = notice.fee.paymentUrl;
+  return url ? `${caption}\n${t(recipient.language, "payment.panel_link", { url })}` : caption;
+}
+
+/**
+ * The v1 adapter. It sends the QR code as a photo with a caption and the buttons `Paid` and `Skip`. Without a QR code
+ * it sends a text message with the same buttons, and the panel link when the Fee has one.
+ */
 export function createTelegramNotifier(client: TelegramClient): Notifier {
   return {
     async sendPayment(recipient, notice, qr) {
-      return messageIdOf(await client.call("sendPhoto", {
-        chat_id: recipient.telegram_chat_id,
-        photo: qr.png,
-        caption: captionOf(recipient, notice),
-        reply_markup: buttonsOf(recipient, notice.payment),
-      }));
+      const common = { chat_id: recipient.telegram_chat_id, reply_markup: buttonsOf(recipient, notice.payment) };
+      if (qr === null) return messageIdOf(await client.call("sendMessage", { ...common, text: textOf(recipient, notice) }));
+      return messageIdOf(await client.call("sendPhoto", { ...common, photo: qr.png, caption: captionOf(recipient, notice) }));
     },
   };
 }

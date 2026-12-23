@@ -20,14 +20,15 @@ function updateOf(raw: unknown): TelegramUpdate | undefined {
   return body as TelegramUpdate | undefined;
 }
 
-type Located = Pick<CallbackQuery, "chatId" | "messageId" | "caption">;
+type Located = Pick<CallbackQuery, "chatId" | "messageId" | "caption" | "text">;
+
+const stringOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
 function locationOf(message: Fields | undefined): Located | undefined {
   const chatId = asRecord(message?.chat)?.id;
   if (typeof message?.message_id !== "number") return undefined;
   if (typeof chatId !== "number" && typeof chatId !== "string") return undefined;
-  const caption = typeof message.caption === "string" ? message.caption : undefined;
-  return { chatId: String(chatId), messageId: message.message_id, caption };
+  return { chatId: String(chatId), messageId: message.message_id, caption: stringOf(message.caption), text: stringOf(message.text) };
 }
 
 function queryOf(update: TelegramUpdate): CallbackQuery | undefined {

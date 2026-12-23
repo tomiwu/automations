@@ -5,7 +5,8 @@ import { formatAmount } from "./engine.ts";
 import { buildDashboard, type Dashboard, type DashboardRow } from "./dashboard-data.ts";
 import { loadDashboardPayments } from "./dashboard-source.ts";
 import type { DashboardUser } from "./dashboard-config.ts";
-import { buildPaymentZbpQr } from "./payment-qr.ts";
+import { listEffectiveFees } from "./effective-fees.ts";
+import { tryBuildPaymentZbpQr } from "./payment-qr.ts";
 
 export interface DashboardDeps {
   storage: StorageAdapter;
@@ -123,7 +124,7 @@ function section(language: Language, title: MessageKey, head: readonly MessageKe
 
 const ROW_HEAD: MessageKey[] = ["dashboard.col.child", "dashboard.col.organizer", "dashboard.col.month", "dashboard.col.due", "dashboard.col.amount"];
 
-const rowCells = (row: DashboardRow): string[] => [row.child, row.organizer, row.month, row.dueDate, formatAmount(row.amount)];
+const rowCells = (row: DashboardRow): string[] => [row.child, row.organizer, row.month, row.dueDate || "—", formatAmount(row.amount)];
 
 function decisionForm(context: Context, row: DashboardRow, action: "paid" | "skip"): string {
   const url = `${context.base}/payments/${encodeURIComponent(row.paymentId)}/${action}`;
@@ -165,7 +166,9 @@ async function unpaidQrCells(
       const payment = paymentOf.get(row.paymentId);
       const fee = payment && feeOf.get(payment.feeId);
       if (!payment || !fee) return "<td></td>";
-      const png = (await buildPaymentZbpQr(fee, row.child, payment)).png;
+      const qr = await tryBuildPaymentZbpQr(fee, row.child, payment);
+      if (!qr) return "<td></td>";
+      const png = qr.png;
       return `<td><img alt="${alt}" src="data:image/png;base64,${pngToBase64(png)}" width="120" height="120"></td>`;
     }),
   );
@@ -189,7 +192,8 @@ function viewHtml(context: Context, view: Dashboard, unpaidQr: readonly string[]
 
 async function overview(context: Context): Promise<Response> {
   const { storage, familyId, now, readJournal = false } = context.deps;
-  const [config, fees] = await Promise.all([storage.loadConfig(familyId), storage.listFees(familyId)]);
+  const config = await storage.loadConfig(familyId);
+  const fees = await listEffectiveFees(storage, familyId, { journalPrimary: readJournal, now: now() });
   const payments = await loadDashboardPayments(storage, familyId, fees, readJournal);
   const today = localDate(now(), config.family.timezone);
   const view = buildDashboard({ children: config.children, fees, payments, today, timezone: config.family.timezone });
@@ -209,7 +213,7 @@ const DECISION_PATH = /^\/payments\/([^/]+)\/(paid|skip)$/;
 
 async function decideKnown(context: Context, paymentId: string, decision: "paid" | "skipped", decidedBy: string): Promise<void> {
   const { storage, familyId, now, readJournal = false, journalPrimary = false } = context.deps;
-  const fees = await storage.listFees(familyId);
+  const fees = await listEffectiveFees(storage, familyId, { journalPrimary: readJournal, now: now() });
   const payment = (await loadDashboardPayments(storage, familyId, fees, readJournal)).find((candidate) => candidate.id === paymentId);
   const fee = payment && fees.find((candidate) => candidate.id === payment.feeId);
   if (payment && fee) {

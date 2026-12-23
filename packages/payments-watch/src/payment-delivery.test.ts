@@ -37,7 +37,7 @@ const fee: Fee = {
   reminderDay: 14,
   amounts: { "2026-01": 15050 },
   sourceUrl: "https://organizer.example.com/fees",
-  accountId: null,
+  accountId: "00000000-0000-4000-8000-0000000000a1",
   enabled: true,
 };
 

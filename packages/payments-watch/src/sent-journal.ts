@@ -1,5 +1,6 @@
-import { paymentStream, planPaymentSent } from "@automations/librus-data";
-import type { NewJournalEvent, PaymentSent, StorageAdapter } from "@automations/librus-data";
+import { paymentStream, paymentsFromJournalHeads, planPaymentSent } from "@automations/librus-data";
+import type { JournalEvent, NewJournalEvent, PaymentSent, StorageAdapter } from "@automations/librus-data";
+import { listEffectiveFees } from "./effective-fees.ts";
 
 export const PAYMENT_KEY = /^payment:([^:]+):[^:]+(:reminder)?$/;
 
@@ -12,10 +13,18 @@ export function sentOfKeys(keys: readonly string[]): Map<string, PaymentSent[]> 
   return new Map([...sent].map(([id, kinds]) => [id, [...kinds]]));
 }
 
-async function sentEvents(storage: StorageAdapter, familyId: string, sent: Map<string, PaymentSent[]>, at: Date) {
-  const payments = (await storage.listPayments(familyId)).filter((payment) => sent.has(payment.id));
-  const fees = new Map((await storage.listFees(familyId)).map((fee) => [fee.id, fee]));
+/** The Payments of the Family and their Fees: from the Journal heads when the Journal is primary, else from the table. */
+async function paymentsOf(storage: StorageAdapter, familyId: string, heads: readonly JournalEvent[], journalPrimary: boolean) {
+  const fees = await listEffectiveFees(storage, familyId, { journalPrimary, heads, withLedgers: false });
+  const table = await storage.listPayments(familyId);
+  return { fees, payments: journalPrimary ? paymentsFromJournalHeads(heads, fees, familyId, table) : table };
+}
+
+async function sentEvents(storage: StorageAdapter, familyId: string, sent: Map<string, PaymentSent[]>, at: Date, journalPrimary: boolean) {
   const heads = await storage.listHeads(familyId, { kinds: ["payment"] });
+  const found = await paymentsOf(storage, familyId, heads, journalPrimary);
+  const payments = found.payments.filter((payment) => sent.has(payment.id));
+  const fees = new Map(found.fees.map((fee) => [fee.id, fee]));
   const planned: { id: string; event: NewJournalEvent; which: PaymentSent[] }[] = [];
   for (const payment of payments) {
     const fee = fees.get(payment.feeId);
@@ -54,7 +63,7 @@ export async function recordSent(
   journalPrimary = false,
 ): Promise<number> {
   const sent = sentOfKeys(keys);
-  const planned = sent.size === 0 ? [] : await sentEvents(storage, familyId, sent, at);
+  const planned = sent.size === 0 ? [] : await sentEvents(storage, familyId, sent, at, journalPrimary);
   if (planned.length === 0 || !(await appended(storage, planned.map((item) => item.event)))) return 0;
   if (!journalPrimary) await markProjection(storage, planned, at);
   return planned.length;

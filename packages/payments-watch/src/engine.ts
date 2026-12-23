@@ -12,8 +12,10 @@ import {
   type Payment,
   type StorageAdapter,
 } from "@automations/librus-data";
-import { localDate, t, type Child, type Config, type MessageKey, type Recipient } from "@automations/shared";
+import { localDate, t, type Child, type Config, type Recipient } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
+import { withFallbackFees } from "./effective-fees.ts";
+import { dueDateOf, textKeyOf } from "./payment-wording.ts";
 import type { FeeAmount, FeeSource } from "./fee-source.ts";
 import { advanceCounters, loadCounters, saveCounters, type CancelDue, type CounterStep, type CounterStore, type Watched } from "./organizer-cancel.ts";
 
@@ -27,6 +29,8 @@ export interface PaymentRun {
   counters?: CounterStore;
   /** When true, the watcher writes the Journal only (the `payments` table is read-only). */
   journalPrimary?: boolean;
+  /** Fees that `deriveFees` made from fresh saved ledgers. They are handled like real Fees. Used only with `journalPrimary`. */
+  derivedFees?: readonly Fee[];
 }
 
 interface RunContext {
@@ -55,20 +59,20 @@ export function formatAmount(grosze: number): string {
   return `${Math.trunc(grosze / 100)}.${pad(grosze % 100)}`;
 }
 
-function notificationText(recipient: Recipient, kind: MessageKey, child: Child, fee: Fee, payment: Payment): string {
-  return t(recipient.language, kind, {
+function notificationText(recipient: Recipient, kind: "new" | "reminder", child: Child, fee: Fee, payment: Payment): string {
+  return t(recipient.language, textKeyOf(fee, kind), {
     child: child.name,
     organizer: fee.organizer,
     month: payment.month,
     amount: formatAmount(payment.amount),
-    date: `${payment.month}-${pad(fee.dueDay)}`,
+    date: dueDateOf(fee, payment.month),
   });
 }
 
-async function queue(context: RunContext, fee: Fee, payment: Payment, kind: "payment.new" | "payment.reminder"): Promise<void> {
+async function queue(context: RunContext, fee: Fee, payment: Payment, kind: "new" | "reminder"): Promise<void> {
   const child = context.config.children.find((candidate) => candidate.id === fee.childId);
   if (!child) return;
-  const suffix = kind === "payment.reminder" ? ":reminder" : "";
+  const suffix = kind === "reminder" ? ":reminder" : "";
   for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
     await context.storage.enqueueNotification({
       key: `payment:${payment.id}:${recipient.telegram_chat_id}${suffix}`,
@@ -85,8 +89,8 @@ function isDue(context: RunContext, fee: Fee): boolean {
 
 async function notifyPayment(context: RunContext, fee: Fee, payment: Payment): Promise<void> {
   if (payment.status !== "pending") return;
-  await queue(context, fee, payment, "payment.new");
-  if (context.day >= fee.reminderDay) await queue(context, fee, payment, "payment.reminder");
+  await queue(context, fee, payment, "new");
+  if (context.day >= fee.reminderDay) await queue(context, fee, payment, "reminder");
 }
 
 const dateOf = (value: unknown): Date | null => (typeof value === "string" ? new Date(value) : null);
@@ -274,12 +278,23 @@ async function applyDuePayment(context: RunContext, fee: Fee, found: FeeAmount, 
   else await notifyPayment(context, fee, payment);
 }
 
+/** A Fee with no amount that the ledger shows as settled (for example a balance of 0): a pending Payment is settled, nothing new is made. */
+function settleExisting(context: RunContext, fee: Fee): void {
+  const existing = context.payments.find((item) => item.feeId === fee.id && item.month === context.month);
+  if (existing?.status === "pending") context.settled.push(fee);
+}
+
 async function handleFee(context: RunContext, source: FeeSource, fee: Fee): Promise<void> {
   if (!(await prepareDueFee(context, fee))) return;
   const found = await source.amountFor(fee, context.month);
   watch(context, source, fee);
-  if (!found || found.amount <= 0) return;
-  await applyDuePayment(context, fee, found, (await source.settledFor?.(fee, context.month)) ?? false);
+  await applyFound(context, fee, found, (await source.settledFor?.(fee, context.month)) ?? false);
+}
+
+/** An amount above 0 makes or updates the Payment. No amount, but a settled ledger, settles the pending Payment. */
+async function applyFound(context: RunContext, fee: Fee, found: FeeAmount | undefined, settled: boolean): Promise<void> {
+  if (found && found.amount > 0) await applyDuePayment(context, fee, found, settled);
+  else if (settled) settleExisting(context, fee);
 }
 
 const checkStream = (childId: string): string => `check:payments-watch:${childId}`;
@@ -303,7 +318,7 @@ async function markFeeSettled(context: RunContext, run: PaymentRun, fee: Fee, pa
     payment,
     fee,
     decision: "paid",
-    decidedBy: "organizer:activenow",
+    decidedBy: `organizer:${run.source.serviceOf?.(fee) ?? "activenow"}`,
     at: context.now,
     journalPrimary: context.journalPrimary,
   });
@@ -334,6 +349,9 @@ async function handleFees(context: RunContext, run: PaymentRun, fees: readonly F
   await persist();
 }
 
+/** The derived Fees count only when the Journal is primary: the `payments` table cannot hold their Payments. */
+const derivedOf = (run: PaymentRun): readonly Fee[] => (run.journalPrimary ? (run.derivedFees ?? []) : []);
+
 /**
  * Makes the Payments of the current month (in the Family time zone) and queues their Notifications.
  * A Payment is made on `notifyDay` or later, one time only. A `pending` Payment gets one Notification
@@ -349,12 +367,12 @@ async function handleFees(context: RunContext, run: PaymentRun, fees: readonly F
 export async function runPayments(run: PaymentRun): Promise<void> {
   const config = await run.storage.loadConfig(run.familyId);
   const today = localDate(run.now, config.family.timezone);
-  const fees = await run.storage.listFees(run.familyId);
-  const heads = await run.storage.listHeads(run.familyId, { kinds: ["payment"] });
   const journalPrimary = run.journalPrimary ?? false;
+  const fees = [...(await run.storage.listFees(run.familyId)), ...derivedOf(run)];
+  const heads = await run.storage.listHeads(run.familyId, { kinds: ["payment"] });
   const needPayments = journalPrimary || fees.some((fee) => !fee.enabled || (run.counters && fee.sourceUrl));
   const tablePayments = needPayments ? await run.storage.listPayments(run.familyId) : [];
-  const payments = journalPrimary ? paymentsFromJournalHeads(heads, fees, run.familyId, tablePayments) : tablePayments;
+  const payments = journalPrimary ? paymentsFromJournalHeads(heads, withFallbackFees(fees, heads), run.familyId, tablePayments) : tablePayments;
   const context: RunContext = {
     storage: run.storage,
     config,

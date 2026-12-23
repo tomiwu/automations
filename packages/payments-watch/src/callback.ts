@@ -2,6 +2,7 @@ import type { Fee, Payment, StorageAdapter } from "@automations/librus-data";
 import { t, type Config, type Language, type MessageKey, type Recipient } from "@automations/shared";
 import { loadDashboardPayments } from "./dashboard-source.ts";
 import { decidePayment } from "./decision.ts";
+import { listEffectiveFees } from "./effective-fees.ts";
 import type { TelegramClient } from "./notifier.ts";
 
 const PREFIX = "pay:";
@@ -12,6 +13,8 @@ export interface CallbackQuery {
   chatId: string;
   messageId: number;
   caption?: string;
+  /** The text of a message that has no photo (a Payment sent as text). */
+  text?: string;
 }
 
 export interface CallbackDeps {
@@ -48,12 +51,12 @@ async function answer(deps: CallbackDeps, query: CallbackQuery, language: Langua
 async function showStatus(deps: CallbackDeps, query: CallbackQuery, recipient: Recipient, decision: Decision): Promise<void> {
   const status = t(recipient.language, `payment.status.${decision}`);
   await deps.client.call("answerCallbackQuery", { callback_query_id: query.id, text: status });
-  await deps.client.call("editMessageCaption", {
-    chat_id: query.chatId,
-    message_id: query.messageId,
-    caption: query.caption ? `${query.caption}\n${status}` : status,
-    reply_markup: { inline_keyboard: [] },
-  });
+  const base = { chat_id: query.chatId, message_id: query.messageId, reply_markup: { inline_keyboard: [] } };
+  if (query.caption === undefined && query.text !== undefined) {
+    await deps.client.call("editMessageText", { ...base, text: `${query.text}\n${status}` });
+    return;
+  }
+  await deps.client.call("editMessageCaption", { ...base, caption: query.caption ? `${query.caption}\n${status}` : status });
 }
 
 function recipientOf(config: Config, query: CallbackQuery, fee: Fee): Recipient | undefined {
@@ -75,12 +78,19 @@ async function findCallbackPayment(deps: CallbackDeps, paymentId: string, fees: 
   return (await deps.storage.listPayments(deps.familyId)).find((candidate) => candidate.id === paymentId);
 }
 
+/** The Payment of the press and its Fee, from the one effective Fee list. */
+async function subjectOf(deps: CallbackDeps, paymentId: string): Promise<{ payment: Payment; fee: Fee } | undefined> {
+  const fees = await listEffectiveFees(deps.storage, deps.familyId, { journalPrimary: deps.journalPrimary ?? false });
+  const payment = await findCallbackPayment(deps, paymentId, fees);
+  const fee = payment && fees.find((candidate) => candidate.id === payment.feeId);
+  return payment && fee ? { payment, fee } : undefined;
+}
+
 async function decide(deps: CallbackDeps, query: CallbackQuery, config: Config, parsed: Parsed): Promise<void> {
   const language = languageOf(config, query);
-  const fees = await deps.storage.listFees(deps.familyId);
-  const payment = await findCallbackPayment(deps, parsed.paymentId, fees);
-  const fee = payment && fees.find((candidate) => candidate.id === payment.feeId);
-  if (!payment || !fee) return answer(deps, query, language, "payment.callback.unknown");
+  const subject = await subjectOf(deps, parsed.paymentId);
+  if (!subject) return answer(deps, query, language, "payment.callback.unknown");
+  const { payment, fee } = subject;
   const recipient = recipientOf(config, query, fee);
   if (!recipient) return answer(deps, query, language, "payment.callback.denied");
   return apply(deps, query, recipient, parsed, { payment, fee });

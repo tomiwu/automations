@@ -73,13 +73,11 @@ const withMessage = (target: Target, messageId: number): Target => ({ ...target,
 async function edit(deps: CancelEditDeps, target: Target, messageId: number): Promise<void> {
   const { recipient, reason } = target;
   const reasonText = t(recipient.language, `payment.cancelled.reason.${reason}` satisfies MessageKey);
+  const text = t(recipient.language, "payment.cancelled.caption", { reason: reasonText });
+  const base = { chat_id: recipient.telegram_chat_id, message_id: messageId, reply_markup: { inline_keyboard: [] } };
   try {
-    await deps.client.call("editMessageCaption", {
-      chat_id: recipient.telegram_chat_id,
-      message_id: messageId,
-      caption: t(recipient.language, "payment.cancelled.caption", { reason: reasonText }),
-      reply_markup: { inline_keyboard: [] },
-    });
+    // A QR photo has a caption. A Payment that went as text has a text, and Telegram refuses the caption edit for it.
+    await deps.client.call("editMessageCaption", { ...base, caption: text }).catch(() => deps.client.call("editMessageText", { ...base, text }));
   } catch (error) {
     deps.log?.(`cancel edit: message ${messageId} of payment ${target.payment.id} not edited (${messageOf(error)})`);
   }

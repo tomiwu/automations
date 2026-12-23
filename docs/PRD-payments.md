@@ -110,6 +110,16 @@ docs/adr/0005-payments-qr-not-pay.md    why the bot never pays
 2. `./configure` takes `{ supabaseUrl, familyId, credentialKey }`. The dashboard also needs `allowlist`.
 3. The CI deploy workflow stages and checks the new package as for the other packages.
 
+### Part H: payments from saved organizer ledgers (#309)
+
+1. `payments-watch` reads the Journal streams `ledger:<account id>` and `check:activities-watch:ledger:<account id>`. It never logs in to an organizer and never fetches an organizer site.
+2. A ledger is fresh and valid only when the check head has `outcome: "ok"` and is at most 26 hours old. Else the Account is `could_not_check`: no new Payment, no QR, no cancel, and at most one failure notice a day for each Recipient.
+3. `deriveFees` makes Fees from the fresh ledgers (entry-based: ActiveNow, Edusky; balance-only: Mondo). A matching real Fee row overrides the transfer data. A balance-only Payment has no invented due date.
+4. A QR goes out only for a fresh ledger, no `payuOnly`, and a valid NRB. Else a text with Paid and Skip (and the panel link when there is one). A Fee row with no Account uses neutral wording and never says "unpaid".
+5. `./preview-payments` is read-only and shows the list that the pass would make (`due`, `upcoming`, `scheduled_unverified`, `could_not_check`).
+6. Safe default, proposed by the agent and not yet confirmed by the owner: `remindersEnabled` is `false` until the owner approves the preview.
+7. Rollout order (no circular wait): (1) deploy #288 and apply `0020_journal_ledger_kind.sql`; (2) deploy #290, the `exact_title` QR title change, the multipart `sendPhoto` change and #309; (3) `./payments-consistency` with 0 differences, then the owner sets `dashboardReadJournal: true`; (4) after fresh `ledger:` heads, run `./preview-payments` and show it to the owner; (5) after approval set `remindersEnabled: true` and `paymentPhotos: true`, and apply `0019_payments_projection.sql`.
+
 ## Prerequisites
 
 1. `SUPABASE_KEY` on Kody is not valid now. All Kody jobs fail with `401 Invalid API key`. The owner must set a new watcher key before any deploy.

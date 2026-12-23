@@ -35,6 +35,8 @@
 
 `src/ledger.ts` holds the organizer-neutral format of an organizer ledger (kind `ledger`, migration `0020_journal_ledger_kind.sql`): `LedgerSnapshot` (service, Account, banner, entries, optional balance and transfer details), `LedgerCheck` (the payload of a `LedgerChecked` event: `readAt`, `outcome`, `entries`, short `error`), the stream names `ledgerStream` (`ledger:<account id>`) and `ledgerCheckStream` (`check:activities-watch:ledger:<account id>`), and `ledgerEntryKeys`, which gives each row a stable `key` (date, kind, amount, a short hash of the title, and `#2`, `#3` for identical rows). The readers of ActiveNow, Edusky and Mondo write the same format.
 
+`src/derive-fees.ts` has the pure function `deriveFees(snapshots, accounts, realFees, today)`. It makes Fees from fresh saved ledger snapshots: one `DerivedFee` (id `ledger-<hash>`) for each Account and charge title with an amount for each month, or one balance Fee (`ledger-balance-<hash>`) for a ledger with no entries and a `balance`. A charge that an enabled real Fee of the Account claims (`assignCharge`) gives no derived Fee. `Fee.dueDay` is null only for a derived Fee whose ledger gives no due date. The caller must pass fresh snapshots only (the check head is `ok` and not older than the maximum age).
+
 **Append-only rule.** A Journal event is never changed or deleted. The role `automations_watcher` has only `select` and `insert` on `journal_events`. A trigger rejects `update`, `delete` and `truncate` for all roles. `StorageAdapter` has no method that changes or removes an event, and a test checks that the Supabase adapter never sends `PATCH` or `DELETE` to `journal_events`. `purgeDelivered` never touches the table.
 
 `createMemoryStorage` is the in-memory fake. It uses no network.

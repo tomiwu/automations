@@ -1,5 +1,6 @@
 import type { Fee, Payment } from "@automations/librus-data";
 import { localDate, localTime } from "@automations/shared";
+import { dueDateOf } from "./payment-wording.ts";
 
 /** Who marked a Payment paid. The Telegram chat ID is not kept. */
 export type MarkedBy =
@@ -57,8 +58,6 @@ export interface DashboardInput {
   timezone: string;
 }
 
-const pad = (value: number): string => String(value).padStart(2, "0");
-
 /** The school year of a month `YYYY-MM` (September to June), for example "2025/2026". July and August give null. */
 export function schoolYearOf(month: string): string | null {
   const year = Number(month.slice(0, 4));
@@ -94,7 +93,7 @@ function toRow(payment: Payment, fee: Fee, child: string, timezone: string): Das
     child,
     organizer: fee.organizer,
     month: payment.month,
-    dueDate: `${payment.month}-${pad(fee.dueDay)}`,
+    dueDate: dueDateOf(fee, payment.month),
     amount: payment.amount,
     status: payment.status,
     refundCheck: payment.refundCheckAt !== null,
