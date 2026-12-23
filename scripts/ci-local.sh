@@ -163,7 +163,6 @@ migrate() {
   printf '%s\n' "$first" "$second"
   echo "first run: $(printf '%s' "$first" | tail -1); second run: $(printf '%s' "$second" | tail -1)"
 }
-migrate_skip_test() { bash tools/migrate/apply.test.sh; }
 gitleaks_scan() {
   local bin="${GITLEAKS:-}" cache="${XDG_CACHE_HOME:-$HOME/.cache}/ci-local"
   [ -z "$bin" ] && command -v gitleaks >/dev/null && bin="$(command -v gitleaks)"
@@ -222,7 +221,7 @@ step "npm run crap" crap npm run crap
 step "postgres:17 (podman)" pg start_pg
 step "npm test -w @automations/sql-tests" sql sql_tests
 step "migrate.yml: apply.sh x2 (scratch db)" migrate migrate
-step "migrate.yml: apply.test.sh (skip list, fake psql)" migrate-skip migrate_skip_test
+step "migrate.yml: apply.test.sh (skip list, fake psql)" migrate-skip bash tools/migrate/apply.test.sh
 step "gitleaks (full history)" gitleaks gitleaks_scan
 step "deny-list" deny deny
 step "privacy: hashed private words + heuristics (tree, diff)" privacy privacy

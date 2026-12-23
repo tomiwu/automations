@@ -56,6 +56,9 @@ echo "case 3: an unknown name prints a warning and the run continues"
 run_apply "0099_missing.sql"
 [ "$APPLIED" = "0018_a.sql 0019_payments_projection.sql 0020_b.sql 0021_c.sql" ]; check "all files applied" $?
 grep -qx "warning: MIGRATE_SKIP name matches no file: 0099_missing.sql" <<<"$OUTPUT"; check "prints the warning" $?
+run_apply "0099_b.sql,0098_a.sql,0099_b.sql"
+[ "$(grep "^warning:" <<<"$OUTPUT" | sed 's/.*: //' | paste -sd ' ')" = "0099_b.sql 0098_a.sql" ]
+check "one warning for each unknown name, in list order" $?
 
 echo "case 4: spaces around names are trimmed, several names, and the --skip flag"
 run_apply " 0019_payments_projection.sql , 0021_c.sql ,"

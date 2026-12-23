@@ -19,4 +19,4 @@ In the `Migrate` workflow (`workflow_dispatch`), the input `skip` sets `MIGRATE_
 
 Set `TEST_DATABASE_URL` to a superuser connection string of an empty test database, then run `npm test`. The test runs the script twice and checks that the second run applies nothing. Without `TEST_DATABASE_URL`, the database tests are skipped.
 
-The shell test `bash tools/migrate/apply.test.sh` needs no database. It puts a fake `psql` on PATH and uses fixture files in a temp folder. It checks an empty skip list, a skip list with one file, an unknown name, spaces, and the flag. `scripts/ci-local.sh` runs it.
+The shell test `bash tools/migrate/apply.test.sh` needs no database. It puts a fake `psql` on PATH and uses fixture files in a temp folder. It checks an empty skip list, a skip list with one file, an unknown name, spaces, and the flag. `npm test` and `scripts/ci-local.sh` run it.

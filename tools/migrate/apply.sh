@@ -12,26 +12,28 @@ dir=""
 skip_list="${MIGRATE_SKIP:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --skip) skip_list="$skip_list,${2:-}"; shift $(($# > 1 ? 2 : 1)) ;;
-    --skip=*) skip_list="$skip_list,${1#--skip=}"; shift ;;
+    --skip) skip_list+=",${2:-}"; shift $(($# > 1 ? 2 : 1)) ;;
+    --skip=*) skip_list+=",${1#--skip=}"; shift ;;
     *) dir="$1"; shift ;;
   esac
 done
 dir="${dir:-$root/supabase/migrations}"
 
-# Trim the spaces around each name of the skip list. Ignore empty names.
-declare -A skip_names=()
-IFS=',' read -r -a raw_names <<<"$skip_list"
-for raw in "${raw_names[@]}"; do
-  trimmed="${raw#"${raw%%[![:space:]]*}"}"
-  trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
-  [ -n "$trimmed" ] && skip_names["$trimmed"]=0
-done
-
 if [ -z "${SUPABASE_DB_URL:-}" ]; then
   echo "SUPABASE_DB_URL is empty. Skip the migrations."
   exit 0
 fi
+
+# Trim the spaces around each name of the skip list. Ignore empty names. Warn in list order.
+declare -A skip_names=()
+IFS=',' read -r -a raw_names <<<"$skip_list"
+for raw in "${raw_names[@]}"; do
+  name="${raw#"${raw%%[![:space:]]*}"}"
+  name="${name%"${name##*[![:space:]]}"}"
+  [ -z "$name" ] || [ -n "${skip_names[$name]+set}" ] && continue
+  skip_names["$name"]=1
+  [[ "$name" == *.sql && -e "$dir/$name" ]] || echo "warning: MIGRATE_SKIP name matches no file: $name"
+done
 
 run() {
   psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$SUPABASE_DB_URL" "$@"
@@ -59,7 +61,6 @@ for file in "$dir"/*.sql; do
   name="$(basename "$file")"
   if [ -n "${skip_names[$name]+set}" ]; then
     echo "skipped: $name"
-    skip_names["$name"]=1
     continue
   fi
   escaped="${name//\'/\'\'}"
@@ -72,10 +73,6 @@ for file in "$dir"/*.sql; do
   echo "apply $name"
   run --single-transaction -f "$file" -c "insert into public.schema_migrations (name) values ('$escaped')"
   applied=$((applied + 1))
-done
-
-for name in "${!skip_names[@]}"; do
-  [ "${skip_names[$name]}" = 1 ] || echo "warning: MIGRATE_SKIP name matches no file: $name"
 done
 
 echo "done: applied $applied, skipped $skipped"
