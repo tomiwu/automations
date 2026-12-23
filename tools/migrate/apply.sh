@@ -1,16 +1,39 @@
 #!/usr/bin/env bash
 # Apply the SQL files of supabase/migrations in name order.
-# Usage: tools/migrate/apply.sh [migrations-dir]
+# Usage: tools/migrate/apply.sh [--skip <names>] [migrations-dir]
 # The connection string comes from SUPABASE_DB_URL. The script never prints it.
+# Skip list: file names, separated by commas, from MIGRATE_SKIP and from --skip (also --skip=<names>).
+# A file in the list is not applied and not recorded. The script prints "skipped: <file>" for it.
+# A name that matches no file gives a warning.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-dir="${1:-$root/supabase/migrations}"
+dir=""
+skip_list="${MIGRATE_SKIP:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --skip) skip_list+=",${2:-}"; shift $(($# > 1 ? 2 : 1)) ;;
+    --skip=*) skip_list+=",${1#--skip=}"; shift ;;
+    *) dir="$1"; shift ;;
+  esac
+done
+dir="${dir:-$root/supabase/migrations}"
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then
   echo "SUPABASE_DB_URL is empty. Skip the migrations."
   exit 0
 fi
+
+# Trim the spaces around each name of the skip list. Ignore empty names. Warn in list order.
+declare -A skip_names=()
+IFS=',' read -r -a raw_names <<<"$skip_list"
+for raw in "${raw_names[@]}"; do
+  name="${raw#"${raw%%[![:space:]]*}"}"
+  name="${name%"${name##*[![:space:]]}"}"
+  [ -z "$name" ] || [ -n "${skip_names[$name]+set}" ] && continue
+  skip_names["$name"]=1
+  [[ "$name" == *.sql && -e "$dir/$name" ]] || echo "warning: MIGRATE_SKIP name matches no file: $name"
+done
 
 run() {
   psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$SUPABASE_DB_URL" "$@"
@@ -36,6 +59,10 @@ skipped=0
 shopt -s nullglob
 for file in "$dir"/*.sql; do
   name="$(basename "$file")"
+  if [ -n "${skip_names[$name]+set}" ]; then
+    echo "skipped: $name"
+    continue
+  fi
   escaped="${name//\'/\'\'}"
   done_count="$(run -c "select count(*) from public.schema_migrations where name = '$escaped'")"
   if [ "$done_count" != "0" ]; then

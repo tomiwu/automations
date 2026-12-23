@@ -30,6 +30,14 @@ describe("apply.sh without a connection string", () => {
   });
 });
 
+describe("apply.test.sh (skip list, fake psql)", () => {
+  it("passes", () => {
+    const run = spawnSync("bash", [new URL("../apply.test.sh", import.meta.url).pathname], { encoding: "utf8" });
+    expect(run.stdout).toContain("apply.test.sh: all checks passed");
+    expect(run.status).toBe(0);
+  });
+});
+
 describe.skipIf(!url)("apply.sh against Postgres", () => {
   const db = url ?? "";
 
