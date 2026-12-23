@@ -33,13 +33,8 @@ export const SUPABASE_KEY_PLACEHOLDER = "{{secret:SUPABASE_KEY}}";
 
 /** Reads one Kody credential. The error text has the name only, never the value or the error of Kody. */
 async function readCredential(name: string, read: () => unknown): Promise<string> {
-  const unavailable = new Error(`Kody credential ${name} is not available.`);
-  const value = await Promise.resolve()
-    .then(read)
-    .catch(() => {
-      throw unavailable;
-    });
-  if (typeof value !== "string" || value === "") throw unavailable;
+  const value: unknown = await Promise.resolve().then(read).catch(() => undefined);
+  if (typeof value !== "string" || value === "") throw new Error(`Kody credential ${name} is not available.`);
   return value;
 }
 

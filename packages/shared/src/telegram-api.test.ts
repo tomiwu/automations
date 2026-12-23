@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { postTelegramMultipart, telegramApiUrl } from "./telegram-api.ts";
+import { postTelegramMultipart } from "./telegram-api.ts";
 
 const FAKE_TOKEN = "123456:FAKE-bot-token";
 const body = new Uint8Array([1, 2, 3]);
@@ -12,12 +12,6 @@ function fakeFetch(status = 200, answer: unknown = { ok: true, result: { message
   };
   return { calls, fetchFn };
 }
-
-describe("telegramApiUrl", () => {
-  it("puts the token in the path of the method", () => {
-    expect(telegramApiUrl("sendPhoto", FAKE_TOKEN)).toBe(`https://api.telegram.org/bot${FAKE_TOKEN}/sendPhoto`);
-  });
-});
 
 describe("postTelegramMultipart", () => {
   it("posts the body to the method URL with the token of the source", async () => {

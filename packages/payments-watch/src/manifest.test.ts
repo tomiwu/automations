@@ -27,8 +27,8 @@ describe("Kody manifest", () => {
     for (const name of used) expect(manifest.kody.credentials[name]?.description).toBeTruthy();
   });
 
-  it("has no executable {{secret:TELEGRAM_BOT_TOKEN}} placeholder (the Kody publish gate refuses it, #320)", () => {
-    expect(lines.flatMap(placeholders).filter((name) => name.startsWith("TELEGRAM"))).toEqual([]);
+  it("has no executable {{secret:...}} placeholder other than SUPABASE_KEY (the Kody publish gate refuses TELEGRAM_BOT_TOKEN in a URL path, #320)", () => {
+    expect([...new Set(lines.flatMap(placeholders))]).toEqual(["SUPABASE_KEY"]);
     expect(lines.flatMap(credentialCalls)).toContain("TELEGRAM_BOT_TOKEN");
   });
 });
