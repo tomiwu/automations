@@ -1,4 +1,5 @@
 import {
+  amountOfCharges,
   assignCharge,
   bannerAgrees,
   coverCharges,
@@ -21,11 +22,6 @@ export interface LedgerFeeSourceDeps {
   fallback: FeeSource;
 }
 
-export type LedgerFeeSource = FeeSource & {
-  /** The Service of the ledger that a Fee uses, when it uses one. */
-  serviceOf(fee: Fee): string | undefined;
-};
-
 const key = (fee: Fee, month: string): string => `${fee.id}:${month}`;
 
 function derivedAmount(fee: DerivedFee, month: string): FeeAmount | undefined {
@@ -47,7 +43,7 @@ function chargesOf(state: LedgerState, fee: Fee, accountFees: readonly Fee[], mo
  * snapshot, and gives no amount when the ledger is not fresh (could not check: no Payment, no cancel).
  * Any other Fee goes to the fallback source.
  */
-export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): LedgerFeeSource {
+export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): FeeSource {
   const observations = new Map<string, PageObservation>();
   const settled = new Set<string>();
   const derivedOf = new Map(deps.derived.map((fee) => [fee.id, fee]));
@@ -63,9 +59,8 @@ export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): LedgerFeeSourc
       return undefined;
     }
     observations.set(key(fee, month), { kind: "listed" });
-    const unpaid = charges.filter((item) => item.status !== "covered").reduce((sum, item) => sum + item.entry.amount, 0);
-    const amount = unpaid > 0 ? unpaid : charges.reduce((sum, item) => sum + item.entry.amount, 0);
-    if (unpaid === 0 && bannerAgrees(snapshot, coverCharges(snapshot.entries, deps.today), deps.today)) settled.add(key(fee, month));
+    const { amount, settled: covered } = amountOfCharges(charges);
+    if (covered && bannerAgrees(snapshot, coverCharges(snapshot.entries, deps.today), deps.today)) settled.add(key(fee, month));
     return { feeId: fee.id, month, amount, source: "page" };
   }
 

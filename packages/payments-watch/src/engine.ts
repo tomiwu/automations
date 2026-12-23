@@ -311,8 +311,6 @@ async function checkEvents(run: PaymentRun, fees: readonly Fee[]): Promise<NewJo
   );
 }
 
-const serviceOf = (run: PaymentRun, fee: Fee): string => (run.source as { serviceOf?: (fee: Fee) => string | undefined }).serviceOf?.(fee) ?? "activenow";
-
 async function markFeeSettled(context: RunContext, run: PaymentRun, fee: Fee, payment: Payment): Promise<void> {
   await decidePayment({
     storage: run.storage,
@@ -320,7 +318,7 @@ async function markFeeSettled(context: RunContext, run: PaymentRun, fee: Fee, pa
     payment,
     fee,
     decision: "paid",
-    decidedBy: `organizer:${serviceOf(run, fee)}`,
+    decidedBy: `organizer:${run.source.serviceOf?.(fee) ?? "activenow"}`,
     at: context.now,
     journalPrimary: context.journalPrimary,
   });

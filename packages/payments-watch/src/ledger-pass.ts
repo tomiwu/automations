@@ -1,7 +1,7 @@
 import { deriveFees, type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, t, type Account, type Config, type Runtime } from "@automations/shared";
 import type { FeeSource } from "./fee-source.ts";
-import { createLedgerFeeSource, type LedgerFeeSource } from "./ledger-fee-source.ts";
+import { createLedgerFeeSource } from "./ledger-fee-source.ts";
 import { DEFAULT_MAX_LEDGER_AGE_HOURS, freshSnapshots, isLedgerAccount, loadLedgerStates, type LedgerState } from "./ledger-view.ts";
 
 export interface LedgerPassDeps {
@@ -18,7 +18,7 @@ export interface LedgerPassDeps {
 }
 
 export interface LedgerPass {
-  source: LedgerFeeSource;
+  source: FeeSource;
   derivedFees: DerivedFee[];
   states: LedgerState[];
 }

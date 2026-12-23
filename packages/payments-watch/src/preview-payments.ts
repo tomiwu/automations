@@ -1,4 +1,4 @@
-import { deriveFees, coverCharges, type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
+import { deriveFees, type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Config } from "@automations/shared";
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
 import { createConfigFeeSource, type FeeSource } from "./fee-source.ts";
@@ -59,8 +59,6 @@ const childName = (context: Context, childId: string): string => context.config.
 const statusOf = (context: Context, fee: Fee, month: string): PreviewStatus =>
   month === context.month && context.day >= fee.notifyDay ? "due" : "upcoming";
 
-const dueOf = (fee: Fee, month: string): string | null => dueDateOf(fee, month) || null;
-
 function uncheckedItems(context: Context): PreviewItem[] {
   return context.states
     .filter((state) => !state.fresh)
@@ -75,18 +73,24 @@ function uncheckedItems(context: Context): PreviewItem[] {
     }));
 }
 
+const itemOf = (context: Context, fee: Fee, month: string, amount: number, status = statusOf(context, fee, month)): PreviewItem => ({
+  organizer: fee.organizer,
+  child: childName(context, fee.childId),
+  amount,
+  dueDate: dueDateOf(fee, month) || null,
+  delivery: canBuildQr(fee) ? "qr" : "text",
+  status,
+});
+
+/** The amounts above 0 of a Fee from the current month on. */
+const comingAmounts = (context: Context, fee: Fee): [string, number][] =>
+  Object.entries(fee.amounts).filter(([month, amount]) => month >= context.month && amount > 0);
+
 function derivedItems(context: Context, derived: readonly DerivedFee[]): PreviewItem[] {
   return derived.flatMap((fee) =>
-    Object.entries(fee.amounts)
-      .filter(([month, amount]) => month >= context.month && amount > 0 && !fee.settledMonths.includes(month))
-      .map(([month, amount]) => ({
-        organizer: fee.organizer,
-        child: childName(context, fee.childId),
-        amount,
-        dueDate: dueOf(fee, month),
-        delivery: canBuildQr(fee) ? ("qr" as const) : ("text" as const),
-        status: statusOf(context, fee, month),
-      })),
+    comingAmounts(context, fee)
+      .filter(([month]) => !fee.settledMonths.includes(month))
+      .map(([month, amount]) => itemOf(context, fee, month, amount)),
   );
 }
 
@@ -94,26 +98,8 @@ function derivedItems(context: Context, derived: readonly DerivedFee[]): Preview
 function scheduledItems(context: Context): PreviewItem[] {
   return context.realFees
     .filter((fee) => fee.enabled && fee.accountId === null)
-    .flatMap((fee) => Object.keys(fee.amounts).filter((month) => month >= context.month && fee.amounts[month]! > 0).map((month) => scheduledItem(context, fee, month)));
+    .flatMap((fee) => comingAmounts(context, fee).map(([month, amount]) => itemOf(context, fee, month, amount, "scheduled_unverified")));
 }
-
-const scheduledItem = (context: Context, fee: Fee, month: string): PreviewItem => ({
-  organizer: fee.organizer,
-  child: childName(context, fee.childId),
-  amount: fee.amounts[month]!,
-  dueDate: dueOf(fee, month),
-  delivery: canBuildQr(fee) ? "qr" : "text",
-  status: "scheduled_unverified",
-});
-
-const itemOf = (context: Context, fee: Fee, month: string, amount: number): PreviewItem => ({
-  organizer: fee.organizer,
-  child: childName(context, fee.childId),
-  amount,
-  dueDate: dueOf(fee, month),
-  delivery: canBuildQr(fee) ? "qr" : "text",
-  status: statusOf(context, fee, month),
-});
 
 async function monthItem(context: Context, source: FeeSource, fee: Fee, month: string): Promise<PreviewItem | undefined> {
   const found = await source.amountFor(fee, month);
@@ -139,9 +125,8 @@ async function accountFeeItems(context: Context, derived: readonly DerivedFee[])
 
 /** The months of the charges of a snapshot, from the current month on. */
 function monthsOf(state: LedgerState, current: string): string[] {
-  const entries = state.snapshot?.entries ?? [];
-  const months = coverCharges(entries, `${current}-01`).map((item) => item.entry.date.slice(0, 7));
-  return [...new Set(months)].filter((month) => month >= current);
+  const charges = (state.snapshot?.entries ?? []).filter((entry) => entry.kind === "charge");
+  return [...new Set(charges.map((entry) => entry.date.slice(0, 7)))].filter((month) => month >= current);
 }
 
 const byDue = (a: PreviewItem, b: PreviewItem): number =>

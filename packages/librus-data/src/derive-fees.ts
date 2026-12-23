@@ -113,10 +113,11 @@ const dayOfDate = (date: string): number | null => {
   return Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
 };
 
-function groupAmount(group: Group): { amount: number; settled: boolean } {
-  const unpaid = group.charges.filter((item) => item.status !== "covered").reduce((sum, item) => sum + item.entry.amount, 0);
+/** The unpaid part of the charges. When the payments cover every charge, the full amount and `settled`. */
+export function amountOfCharges(charges: readonly CoveredCharge[]): { amount: number; settled: boolean } {
+  const unpaid = charges.filter((item) => item.status !== "covered").reduce((sum, item) => sum + item.entry.amount, 0);
   if (unpaid > 0) return { amount: unpaid, settled: false };
-  return { amount: group.charges.reduce((sum, item) => sum + item.entry.amount, 0), settled: true };
+  return { amount: charges.reduce((sum, item) => sum + item.entry.amount, 0), settled: true };
 }
 
 function groupsOf(charges: readonly CoveredCharge[]): Group[] {
@@ -147,7 +148,7 @@ function feeOfTitle(account: Account, snapshot: LedgerSnapshot, charges: readonl
   const amounts: Record<string, number> = {};
   const settledMonths: string[] = [];
   for (const group of groups) {
-    const { amount, settled } = groupAmount(group);
+    const { amount, settled } = amountOfCharges(group.charges);
     amounts[group.month] = amount;
     if (settled) settledMonths.push(group.month);
   }
@@ -160,7 +161,7 @@ function fromEntries(account: Account, snapshot: LedgerSnapshot, realFees: reado
   if (!bannerAgrees(snapshot, charges, today)) return [];
   const unclaimed = charges.filter((item) => !assignCharge(realFees, item.entry));
   const byTitle = new Map<string, CoveredCharge[]>();
-  for (const item of unclaimed) byTitle.set(shortHash(item.entry.title), [...(byTitle.get(shortHash(item.entry.title)) ?? []), item]);
+  for (const item of unclaimed) byTitle.set(item.entry.title, [...(byTitle.get(item.entry.title) ?? []), item]);
   return [...byTitle.values()].map((list) => feeOfTitle(account, snapshot, list, today));
 }
 
