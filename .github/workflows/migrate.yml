@@ -11,6 +11,11 @@ on:
         type: choice
         options: [apply, verify-storage]
         default: apply
+      skip:
+        description: "Optional. File names that the apply mode must not apply, separated by commas. Example: 0019_payments_projection.sql"
+        type: string
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -31,6 +36,7 @@ jobs:
         if: github.event.inputs.mode != 'verify-storage'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          MIGRATE_SKIP: ${{ github.event.inputs.skip }}
         run: bash tools/migrate/apply.sh supabase/migrations
       - name: Verify the attachments bucket (read only)
         if: github.event.inputs.mode == 'verify-storage'
