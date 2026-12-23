@@ -331,7 +331,7 @@ describe("set-fee and list-fees", () => {
     await runAdmin(base, deps);
     expect(store.fees?.[0]).toMatchObject({
       family_id: "f1", child_id: "c1", nip: "5260001246", account: NRB, due_day: 15, notify_day: 10, reminder_day: 14,
-      amounts: { "2026-09": 15000, "2026-10": 15000 }, source_url: null, account_id: null, payer_id: null,
+      amounts: { "2026-09": 15000, "2026-10": 15000 }, source_url: null, account_id: null, payer_id: null, exact_title: false,
     });
   });
 
@@ -339,6 +339,24 @@ describe("set-fee and list-fees", () => {
     const { deps, store } = setup();
     await runAdmin([...base, "--payer-id", "AB12CD34/2026"], deps);
     expect(store.fees?.[0]).toMatchObject({ payer_id: "AB12CD34/2026" });
+  });
+
+  it("stores exact_title true only with --exact-title", async () => {
+    const { deps, store } = setup();
+    await runAdmin([...base, "--exact-title"], deps);
+    expect(store.fees?.[0]).toMatchObject({ exact_title: true });
+  });
+
+  it("stores exact_title false for --exact-title false", async () => {
+    const { deps, store } = setup();
+    await runAdmin([...base, "--exact-title", "false"], deps);
+    expect(store.fees?.[0]).toMatchObject({ exact_title: false });
+  });
+
+  it("rejects a bad --exact-title value", async () => {
+    const { deps, calls } = setup();
+    await expect(runAdmin([...base, "--exact-title", "maybe"], deps)).rejects.toThrow("exact-title");
+    expect(calls).toEqual([]);
   });
 
   it("accepts an account with spaces and no NIP", async () => {

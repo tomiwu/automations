@@ -137,6 +137,12 @@ function checkedPayerId(value: string | undefined): string | null {
   return value;
 }
 
+function checkedExactTitle(value: string | undefined): boolean {
+  if (value === undefined || value === "false") return false;
+  if (value === "true") return true;
+  throw new Error("Option --exact-title must be true or false");
+}
+
 function feeDays(flags: Flags): { due_day: number; notify_day: number; reminder_day: number } {
   const dueDay = intInRange(required(flags, "due-day"), 1, 28, "due-day");
   const notifyDay = intInRange(flags["notify-day"] ?? "10", 1, 28, "notify-day");
@@ -153,6 +159,7 @@ const setFee: Command = async (flags, _positional, deps) => {
     recipient_name: required(flags, "recipient-name"),
     title: required(flags, "title"),
     payer_id: checkedPayerId(optional(flags, "payer-id")),
+    exact_title: checkedExactTitle(flags["exact-title"]),
     amounts: parseAmounts(optional(flags, "amounts") ?? ""),
     source_url: optional(flags, "source-url") ?? null,
     account_id: optional(flags, "account-id") ?? null,

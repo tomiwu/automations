@@ -308,6 +308,13 @@ function feeTests(create: () => Promise<ContractHarness>): void {
     await seedFees(harness);
     expect(await harness.storage.listFees(FAMILY_ID)).toEqual([exampleFee()]);
   });
+
+  it("reads exactTitle true", async () => {
+    const harness = await create();
+    await harness.seedConfig(exampleConfig());
+    await harness.seedFee(exampleFee({ exactTitle: true }));
+    expect(await harness.storage.listFees(FAMILY_ID)).toEqual([exampleFee({ exactTitle: true })]);
+  });
 }
 
 function paymentTests(create: () => Promise<ContractHarness>): void {
