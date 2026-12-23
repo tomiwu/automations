@@ -6,7 +6,13 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00
 
 const requestCalls: Array<Record<string, unknown>> = [];
 
-vi.mock("kody:runtime", () => ({ packageContext: undefined, packageStorage: () => undefined }));
+const KEY = Buffer.from("fake-key-for-tests-only-01234567").toString("base64");
+const STORED = JSON.stringify({ supabaseUrl: "https://example.supabase.co", familyId: "family-1", credentialKey: KEY });
+
+vi.mock("kody:runtime", () => ({
+  packageContext: undefined,
+  packageStorage: () => ({ get: async () => STORED, set: async () => undefined }),
+}));
 vi.mock("kody:@tomiwu/telegram/send-message", () => ({ default: async () => ({ ok: true, messageId: null }) }));
 vi.mock("kody:@tomiwu/telegram/request", () => ({
   default: async (params: Record<string, unknown>) => void requestCalls.push(params),
@@ -101,11 +107,8 @@ describe("telegramClient", () => {
 });
 
 describe("paymentPhotos default", () => {
-  it("is false when the stored config does not set it", async () => {
-    const { loadDeploymentConfig } = await import("@automations/shared/kody");
-    const key = Buffer.from("fake-key-for-tests-only-01234567").toString("base64");
-    const stored = JSON.stringify({ supabaseUrl: "https://example.supabase.co", familyId: "family-1", credentialKey: key });
-    const config = await loadDeploymentConfig({ get: async () => stored, set: async () => undefined });
-    expect(config.paymentPhotos ?? false).toBe(false);
+  it("is false in entryDeps when the stored config does not set it", async () => {
+    const { entryDeps } = await import("./common.ts");
+    expect((await entryDeps()).paymentPhotos).toBe(false);
   });
 });

@@ -1,12 +1,8 @@
 import type { FetchFn } from "@automations/shared";
 import type { TelegramParams } from "./notifier.ts";
 
-/**
- * The bot token as a Kody secret placeholder in the URL path. Kody fills it at the network boundary for the approved
- * host. The code never sees the value. The `./request` export of the `@tomiwu/telegram` package takes JSON params
- * only, so a PNG upload cannot go through it (#190).
- */
-export const SEND_PHOTO_URL = "https://api.telegram.org/bot{{secret:TELEGRAM_BOT_TOKEN}}/sendPhoto";
+/** Kody fills the token placeholder at the network boundary for the approved host. The code never sees the value. */
+const SEND_PHOTO_URL = "https://api.telegram.org/bot{{secret:TELEGRAM_BOT_TOKEN}}/sendPhoto";
 
 const encoder = new TextEncoder();
 
@@ -16,7 +12,7 @@ function textPart(boundary: string, name: string, value: unknown): string {
 }
 
 /** The `multipart/form-data` body of one `sendPhoto` call. The PNG bytes are copied unchanged. */
-export function sendPhotoBody(params: TelegramParams, boundary: string): Uint8Array<ArrayBuffer> {
+function sendPhotoBody(params: TelegramParams, boundary: string): Uint8Array<ArrayBuffer> {
   const { photo, ...fields } = params;
   if (!(photo instanceof Uint8Array)) throw new Error("telegram sendPhoto: photo bytes are required");
   const head = encoder.encode(
@@ -40,7 +36,8 @@ function randomBoundary(): string {
  * Uploads one photo with `sendPhoto`. It rejects on a missing PNG, an HTTP error or `ok: false`, and gives the answer
  * of the Bot API. The error text has the status only, never the URL, the caption or the bytes.
  */
-export async function sendTelegramPhoto(fetchFn: FetchFn, params: TelegramParams, boundary = randomBoundary()): Promise<unknown> {
+export async function sendTelegramPhoto(fetchFn: FetchFn, params: TelegramParams): Promise<unknown> {
+  const boundary = randomBoundary();
   const response = await fetchFn(SEND_PHOTO_URL, {
     method: "POST",
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
