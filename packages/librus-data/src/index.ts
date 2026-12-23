@@ -44,3 +44,5 @@ export type {
   LedgerSnapshot,
   LedgerTransfer,
 } from "./ledger.ts";
+export { assignCharge, bannerAgrees, coverCharges, deriveFees, derivedBalanceFeeId, derivedFeeId, feeMatchesCharge, isDerivedFeeId } from "./derive-fees.ts";
+export type { ChargeStatus, CoveredCharge, DerivedFee } from "./derive-fees.ts";

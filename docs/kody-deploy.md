@@ -12,7 +12,7 @@ Four packages run as Kody packages. All are private.
 | --- | --- |
 | `@tomiwu/librus-watch` | `scheduled-check` (04:30 and 12:30 UTC) |
 | `@tomiwu/activities-watch` | The scheduled pass and the exports. See its README. |
-| `@tomiwu/payments-watch` | `scheduled-check` (08:00 UTC) |
+| `@tomiwu/payments-watch` | `scheduled-check` (05:00 and 13:00 UTC, after the ledger step of `activities-watch`) |
 
 Kody reads cron expressions in UTC. Do not set a cron time zone.
 Each watcher package exports entry files (`./scheduled`, `./configure` and the exports). Only the entry files import the Kody runtime.
@@ -56,6 +56,7 @@ Payment reminders are time-critical, so `payments-watch` must not lose the weekl
 
 - Kody does not give the used fetch count to package code. So `librus-watch` and `activities-watch` keep a ledger in their package storage (key `fetch-ledger`): the fetches of the package in the current UTC week, and the UTC day when a fetch failed with `EntitlementLimitError: Plan limit reached`. The ledger is an estimate: it does not see other packages or agent calls.
 - When `2500 - used` is below the reserve (or the plan limit was hit today), a scheduled pass skips its optional parts and logs one line `budget reserve: skipped <parts>`. `librus-watch` skips the grades, messages, announcements, trips, absences and meetings Watchers. `activities-watch` uses the ActiveNow cache and does not fetch ActiveNow again. Homework, lessons, substitutions, free days, the Journal and the Morning report always run.
+- `remindersEnabled` (boolean, default `false`) in the deployment config lets `payments-watch` make Payments from the saved organizer ledgers (needs `dashboardReadJournal: true`). It is a safe default that awaits the owner: turn it on only after the owner has seen the `./preview-payments` list.
 - `paymentPhotos` (boolean, default `false`) in the deployment config makes `payments-watch` send the Payment Notifications and reminders as QR photos with the Paid and Skip buttons (see `packages/payments-watch/README.md`). Turn it on only after the owner approves the preview list (#309). `sendPhoto` is a `multipart/form-data` upload with Kody `fetch` to `https://api.telegram.org/bot{{secret:TELEGRAM_BOT_TOKEN}}/sendPhoto` (parts `chat_id`, `caption`, `reply_markup` when present, and `photo` with `filename="qr.png"` and `Content-Type: image/png`). Kody fills the token at the network boundary; the code never sees it. The `request` export of the `telegram` package takes JSON only and cannot carry the PNG, so it serves the other methods only. One test upload delivered a QR PNG (#190).
 - The reserve is `fetchReserve` in the deployment config (`./configure`), a whole number from 0 to 2500. The default is 150.
 - When a fetch of `payments-watch` fails on the plan limit, the pass does not fail. A Fee page is not read again in the pass, the amounts come from the config (`fees.amounts`), the Payments and Notifications are still made, and each Recipient gets at most one "page source skipped: fetch cap" notice a day. `CheckCompleted` is appended only when the pass finished.

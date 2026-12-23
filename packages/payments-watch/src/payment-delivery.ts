@@ -4,17 +4,27 @@
  * and its caption starts with the reminder marker. The QR is built at send time from the Fee and the current
  * amount of the Payment. It is never read from the Journal or from `./stored-payments`.
  */
-import type { Fee, OutboxEntry, Payment, StorageAdapter } from "@automations/librus-data";
+import { paymentsFromJournalHeads, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
 import type { Child, Config, Recipient } from "@automations/shared";
+import { listEffectiveFees } from "./effective-fees.ts";
+import { loadLedgerStates, DEFAULT_MAX_LEDGER_AGE_HOURS } from "./ledger-view.ts";
 import type { Notifier } from "./notifier.ts";
-import { buildPaymentZbpQr } from "./payment-qr.ts";
+import { buildPaymentZbpQr, canBuildQr } from "./payment-qr.ts";
 import { PAYMENT_KEY } from "./sent-journal.ts";
+import type { ZbpQr } from "./zbp.ts";
+import { isValidNrb } from "./zbp.ts";
 
 export interface PaymentDeliveryDeps {
   storage: StorageAdapter;
   familyId: string;
   notifier: Notifier;
   log?: (message: string) => void;
+  /** Send a QR photo when the rules allow it (deployment config `paymentPhotos`). Default true. When false, every entry goes as text with the buttons. */
+  sendQr?: boolean;
+  /** The Payments are in the Journal only. Then Payments and Fees come from the Journal and the saved ledgers. */
+  journalPrimary?: boolean;
+  now?: () => Date;
+  maxLedgerAgeHours?: number;
 }
 
 /** True for an Outbox key of a Payment Notification. */
@@ -33,6 +43,8 @@ interface Lookup {
   config: Config;
   payments: Map<string, Payment>;
   fees: Map<string, Fee>;
+  /** Accounts of a saved ledger that is not fresh and valid. A Fee of such an Account never gets a QR. */
+  unchecked: Set<string>;
 }
 
 function targetOf(entry: OutboxEntry, lookup: Lookup): Target {
@@ -61,9 +73,29 @@ function dropReason(target: Target): string | undefined {
   return sentAlready(target);
 }
 
-async function send(deps: PaymentDeliveryDeps, target: Required<Target>): Promise<void> {
+/**
+ * The QR code of a Payment, or null when the Payment goes as text: QR photos are off, the organizer takes online payment
+ * only, the NRB is missing or not valid, the saved ledger of the Account is not fresh, or the QR cannot be built.
+ */
+function qrAllowed(deps: PaymentDeliveryDeps, lookup: Lookup, fee: Fee): boolean {
+  const stale = fee.accountId !== null && lookup.unchecked.has(fee.accountId);
+  return deps.sendQr !== false && canBuildQr(fee) && !stale;
+}
+
+async function qrOf(deps: PaymentDeliveryDeps, lookup: Lookup, target: Required<Target>): Promise<ZbpQr | null> {
   const { fee, payment } = target;
-  const qr = await buildPaymentZbpQr(fee, target.child.name, payment);
+  if (!qrAllowed(deps, lookup, fee)) return null;
+  try {
+    return await buildPaymentZbpQr(fee, target.child.name, payment);
+  } catch (error) {
+    deps.log?.(`payment photo: no QR for ${payment.id} (${error instanceof Error ? error.message : String(error)})`);
+    return null;
+  }
+}
+
+async function send(deps: PaymentDeliveryDeps, lookup: Lookup, target: Required<Target>): Promise<void> {
+  const { fee, payment } = target;
+  const qr = await qrOf(deps, lookup, target);
   const messageId = await deps.notifier.sendPayment(target.recipient, { child: target.child, fee, payment, reminder: target.reminder }, qr);
   if (typeof messageId === "number") await storeMessageId(deps, target.entry.key, messageId);
 }
@@ -84,7 +116,7 @@ interface PhotoRun {
   blocked: Set<string>;
 }
 
-async function tryTarget(deps: PaymentDeliveryDeps, target: Target, run: PhotoRun): Promise<void> {
+async function tryTarget(deps: PaymentDeliveryDeps, lookup: Lookup, target: Target, run: PhotoRun): Promise<void> {
   const reason = dropReason(target);
   if (reason) {
     deps.log?.(`payment photo: skip ${target.entry.key.split(":")[1]} (${reason})`);
@@ -92,7 +124,7 @@ async function tryTarget(deps: PaymentDeliveryDeps, target: Target, run: PhotoRu
     return;
   }
   try {
-    await send(deps, target as Required<Target>);
+    await send(deps, lookup, target as Required<Target>);
     run.sent.push(target.entry.key);
   } catch (error) {
     run.blocked.add(target.entry.chatId);
@@ -100,13 +132,30 @@ async function tryTarget(deps: PaymentDeliveryDeps, target: Target, run: PhotoRu
   }
 }
 
+/** The Accounts of the Fees whose saved ledger is not fresh. It reads the Journal only when a Fee has a bank account and an Account. */
+async function uncheckedAccounts(deps: PaymentDeliveryDeps, config: Config, fees: readonly Fee[]): Promise<Set<string>> {
+  const ids = new Set(fees.filter((fee) => fee.accountId !== null && isValidNrb(fee.account)).map((fee) => fee.accountId));
+  if (deps.sendQr === false || ids.size === 0) return new Set();
+  const accounts = config.accounts.filter((account) => ids.has(account.id));
+  const states = await loadLedgerStates(deps.storage, deps.familyId, { ...config, accounts }, deps.now?.() ?? new Date(), deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
+  return new Set(states.filter((state) => !state.fresh).map((state) => state.account.id));
+}
+
 async function lookupOf(deps: PaymentDeliveryDeps): Promise<Lookup> {
-  const [config, payments, fees] = await Promise.all([
+  const journalPrimary = deps.journalPrimary ?? false;
+  const heads = journalPrimary ? await deps.storage.listHeads(deps.familyId, { kinds: ["payment"] }) : [];
+  const [config, table, fees] = await Promise.all([
     deps.storage.loadConfig(deps.familyId),
     deps.storage.listPayments(deps.familyId),
-    deps.storage.listFees(deps.familyId),
+    listEffectiveFees(deps.storage, deps.familyId, { journalPrimary, heads, now: deps.now?.() }),
   ]);
-  return { config, payments: new Map(payments.map((p) => [p.id, p])), fees: new Map(fees.map((f) => [f.id, f])) };
+  const payments = journalPrimary ? paymentsFromJournalHeads(heads, fees, deps.familyId, table) : table;
+  return {
+    config,
+    payments: new Map(payments.map((p) => [p.id, p])),
+    fees: new Map(fees.map((f) => [f.id, f])),
+    unchecked: await uncheckedAccounts(deps, config, fees),
+  };
 }
 
 /**
@@ -121,7 +170,7 @@ export async function deliverPaymentPhotos(deps: PaymentDeliveryDeps): Promise<{
   const run: PhotoRun = { sent: [], dropped: [], failures: [], blocked: new Set() };
   try {
     for (const entry of queue) {
-      if (!run.blocked.has(entry.chatId)) await tryTarget(deps, targetOf(entry, lookup), run);
+      if (!run.blocked.has(entry.chatId)) await tryTarget(deps, lookup, targetOf(entry, lookup), run);
     }
   } finally {
     await deps.storage.markDeliveredMany([...run.sent, ...run.dropped]);

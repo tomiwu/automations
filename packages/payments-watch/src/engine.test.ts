@@ -37,7 +37,7 @@ const fee: Fee = {
   reminderDay: 14,
   amounts: { "2025-01": 15050, "2025-02": 20000, "2025-03": 0 },
   sourceUrl: null,
-  accountId: null,
+  accountId: "00000000-0000-4000-8000-0000000000a1",
   enabled: true,
 };
 

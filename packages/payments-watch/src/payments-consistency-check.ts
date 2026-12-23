@@ -1,4 +1,5 @@
-import { comparePaymentsForMonth, projectionRows, type PaymentDifference, type StorageAdapter } from "@automations/librus-data";
+import { comparePaymentsForMonth, isDerivedFeeId, projectionRows, type PaymentDifference, type StorageAdapter } from "@automations/librus-data";
+import { listEffectiveFees } from "./effective-fees.ts";
 
 export interface PaymentsConsistencyReport {
   month: string;
@@ -14,20 +15,21 @@ export function checkMonth(value: string): string {
   return value;
 }
 
-/** Read only. Compares Journal payment heads with the `payments` table for one month. */
+/** Read only. Compares Journal payment heads with the `payments` table for one month. Payments of derived Fees are Journal-only and left out. */
 export async function paymentsConsistencyForMonth(
   storage: StorageAdapter,
   familyId: string,
   month: string,
 ): Promise<PaymentsConsistencyReport> {
-  const fees = await storage.listFees(familyId);
+  const journalHeads = await storage.listHeads(familyId, { kinds: ["payment"] });
+  const fees = await listEffectiveFees(storage, familyId, { journalPrimary: true, heads: journalHeads, withLedgers: false });
   const feeChild = fees.map((fee) => ({ id: fee.id, childId: fee.childId }));
   const payments = await storage.listPayments(familyId);
   const rows = projectionRows(payments, feeChild);
-  const heads = (await storage.listHeads(familyId, { kinds: ["payment"] })).map((head) => ({
-    stream: head.stream,
-    payload: head.payload,
-  }));
+  // A Payment of a derived Fee exists in the Journal only: the `payments` table cannot hold it (fee_id references `fees`).
+  const heads = journalHeads
+    .filter((head) => !isDerivedFeeId(String(head.payload.feeId ?? "")))
+    .map((head) => ({ stream: head.stream, payload: head.payload }));
   const report = comparePaymentsForMonth(heads, rows, month);
   return { month, ...report };
 }

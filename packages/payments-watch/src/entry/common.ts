@@ -26,7 +26,7 @@ export const telegramMessenger: Messenger = {
  * `host` lets an export count every fetch (Supabase, credentials and the services) with one counter.
  */
 export async function entryDeps(host: KodyHost = kodyHost) {
-  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false } =
+  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false } =
     await loadDeploymentConfig(kodyStorage());
   const supabase = { url: supabaseUrl, key: SUPABASE_KEY_PLACEHOLDER, fetch: host.fetch };
   const resolve = createCredentialResolver(createSupabaseCredentialStore(supabase), await importCredentialKey(credentialKey), familyId);
@@ -36,6 +36,7 @@ export async function entryDeps(host: KodyHost = kodyHost) {
     storage: createSupabaseStorage(supabase),
     familyId,
     paymentPhotos,
+    remindersEnabled,
     journalPrimary: dashboardReadJournal,
     counters: kodyStorage(),
   };

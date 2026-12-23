@@ -1,13 +1,16 @@
 import { createTelegramNotifier } from "../notifier.ts";
-import { createPaymentFeeSource } from "../activenow-fee-source.ts";
+import { prepareLedgerPass } from "../ledger-pass.ts";
+import { createWebFeeSource } from "../page-source.ts";
 import { runPaymentsWatch } from "../run.ts";
 import { pushScheduledOutcome } from "../scheduled-outcomes.ts";
 import { entryDeps, telegramClient, telegramMessenger } from "./common.ts";
 
 /**
  * Runs one scheduled pass: the Payment engine and the delivery of the Outbox. It reads the config from
- * Supabase. It takes no input. With `paymentPhotos: true` in the deployment config, the Payment Notifications and
- * reminders go out as QR photos with Paid and Skip; else as text.
+ * Supabase and the saved organizer ledgers of the Journal (it never logs in to an organizer). It takes no input.
+ * With `paymentPhotos: true` in the deployment config, a Payment with a valid NRB goes out as a QR photo with Paid and
+ * Skip. With `remindersEnabled: true` (and `dashboardReadJournal: true`) the Payments of the fresh ledgers are made,
+ * and a Payment with no QR goes out as a text with Paid and Skip. Else the entries go out as plain text.
  * It rejects when the engine or the delivery failed.
  */
 export default async function scheduled(input: unknown = {}): Promise<{ ok: true }> {
@@ -15,13 +18,23 @@ export default async function scheduled(input: unknown = {}): Promise<{ ok: true
     throw new Error("This export takes no input.");
   }
   const deps = await entryDeps();
-  const source = createPaymentFeeSource({ ...deps, ledgerStore: deps.counters! });
-  const notifier = deps.paymentPhotos ? createTelegramNotifier(telegramClient) : undefined;
+  const notifier = deps.paymentPhotos || deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
   const now = deps.runtime.now();
   let ok = false;
   try {
-    const failures = await runPaymentsWatch({ ...deps, messenger: telegramMessenger, source, notifier, client: deps.paymentPhotos ? telegramClient : undefined });
+    const pass = await prepareLedgerPass({ ...deps, fallback: createWebFeeSource(deps) }).catch((error: unknown) => {
+      throw new Error(`payments: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    const failures = await runPaymentsWatch({
+      ...deps,
+      messenger: telegramMessenger,
+      source: pass.source,
+      derivedFees: pass.derivedFees,
+      notifier,
+      sendQr: deps.paymentPhotos,
+      client: notifier ? telegramClient : undefined,
+    });
     if (failures.length > 0) throw new Error(failures.join("; "));
     ok = true;
     return { ok: true };

@@ -85,6 +85,12 @@ describe("deployment config", () => {
     expect(() => parseDeploymentConfig({ ...config, dashboardReadJournal: "yes" })).toThrow("dashboardReadJournal");
   });
 
+  it("accepts the optional remindersEnabled flag (off when missing)", () => {
+    expect(parseDeploymentConfig({ ...config, remindersEnabled: true }).remindersEnabled).toBe(true);
+    expect(parseDeploymentConfig(config)).not.toHaveProperty("remindersEnabled");
+    expect(() => parseDeploymentConfig({ ...config, remindersEnabled: "yes" })).toThrow("remindersEnabled");
+  });
+
   it("accepts an optional fetch reserve and rejects a bad one", () => {
     expect(parseDeploymentConfig({ ...config, fetchReserve: 200 }).fetchReserve).toBe(200);
     expect(parseDeploymentConfig({ ...config, fetchReserve: 0 }).fetchReserve).toBe(0);

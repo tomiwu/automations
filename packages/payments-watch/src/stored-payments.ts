@@ -14,7 +14,8 @@ export interface StoredPayment {
   feeId: string;
   organizer: string;
   month: string;
-  dueDay: number;
+  /** Null when the ledger gives no due date. */
+  dueDay: number | null;
   status: "pending" | "paid" | "skipped" | "cancelled";
   amount: number;
   amountSource: string;
@@ -44,17 +45,19 @@ function resolveMonth(value: unknown, today: string): string {
   return value;
 }
 
+const dueDayOf = (value: number | null | undefined): number | null => value ?? null;
+
 function paymentOf(head: JournalEvent): StoredPayment {
   const p = head.payload as unknown as Omit<StoredPayment, "stream" | "seq" | "eventType" | "lastChanged">;
   return {
     stream: head.stream, seq: head.seq, eventType: head.eventType, lastChanged: head.recordedAt.toISOString(),
-    childId: head.childId, feeId: p.feeId, organizer: p.organizer, month: p.month, dueDay: p.dueDay, status: p.status,
+    childId: head.childId, feeId: p.feeId, organizer: p.organizer, month: p.month, dueDay: dueDayOf(p.dueDay), status: p.status,
     amount: p.amount, amountSource: p.amountSource,
     notifiedAt: p.notifiedAt ?? null, remindedAt: p.remindedAt ?? null, decidedAt: p.decidedAt ?? null, decidedBy: p.decidedBy ?? null,
   };
 }
 
-const byDueDay = (a: StoredPayment, b: StoredPayment): number => a.dueDay - b.dueDay || a.stream.localeCompare(b.stream);
+const byDueDay = (a: StoredPayment, b: StoredPayment): number => (a.dueDay ?? 99) - (b.dueDay ?? 99) || a.stream.localeCompare(b.stream);
 
 function savedAt(childIds: readonly string[], checks: readonly JournalEvent[]): Record<string, string | null> {
   return Object.fromEntries(

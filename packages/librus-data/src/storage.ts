@@ -120,7 +120,8 @@ export interface Fee {
   payerId?: string | null;
   /** True when the organizer needs the exact transfer title. The QR title then keeps the head complete and adds the month only if it fits. Default false. */
   exactTitle?: boolean;
-  dueDay: number;
+  /** Day of the month. Null only for a derived Fee whose ledger gives no due date (never invented). */
+  dueDay: number | null;
   notifyDay: number;
   reminderDay: number;
   /** Month `YYYY-MM` to amount in grosze. */
@@ -128,6 +129,10 @@ export interface Fee {
   sourceUrl: string | null;
   accountId: string | null;
   enabled: boolean;
+  /** Panel or online payment link from the saved ledger (derived Fees only). */
+  paymentUrl?: string | null;
+  /** True when the organizer takes online payment only, so there is no QR (derived Fees only). */
+  payuOnly?: boolean;
 }
 
 /** `cancelled` comes from `PaymentCancelled` (payments contract v0.2): never from a human decision. */

@@ -74,13 +74,15 @@ export interface DeploymentConfig {
   paymentPhotos?: boolean;
   /** payments-watch: the Dashboard reads the Journal payment heads, not the `payments` table. Optional; default false (table). */
   dashboardReadJournal?: boolean;
+  /** payments-watch: make Payments and reminders from the saved organizer ledgers. Optional; default false until the owner approves `./preview-payments`. */
+  remindersEnabled?: boolean;
   /** Fetches that the watchers keep free in the week for the time-critical jobs. Optional; the default is 150. */
   fetchReserve?: number;
 }
 
 export const DEPLOYMENT_CONFIG_KEY = "deployment-config";
 
-const CONFIG_KEYS = new Set(["supabaseUrl", "familyId", "credentialKey", "activenowCacheHours", "fetchReserve", "paymentPhotos", "dashboardReadJournal"]);
+const CONFIG_KEYS = new Set(["supabaseUrl", "familyId", "credentialKey", "activenowCacheHours", "fetchReserve", "paymentPhotos", "dashboardReadJournal", "remindersEnabled"]);
 
 function configObject(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("The config must be an object.");
@@ -142,6 +144,12 @@ function journalReadOf(value: unknown): { dashboardReadJournal?: boolean } {
   return { dashboardReadJournal: value };
 }
 
+function remindersOf(value: unknown): { remindersEnabled?: boolean } {
+  if (value === undefined) return {};
+  if (typeof value !== "boolean") throw new Error("remindersEnabled must be true or false.");
+  return { remindersEnabled: value };
+}
+
 /** Validates a deployment config. Unknown keys are rejected. */
 export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
   const config = configObject(raw);
@@ -152,6 +160,7 @@ export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
     ...hoursOf(config.activenowCacheHours),
     ...photosOf(config.paymentPhotos),
     ...journalReadOf(config.dashboardReadJournal),
+    ...remindersOf(config.remindersEnabled),
     ...reserveOf(config.fetchReserve),
   };
 }

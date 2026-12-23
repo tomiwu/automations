@@ -206,3 +206,37 @@ describe("handlePaymentCallback", () => {
     expect(calls[0]?.params).toMatchObject({ text: "This Payment has a status already." });
   });
 });
+
+describe("handlePaymentCallback for a Payment from a saved ledger", () => {
+  async function derivedSetup() {
+    const { prepareLedgerPass } = await import("./ledger-pass.ts");
+    const { createConfigFeeSource } = await import("./fee-source.ts");
+    const { fakeRuntime } = await import("@automations/shared");
+    const kit = await import("./test-fixtures/ledger.ts");
+    const storage = kit.memoryWith([kit.account(kit.ACCOUNT_ACTIVENOW, "activenow")]);
+    await kit.seedLedger(storage, { accountId: kit.ACCOUNT_ACTIVENOW, snapshot: kit.snapshot(kit.ACCOUNT_ACTIVENOW, { entries: [kit.entry("2026-12-15", "Dance", 12000)] }) });
+    const pass = await prepareLedgerPass({ runtime: fakeRuntime({ now: kit.NOW }), storage, familyId: kit.FAMILY_ID, remindersEnabled: true, journalPrimary: true, fallback: createConfigFeeSource() });
+    await runPayments({ familyId: kit.FAMILY_ID, storage, source: pass.source, now: kit.NOW, journalPrimary: true, derivedFees: pass.derivedFees });
+    const [head] = await storage.listHeads(kit.FAMILY_ID, { kinds: ["payment"] });
+    const { paymentIdForStream } = await import("@automations/librus-data");
+    const calls: Array<{ method: string; params: TelegramParams }> = [];
+    const client: TelegramClient = { call: async (method, params) => void calls.push({ method, params }) };
+    return { storage, kit, calls, client, id: paymentIdForStream(head!.stream) };
+  }
+
+  it("marks a derived Payment paid with a text message edit (no caption)", async () => {
+    const { storage, kit, calls, client, id } = await derivedSetup();
+    const query = { id: "q1", data: `pay:${id}:paid`, chatId: "1000001", messageId: 9, text: "Payment text" };
+    expect(await handlePaymentCallback({ familyId: kit.FAMILY_ID, storage, client, journalPrimary: true }, query)).toBe(true);
+    expect(calls.map((call) => call.method)).toEqual(["answerCallbackQuery", "editMessageText"]);
+    expect(calls[1]?.params).toMatchObject({ text: "Payment text\nStatus: paid" });
+    const [head] = await storage.listHeads(kit.FAMILY_ID, { kinds: ["payment"] });
+    expect(head).toMatchObject({ eventType: "PaymentPaid", payload: { status: "paid", decidedBy: "1000001" } });
+  });
+
+  it("answers with the status only when a text message has no text either", async () => {
+    const { storage, kit, calls, client, id } = await derivedSetup();
+    await handlePaymentCallback({ familyId: kit.FAMILY_ID, storage, client, journalPrimary: true }, { id: "q2", data: `pay:${id}:skip`, chatId: "1000001", messageId: 9 });
+    expect(calls[1]).toMatchObject({ method: "editMessageCaption", params: { caption: "Status: skipped" } });
+  });
+});
