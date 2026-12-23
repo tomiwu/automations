@@ -7,6 +7,7 @@ import type { DashboardDeps } from "../dashboard.ts";
 import sendMessage from "kody:@tomiwu/telegram/send-message";
 import request from "kody:@tomiwu/telegram/request";
 import type { TelegramClient } from "../notifier.ts";
+import { sendTelegramPhoto } from "../telegram-photo.ts";
 import type { UpdateDeps } from "../telegram-update.ts";
 
 /** Sends to Telegram through the external `telegram` package. A long text goes out as several messages. */
@@ -53,9 +54,13 @@ export async function dashboardDeps(): Promise<DashboardDeps> {
   };
 }
 
-/** Calls the bot API through the external `telegram` package. The token stays in the Kody secret. */
+/**
+ * Calls the bot API. `sendPhoto` is a multipart upload with Kody fetch (the `request` export takes JSON only, so it
+ * cannot carry the PNG). The other methods go through the external `telegram` package. The token stays in the Kody secret.
+ */
 export const telegramClient: TelegramClient = {
   async call(method, params) {
+    if (method === "sendPhoto") return sendTelegramPhoto(kodyHost.fetch, params);
     await request({ method, params, secretName: "TELEGRAM_BOT_TOKEN", confirm: true });
   },
 };
