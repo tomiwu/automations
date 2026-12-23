@@ -12,7 +12,8 @@
 #   privacy            gitleaks on the full history (it contains the tree and the diff of the branch), then
 #                      tools/privacy-check: hashed private words and heuristics on the tracked files and on the
 #                      lines that the branch adds against origin/main. It prints places and categories only.
-#   migrate.yml        tools/migrate/apply.sh on a scratch database, two times (the second run applies nothing)
+#   migrate.yml        tools/migrate/apply.sh on a scratch database, two times (the second run applies nothing),
+#                      and tools/migrate/apply.test.sh (the skip list, with a fake psql)
 #   deploy-kody.yml    tools/kody-stage/stage.mjs for each package of the matrix (the Kody API steps are SKIP)
 #   sandbox-image.yml  podman build of the sandbox Containerfile and the smoke test, only when the branch changes a
 #                      file of its `paths` filter (like the pull_request trigger), or with CI_LOCAL_SANDBOX_IMAGE=1
@@ -139,7 +140,7 @@ detail() {
     sql) echo "$(sum_of sql passed) passed, $(sum_of sql skipped) skipped" ;;
     crap) clean crap | grep -h "CI failed:" | paste -sd ';' | sed 's/^$/every function has CRAP < 6/' ;;
     gitleaks) clean gitleaks | grep -oE "[0-9]+ commits scanned|no leaks found|leaks found: [0-9]+" | paste -sd ',' ;;
-    deny|privacy|migrate|kody-stage|sandbox-image) tail -1 "$LOG/$1.log" ;;
+    deny|privacy|migrate|migrate-skip|kody-stage|sandbox-image) tail -1 "$LOG/$1.log" ;;
     *) [ "$2" -ne 0 ] && tail -1 "$LOG/$1.log" | cut -c1-120 ;;
   esac
 }
@@ -162,6 +163,7 @@ migrate() {
   printf '%s\n' "$first" "$second"
   echo "first run: $(printf '%s' "$first" | tail -1); second run: $(printf '%s' "$second" | tail -1)"
 }
+migrate_skip_test() { bash tools/migrate/apply.test.sh; }
 gitleaks_scan() {
   local bin="${GITLEAKS:-}" cache="${XDG_CACHE_HOME:-$HOME/.cache}/ci-local"
   [ -z "$bin" ] && command -v gitleaks >/dev/null && bin="$(command -v gitleaks)"
@@ -220,6 +222,7 @@ step "npm run crap" crap npm run crap
 step "postgres:17 (podman)" pg start_pg
 step "npm test -w @automations/sql-tests" sql sql_tests
 step "migrate.yml: apply.sh x2 (scratch db)" migrate migrate
+step "migrate.yml: apply.test.sh (skip list, fake psql)" migrate-skip migrate_skip_test
 step "gitleaks (full history)" gitleaks gitleaks_scan
 step "deny-list" deny deny
 step "privacy: hashed private words + heuristics (tree, diff)" privacy privacy

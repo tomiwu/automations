@@ -1,11 +1,32 @@
 #!/usr/bin/env bash
 # Apply the SQL files of supabase/migrations in name order.
-# Usage: tools/migrate/apply.sh [migrations-dir]
+# Usage: tools/migrate/apply.sh [--skip <names>] [migrations-dir]
 # The connection string comes from SUPABASE_DB_URL. The script never prints it.
+# Skip list: file names, separated by commas, from MIGRATE_SKIP and from --skip (also --skip=<names>).
+# A file in the list is not applied and not recorded. The script prints "skipped: <file>" for it.
+# A name that matches no file gives a warning.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-dir="${1:-$root/supabase/migrations}"
+dir=""
+skip_list="${MIGRATE_SKIP:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --skip) skip_list="$skip_list,${2:-}"; shift $(($# > 1 ? 2 : 1)) ;;
+    --skip=*) skip_list="$skip_list,${1#--skip=}"; shift ;;
+    *) dir="$1"; shift ;;
+  esac
+done
+dir="${dir:-$root/supabase/migrations}"
+
+# Trim the spaces around each name of the skip list. Ignore empty names.
+declare -A skip_names=()
+IFS=',' read -r -a raw_names <<<"$skip_list"
+for raw in "${raw_names[@]}"; do
+  trimmed="${raw#"${raw%%[![:space:]]*}"}"
+  trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+  [ -n "$trimmed" ] && skip_names["$trimmed"]=0
+done
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then
   echo "SUPABASE_DB_URL is empty. Skip the migrations."
@@ -36,6 +57,11 @@ skipped=0
 shopt -s nullglob
 for file in "$dir"/*.sql; do
   name="$(basename "$file")"
+  if [ -n "${skip_names[$name]+set}" ]; then
+    echo "skipped: $name"
+    skip_names["$name"]=1
+    continue
+  fi
   escaped="${name//\'/\'\'}"
   done_count="$(run -c "select count(*) from public.schema_migrations where name = '$escaped'")"
   if [ "$done_count" != "0" ]; then
@@ -46,6 +72,10 @@ for file in "$dir"/*.sql; do
   echo "apply $name"
   run --single-transaction -f "$file" -c "insert into public.schema_migrations (name) values ('$escaped')"
   applied=$((applied + 1))
+done
+
+for name in "${!skip_names[@]}"; do
+  [ "${skip_names[$name]}" = 1 ] || echo "warning: MIGRATE_SKIP name matches no file: $name"
 done
 
 echo "done: applied $applied, skipped $skipped"
