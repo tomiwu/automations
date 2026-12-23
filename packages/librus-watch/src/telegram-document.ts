@@ -1,14 +1,7 @@
-import type { FetchFn } from "@automations/shared";
+import { postTelegramMultipart, type FetchFn, type TokenSource } from "@automations/shared";
 
 /** Telegram bots may upload files up to 50 MB. The watcher stores only files below this limit. */
 export const DOCUMENT_SIZE_LIMIT = 45 * 1024 * 1024;
-
-/**
- * The bot token as a Kody secret placeholder in the URL path, as the `@tomiwu/telegram` package sends it. Kody fills it
- * at the network boundary for the approved host. The code never sees the value. The `./request` export of that package
- * takes JSON params only, so a file upload cannot go through it (#190).
- */
-export const SEND_DOCUMENT_URL = "https://api.telegram.org/bot{{secret:TELEGRAM_BOT_TOKEN}}/sendDocument";
 
 export interface DocumentUpload {
   chatId: string;
@@ -51,16 +44,12 @@ function randomBoundary(): string {
 }
 
 /**
- * Uploads one document with `sendDocument`. It rejects on a file over the limit, an HTTP error or `ok: false`.
+ * Uploads one document with `sendDocument`. The token comes from `token` (`credential("TELEGRAM_BOT_TOKEN")` on Kody) and
+ * goes only into the URL. The `./request` export of `@tomiwu/telegram` takes JSON params only, so a file upload cannot go
+ * through it (#190). It rejects on a file over the limit, a failed request, an HTTP error or `ok: false`.
  * The error text has the status only, never the URL, the file name or the bytes.
  */
-export async function sendTelegramDocument(fetchFn: FetchFn, upload: DocumentUpload, boundary = randomBoundary()): Promise<void> {
+export async function sendTelegramDocument(fetchFn: FetchFn, token: TokenSource, upload: DocumentUpload, boundary = randomBoundary()): Promise<void> {
   if (upload.bytes.byteLength > DOCUMENT_SIZE_LIMIT) throw new Error("telegram sendDocument: file over the size limit");
-  const response = await fetchFn(SEND_DOCUMENT_URL, {
-    method: "POST",
-    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
-    body: sendDocumentBody(upload, boundary),
-  });
-  const answer = (await response.json().catch(() => undefined)) as { ok?: unknown } | undefined;
-  if (!response.ok || answer?.ok !== true) throw new Error(`telegram sendDocument failed with status ${response.status}`);
+  await postTelegramMultipart(fetchFn, token, "sendDocument", boundary, sendDocumentBody(upload, boundary));
 }

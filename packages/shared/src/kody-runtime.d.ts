@@ -1,4 +1,7 @@
 declare module "kody:runtime" {
+  /** The value of a credential that the package declares in `kody.credentials`. The name must be a literal. */
+  export function credential(name: string): string | Promise<string>;
+
   /** Durable key-value storage of the calling package. */
   export function packageStorage(): {
     get(key: string): Promise<unknown>;

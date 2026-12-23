@@ -1,5 +1,5 @@
 import { importCredentialKey } from "@automations/shared";
-import { SUPABASE_KEY_PLACEHOLDER, createKodyRuntime, kodyHost, kodyStorage, loadDeploymentConfig, type KodyHost } from "@automations/shared/kody";
+import { SUPABASE_KEY_PLACEHOLDER, createKodyRuntime, kodyHost, kodyStorage, kodyTelegramToken, loadDeploymentConfig, type KodyHost } from "@automations/shared/kody";
 import { createCredentialResolver, createSupabaseCredentialStore, createSupabaseStorage } from "@automations/librus-data";
 import { splitForTelegram, type Messenger } from "@tomiwu/librus-watch";
 import { loadDashboardAllowlist } from "../dashboard-config.ts";
@@ -57,11 +57,11 @@ export async function dashboardDeps(): Promise<DashboardDeps> {
 
 /**
  * Calls the bot API. `sendPhoto` is a multipart upload with Kody fetch (the `request` export takes JSON only, so it
- * cannot carry the PNG). The other methods go through the external `telegram` package. The token stays in the Kody secret.
+ * cannot carry the PNG). The token comes from `credential("TELEGRAM_BOT_TOKEN")`. The other methods go through the external `telegram` package.
  */
 export const telegramClient: TelegramClient = {
   async call(method, params) {
-    if (method === "sendPhoto") return sendTelegramPhoto(kodyHost.fetch, params);
+    if (method === "sendPhoto") return sendTelegramPhoto(kodyHost.fetch, kodyTelegramToken, params);
     await request({ method, params, secretName: "TELEGRAM_BOT_TOKEN", confirm: true });
   },
 };
