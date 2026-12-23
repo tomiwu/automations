@@ -1,5 +1,6 @@
-import { packageContext, packageStorage } from "kody:runtime";
+import { credential, packageContext, packageStorage } from "kody:runtime";
 import type { FetchFn, LogLevel, Runtime } from "./runtime.ts";
+import type { TokenSource } from "./telegram-api.ts";
 
 /**
  * The names that `kody:runtime` really exports (seen on Kody on 2026-10-22).
@@ -24,11 +25,30 @@ export const KODY_RUNTIME_EXPORTS = [
 ] as const;
 
 /**
- * The Kody secret of the storage, as a literal placeholder (Kody requires literal secret names). The only other one is
- * `TELEGRAM_BOT_TOKEN` in the document upload of librus-watch (telegram-document.ts). Kody fills
- * it in when a fetch sends it to the allowed host of the secret. The code never sees the value.
+ * The Kody secret of the storage, as a literal placeholder (Kody requires literal secret names). Kody fills it in when
+ * a fetch sends it to the allowed host of the secret. The code never sees the value. The Kody publish gate refuses
+ * this placeholder in a URL path, so `TELEGRAM_BOT_TOKEN` does not use it (see `kodyTelegramToken`).
  */
 export const SUPABASE_KEY_PLACEHOLDER = "{{secret:SUPABASE_KEY}}";
+
+/** Reads one Kody credential. The error text has the name only, never the value or the error of Kody. */
+async function readCredential(name: string, read: () => unknown): Promise<string> {
+  const unavailable = new Error(`Kody credential ${name} is not available.`);
+  const value = await Promise.resolve()
+    .then(read)
+    .catch(() => {
+      throw unavailable;
+    });
+  if (typeof value !== "string" || value === "") throw unavailable;
+  return value;
+}
+
+/**
+ * The bot token for the multipart uploads (`sendPhoto`, `sendDocument`), from `credential("TELEGRAM_BOT_TOKEN")` of
+ * `kody:runtime`. Kody requires the literal name. The package declares it in `kody.credentials`. Call it only where the
+ * token goes into a request, and never log or return it.
+ */
+export const kodyTelegramToken: TokenSource = () => readCredential("TELEGRAM_BOT_TOKEN", () => credential("TELEGRAM_BOT_TOKEN"));
 
 /** The key-value storage of the package (`packageStorage()` of `kody:runtime`). */
 export interface KodyStorage {

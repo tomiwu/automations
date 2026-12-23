@@ -15,10 +15,20 @@ function codeFiles(dir: URL): string[] {
   });
 }
 
+const placeholders = (text: string) => [...text.matchAll(/\{\{secret:([A-Z0-9_]+)\}\}/g)].map((m) => m[1] ?? "");
+const credentialCalls = (text: string) => [...text.matchAll(/\bcredential\(\s*"([A-Z0-9_]+)"\s*\)/g)].map((m) => m[1] ?? "");
+
 describe("Kody manifest", () => {
-  it("declares every secret that the package code fills itself", () => {
-    const used = new Set(roots.flatMap(codeFiles).flatMap(codeLines).flatMap((text) => [...text.matchAll(/\{\{secret:([A-Z0-9_]+)\}\}/g)].map((m) => m[1] ?? "")));
+  it("declares every secret that the package code fills or reads itself", () => {
+    const lines = roots.flatMap(codeFiles).flatMap(codeLines);
+    const used = new Set(lines.flatMap((text) => [...placeholders(text), ...credentialCalls(text)]));
     expect([...used].sort()).toEqual(["SUPABASE_KEY", "TELEGRAM_BOT_TOKEN"]);
     for (const name of used) expect(manifest.kody.credentials[name]?.description).toBeTruthy();
+  });
+
+  it("has no executable {{secret:TELEGRAM_BOT_TOKEN}} placeholder (the Kody publish gate refuses it, #320)", () => {
+    const lines = roots.flatMap(codeFiles).flatMap(codeLines);
+    expect(lines.flatMap(placeholders).filter((name) => name.startsWith("TELEGRAM"))).toEqual([]);
+    expect(lines.flatMap(credentialCalls)).toContain("TELEGRAM_BOT_TOKEN");
   });
 });

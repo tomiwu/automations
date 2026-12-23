@@ -45,3 +45,5 @@ export {
   utcWeekOf,
 } from "./fetch-budget.ts";
 export type { FetchBudget, FetchBudgetOptions, FetchLedger, LedgerStore } from "./fetch-budget.ts";
+export { postTelegramMultipart, telegramApiUrl } from "./telegram-api.ts";
+export type { TokenSource } from "./telegram-api.ts";

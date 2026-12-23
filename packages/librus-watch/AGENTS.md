@@ -37,7 +37,7 @@ The Watchers store the full content of each new Item in the Supabase table `item
 
 ## Secrets
 
-`SUPABASE_KEY` is the only Kody secret (a literal `{{secret:SUPABASE_KEY}}` placeholder). `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram`. The service logins (the names in `accounts.login_secret` / `password_secret`, and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
+`SUPABASE_KEY` is the only Kody secret (a literal `{{secret:SUPABASE_KEY}}` placeholder). `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram`, and by the document upload through `credential("TELEGRAM_BOT_TOKEN")` (`kodyTelegramToken`); never use a `{{secret:TELEGRAM_BOT_TOKEN}}` placeholder (the Kody publish gate refuses it). The service logins (the names in `accounts.login_secret` / `password_secret`, and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
 
 ## Smoke tests
 

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const FAKE_TOKEN = "123456:FAKE-bot-token";
-const PLACEHOLDER = "{{secret:TELEGRAM_BOT_TOKEN}}";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0x0d, 0x0a, 0x80]);
 
 const requestCalls: Array<Record<string, unknown>> = [];
@@ -10,6 +9,7 @@ const KEY = Buffer.from("fake-key-for-tests-only-01234567").toString("base64");
 const STORED = JSON.stringify({ supabaseUrl: "https://example.supabase.co", familyId: "family-1", credentialKey: KEY });
 
 vi.mock("kody:runtime", () => ({
+  credential: (name: string) => (name === "TELEGRAM_BOT_TOKEN" ? FAKE_TOKEN : undefined),
   packageContext: undefined,
   packageStorage: () => ({ get: async () => STORED, set: async () => undefined }),
 }));
@@ -20,15 +20,14 @@ vi.mock("kody:@tomiwu/telegram/request", () => ({
 
 interface Call {
   url: string;
-  rawUrl: string;
   init: RequestInit;
 }
 
-/** Fake fetch. Like Kody, it fills the token placeholder in the URL, then answers as the Bot API does. */
+/** Fake fetch. It records the URL (the token comes from the fake `credential`), then answers as the Bot API does. */
 function stubFetch(status = 200, answer: unknown = { ok: true, result: { message_id: 673 } }) {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-    calls.push({ url: url.replace(PLACEHOLDER, FAKE_TOKEN), rawUrl: url, init });
+    calls.push({ url, init });
     return new Response(JSON.stringify(answer), { status });
   });
   return calls;
@@ -51,7 +50,6 @@ describe("telegramClient", () => {
     expect(calls).toHaveLength(1);
     const [call] = calls;
     expect(call!.url).toBe(`https://api.telegram.org/bot${FAKE_TOKEN}/sendPhoto`);
-    expect(call!.rawUrl).toBe(`https://api.telegram.org/bot${PLACEHOLDER}/sendPhoto`);
     expect(call!.init.method).toBe("POST");
     const contentType = (call!.init.headers as Record<string, string>)["content-type"] ?? "";
     const boundary = /^multipart\/form-data; boundary=(.+)$/.exec(contentType)![1]!;
@@ -86,6 +84,16 @@ describe("telegramClient", () => {
     expect((error as Error).message).toBe("telegram sendPhoto failed with status 400");
     stubFetch(200, { ok: false });
     await expect(telegramClient.call("sendPhoto", { chat_id: "1", photo: PNG, caption: "c" })).rejects.toThrow("status 200");
+  });
+
+  it("keeps the token out of every error, also when fetch throws with the URL", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      throw new Error(`connect failed: ${url}`);
+    });
+    const { telegramClient } = await import("./common.ts");
+    const error = await telegramClient.call("sendPhoto", { chat_id: "1", photo: PNG, caption: "c" }).catch((e: Error) => e);
+    expect((error as Error).message).toBe("telegram sendPhoto request failed");
+    expect(String(error)).not.toContain(FAKE_TOKEN);
   });
 
   it("rejects sendPhoto without PNG bytes and sends nothing", async () => {

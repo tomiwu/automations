@@ -69,7 +69,7 @@ describe("attachment fixture run (offline)", () => {
       async send(chatId, text) {
         calls.push(`sendMessage chat=${chatId} chars=${text.length}`);
       },
-      sendDocument: (chatId, fileName, bytes, caption) => sendTelegramDocument(fakeTelegram, { chatId, fileName, caption, bytes, contentType: mimeOf(fileName) }),
+      sendDocument: (chatId, fileName, bytes, caption) => sendTelegramDocument(fakeTelegram, async () => "123456:FAKE-bot-token", { chatId, fileName, caption, bytes, contentType: mimeOf(fileName) }),
     };
     const chatIds = check.recipients.map((r) => r.telegram_chat_id);
     await expect(deliverPending({ storage, familyId: FAMILY_ID, messenger, chatIds })).rejects.toThrow("502");

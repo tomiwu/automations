@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DOCUMENT_SIZE_LIMIT, SEND_DOCUMENT_URL, sendDocumentBody, sendTelegramDocument } from "./telegram-document.ts";
+import { DOCUMENT_SIZE_LIMIT, sendDocumentBody, sendTelegramDocument } from "./telegram-document.ts";
 
 const sample = new Uint8Array(readFileSync(new URL("./fixtures/sample.pdf", import.meta.url)));
+const FAKE_TOKEN = "123456:FAKE-bot-token";
+const fakeToken = async () => FAKE_TOKEN;
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 interface Call {
@@ -41,13 +43,12 @@ describe("sendDocumentBody", () => {
 });
 
 describe("sendTelegramDocument", () => {
-  it("posts the body to sendDocument with the token placeholder, never a token value", async () => {
+  it("posts the body to sendDocument with the token of the credential source", async () => {
     const telegram = fakeTelegram();
-    await sendTelegramDocument(telegram.fetchFn, { chatId: "1000001", fileName: "sample.pdf", caption: "c", bytes: sample }, "B");
+    await sendTelegramDocument(telegram.fetchFn, fakeToken, { chatId: "1000001", fileName: "sample.pdf", caption: "c", bytes: sample }, "B");
     expect(telegram.calls).toHaveLength(1);
     const [call] = telegram.calls;
-    expect(call!.url).toBe(SEND_DOCUMENT_URL);
-    expect(call!.url).toContain("/bot{{secret:TELEGRAM_BOT_TOKEN}}/sendDocument");
+    expect(call!.url).toBe(`https://api.telegram.org/bot${FAKE_TOKEN}/sendDocument`);
     expect(call!.init.method).toBe("POST");
     expect((call!.init.headers as Record<string, string>)["content-type"]).toBe("multipart/form-data; boundary=B");
     expect(call!.init.body).toBeInstanceOf(Uint8Array);
@@ -56,14 +57,39 @@ describe("sendTelegramDocument", () => {
   it("refuses a file over the size limit without a request", async () => {
     const telegram = fakeTelegram();
     const big = { byteLength: DOCUMENT_SIZE_LIMIT + 1 } as Uint8Array;
-    await expect(sendTelegramDocument(telegram.fetchFn, { chatId: "1", fileName: "x", caption: "", bytes: big })).rejects.toThrow("size limit");
+    await expect(sendTelegramDocument(telegram.fetchFn, fakeToken, { chatId: "1", fileName: "x", caption: "", bytes: big })).rejects.toThrow("size limit");
+    expect(telegram.calls).toHaveLength(0);
+  });
+
+  it("never puts the token in a thrown error", async () => {
+    const leaky = async (url: string): Promise<Response> => {
+      throw new Error(`connect failed: ${url}`);
+    };
+    const upload = { chatId: "1", fileName: "x", caption: "", bytes: sample };
+    const failures = await Promise.all([
+      sendTelegramDocument(leaky, fakeToken, upload).catch((e: Error) => e),
+      sendTelegramDocument(fakeTelegram(502, {}).fetchFn, fakeToken, upload).catch((e: Error) => e),
+      sendTelegramDocument(fakeTelegram(200, { ok: false, description: FAKE_TOKEN }).fetchFn, fakeToken, upload).catch((e: Error) => e),
+    ]);
+    for (const failure of failures) {
+      expect(failure).toBeInstanceOf(Error);
+      expect(String(failure)).not.toContain(FAKE_TOKEN);
+    }
+  });
+
+  it("does not send when the credential is not available, and names the secret only", async () => {
+    const telegram = fakeTelegram();
+    const missing = async (): Promise<string> => {
+      throw new Error("Kody credential TELEGRAM_BOT_TOKEN is not available.");
+    };
+    await expect(sendTelegramDocument(telegram.fetchFn, missing, { chatId: "1", fileName: "x", caption: "", bytes: sample })).rejects.toThrow("TELEGRAM_BOT_TOKEN");
     expect(telegram.calls).toHaveLength(0);
   });
 
   it("rejects on an HTTP error or ok: false, with the status only", async () => {
-    await expect(sendTelegramDocument(fakeTelegram(502, {}).fetchFn, { chatId: "1", fileName: "secret-name.pdf", caption: "", bytes: sample })).rejects.toThrow(
+    await expect(sendTelegramDocument(fakeTelegram(502, {}).fetchFn, fakeToken, { chatId: "1", fileName: "secret-name.pdf", caption: "", bytes: sample })).rejects.toThrow(
       "telegram sendDocument failed with status 502",
     );
-    await expect(sendTelegramDocument(fakeTelegram(200, { ok: false }).fetchFn, { chatId: "1", fileName: "x", caption: "", bytes: sample })).rejects.toThrow("status 200");
+    await expect(sendTelegramDocument(fakeTelegram(200, { ok: false }).fetchFn, fakeToken, { chatId: "1", fileName: "x", caption: "", bytes: sample })).rejects.toThrow("status 200");
   });
 });

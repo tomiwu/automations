@@ -13,9 +13,9 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Secret names a source text uses: `secretName: "NAME"` and the `{{secret:NAME}}` placeholder (not the NAME example). */
+/** Secret names a source text uses: `secretName: "NAME"`, `credential("NAME")` and the `{{secret:NAME}}` placeholder (not the NAME example). */
 export function usedSecrets(text: string): string[] {
-  const names = [...text.matchAll(/secretName:\s*"([A-Z0-9_]+)"/g), ...text.matchAll(/\{\{secret:([A-Z0-9_]+)\}\}/g)].map((m) => m[1] ?? "");
+  const names = [...text.matchAll(/secretName:\s*"([A-Z0-9_]+)"/g), ...text.matchAll(/\bcredential\(\s*"([A-Z0-9_]+)"\s*\)/g), ...text.matchAll(/\{\{secret:([A-Z0-9_]+)\}\}/g)].map((m) => m[1] ?? "");
   return [...new Set(names.filter((name) => name !== "NAME"))].sort();
 }
 
@@ -44,7 +44,8 @@ describe("kody.credentials", () => {
   });
 
   it("reads secretName and placeholders, not the NAME example", () => {
-    expect(usedSecrets('send({ secretName: "TELEGRAM_BOT_TOKEN" }); "{{secret:SUPABASE_KEY}}" `{{secret:NAME}}`')).toEqual([
+    expect(usedSecrets('send({ secretName: "TELEGRAM_BOT_TOKEN" }); "{{secret:SUPABASE_KEY}}" `{{secret:NAME}}` credential("EXAMPLE_TOKEN")')).toEqual([
+      "EXAMPLE_TOKEN",
       "SUPABASE_KEY",
       "TELEGRAM_BOT_TOKEN",
     ]);

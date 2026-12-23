@@ -34,4 +34,4 @@ Do not call `./scheduled` or `./telegram-update` as a live test. They can messag
 
 ## Secrets
 
-`SUPABASE_KEY` is the only Kody secret, used as the literal placeholder `{{secret:SUPABASE_KEY}}`. Telegram messages use the literal secret name `TELEGRAM_BOT_TOKEN`. Do not change secrets. Never log or return a secret.
+`SUPABASE_KEY` is the only Kody secret, used as the literal placeholder `{{secret:SUPABASE_KEY}}`. Telegram messages use the literal secret name `TELEGRAM_BOT_TOKEN`. The `sendPhoto` upload reads the token with `credential("TELEGRAM_BOT_TOKEN")` (`kodyTelegramToken`), never with a `{{secret:...}}` placeholder (the Kody publish gate refuses it in a URL path). Do not change secrets. Never log or return a secret.

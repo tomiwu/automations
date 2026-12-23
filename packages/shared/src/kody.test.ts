@@ -3,7 +3,14 @@ import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, string>();
+const FAKE_TOKEN = "123456:FAKE-bot-token";
+const credentialCalls: string[] = [];
+let credentialAnswer: () => unknown = () => FAKE_TOKEN;
 vi.mock("kody:runtime", () => ({
+  credential: (name: string) => {
+    credentialCalls.push(name);
+    return credentialAnswer();
+  },
   packageContext: { appBasePath: "/apps/example" },
   packageStorage: () => ({
     get: async (key: string) => store.get(key),
@@ -17,6 +24,7 @@ import {
   createKodyRuntime,
   kodyAppBasePath,
   kodyStorage,
+  kodyTelegramToken,
   loadDeploymentConfig,
   parseDeploymentConfig,
   saveDeploymentConfig,
@@ -50,6 +58,32 @@ describe("createKodyRuntime", () => {
 
   it("names SUPABASE_KEY as a literal placeholder", () => {
     expect(SUPABASE_KEY_PLACEHOLDER).toBe("{{secret:SUPABASE_KEY}}");
+  });
+});
+
+describe("kodyTelegramToken", () => {
+  it("reads credential(\"TELEGRAM_BOT_TOKEN\") of kody:runtime", async () => {
+    credentialCalls.length = 0;
+    credentialAnswer = () => FAKE_TOKEN;
+    await expect(kodyTelegramToken()).resolves.toBe(FAKE_TOKEN);
+    expect(credentialCalls).toEqual(["TELEGRAM_BOT_TOKEN"]);
+    credentialAnswer = async () => FAKE_TOKEN;
+    await expect(kodyTelegramToken()).resolves.toBe(FAKE_TOKEN);
+  });
+
+  it("names the secret only when Kody fails or gives no text", async () => {
+    credentialAnswer = () => {
+      throw new Error(`denied ${FAKE_TOKEN}`);
+    };
+    const failed = await kodyTelegramToken().catch((e: Error) => e);
+    expect((failed as Error).message).toBe("Kody credential TELEGRAM_BOT_TOKEN is not available.");
+    for (const bad of [undefined, "", 42, { token: FAKE_TOKEN }]) {
+      credentialAnswer = () => bad;
+      const error = await kodyTelegramToken().catch((e: Error) => e);
+      expect((error as Error).message).toBe("Kody credential TELEGRAM_BOT_TOKEN is not available.");
+      expect(String(error)).not.toContain(FAKE_TOKEN);
+    }
+    credentialAnswer = () => FAKE_TOKEN;
   });
 });
 
