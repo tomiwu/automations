@@ -1,5 +1,5 @@
 import { contentHash, ledgerCheckStream, ledgerStream, planEvents } from "@automations/librus-data";
-import type { Classifier, JournalEvent, LedgerCheck, LedgerCheckOutcome, LedgerSnapshot, NewJournalEvent, Observed, StorageAdapter } from "@automations/librus-data";
+import type { Classifier, JournalEvent, LedgerCheck, LedgerCheckOutcome, LedgerFailureCount, LedgerPause, LedgerSnapshot, NewJournalEvent, Observed, StorageAdapter } from "@automations/librus-data";
 import type { Account } from "@automations/shared";
 
 const SOURCE = "activities-watch";
@@ -24,6 +24,8 @@ export interface AppendLedgerFailureInput {
   outcome: Exclude<LedgerCheckOutcome, "ok">;
   /** A short reason. It must hold no secret and no page value. */
   error: string;
+  /** The failure count and the pause after this failure. */
+  state?: { failure?: LedgerFailureCount; pause?: LedgerPause };
   now: Date;
   /** The head of the check stream when the caller read it already. `null` means there is none. Saves one read. */
   checkHead?: JournalEvent | null;
@@ -91,8 +93,15 @@ export async function appendLedger(storage: StorageAdapter, familyId: string, in
  * appends a snapshot, so a failure never replaces an earlier snapshot and never looks like "nothing to pay".
  */
 export async function appendLedgerFailure(storage: StorageAdapter, familyId: string, input: AppendLedgerFailureInput): Promise<number> {
-  const { account, outcome, error, now } = input;
-  const payload: LedgerCheck = { readAt: now.toISOString(), outcome, entries: 0, error: sanitizeLedgerError(error) };
+  const { account, outcome, error, now, state } = input;
+  const payload: LedgerCheck = {
+    readAt: now.toISOString(),
+    outcome,
+    entries: 0,
+    error: sanitizeLedgerError(error),
+    ...(state?.failure ? { failure: state.failure } : {}),
+    ...(state?.pause ? { pause: state.pause } : {}),
+  };
   const head = await headOf(storage, familyId, account, input.checkHead);
   return storage.appendEvents([await checkedEvent(familyId, account, head, payload)]);
 }

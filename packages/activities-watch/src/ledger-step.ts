@@ -6,7 +6,9 @@ import { loginOf, messageOf, type ActiveNowRun } from "./activenow-source.ts";
 import { createEduskyLedgerReader, type EduskyLedgerReader } from "./edusky-ledger.ts";
 import { createHttp } from "./http.ts";
 import { appendLedger, appendLedgerFailure } from "./ledger-journal.ts";
-import { LedgerReadFailure } from "./ledger-failure.ts";
+import { LedgerReadFailure, diagnosticsOf, isDeterministicFailure } from "./ledger-failure.ts";
+import { DEPLOYMENT_ID } from "./deployment-id.ts";
+import { failureStateOf, nextFailureState, pauseDecision, resumeReason, signatureOf } from "./ledger-pause.ts";
 import { readMondoLedger } from "./mondo-ledger.ts";
 import { newOrganizerRun, type OrganizerRun } from "./organizer-run.ts";
 import type { ActivityTarget } from "./targets.ts";
@@ -26,6 +28,8 @@ export interface LedgerStepDeps {
   organizers?: OrganizerRun;
   budget?: FetchBudget;
   fetchReserve?: number;
+  /** The identifier of the deployed package. A paused Account resumes when it changes. */
+  deploymentId?: string;
 }
 
 export interface LedgerSummary {
@@ -34,10 +38,12 @@ export interface LedgerSummary {
   read: number;
   changed: number;
   failed: number;
+  /** Accounts that got no request because they are paused. They are not in `due`. */
+  paused: number;
 }
 
 export const formatLedgerSummary = (s: LedgerSummary): string =>
-  `ledger: accounts=${s.accounts} due=${s.due} read=${s.read} changed=${s.changed} failed=${s.failed}`;
+  `ledger: accounts=${s.accounts} due=${s.due} read=${s.read} changed=${s.changed} failed=${s.failed} paused=${s.paused}`;
 
 /** True when the head of the check stream is missing or its `readAt` is older than 20 hours. Any outcome counts. */
 export function isLedgerDue(head: JournalEvent | undefined, now: Date): boolean {
@@ -60,11 +66,20 @@ const headOfAccount = (heads: CheckHeads, target: ActivityTarget): JournalEvent 
 interface Failure {
   outcome: Exclude<LedgerCheckOutcome, "ok">;
   message: string;
+  /** True when the same read gives the same failure again. */
+  deterministic: boolean;
+  /** Redacted notes about the answer, for the log. */
+  diagnostics: string[];
 }
 
 const outcomeOf = (error: unknown): Failure["outcome"] => (error instanceof LedgerReadFailure ? error.outcome : ledgerFailureOutcome(error));
 
-const classify = (error: unknown): Failure => ({ outcome: outcomeOf(error), message: messageOf(error) });
+const classify = (error: unknown): Failure => ({
+  outcome: outcomeOf(error),
+  message: messageOf(error),
+  deterministic: isDeterministicFailure(error) || outcomeOf(error) === "block",
+  diagnostics: diagnosticsOf(error),
+});
 
 /** The ledger of one Account, without the Account ID. Every organizer gives this format. */
 type LedgerRead = ActiveNowLedgerRead;
@@ -104,18 +119,40 @@ const loginKey = (target: ActivityTarget): string => `${target.account.service}|
 
 /**
  * Reads the ledger of each due ActiveNow, Edusky and Mondo Account and saves it in the Journal. A failed read
- * saves only a `LedgerChecked` event with the outcome. A block stops all later reads of the same service in the
- * run. A login redirect stops the later reads of the same login. It sends no Telegram message and logs no
- * ledger value.
+ * saves only a `LedgerChecked` event with the outcome and the failure count. Two identical deterministic
+ * failures pause the Account: it gets no request until a new deployment or seven days later. A block stops all
+ * later reads of the same service in the run. A login redirect stops the later reads of the same login. It
+ * sends no Telegram message and logs no ledger value.
  */
 export async function runLedgerStep(deps: LedgerStepDeps): Promise<LedgerSummary> {
   const heads = await readCheckHeads(deps, deps.targets);
-  const now = deps.runtime.now();
-  const due = deps.targets.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
-  const summary: LedgerSummary = { accounts: deps.targets.length, due: due.length, read: 0, changed: 0, failed: 0 };
+  const { due, paused } = planReads(deps, heads);
+  const summary: LedgerSummary = { accounts: deps.targets.length, due: due.length, read: 0, changed: 0, failed: 0, paused: paused.length };
   if (due.length > 0 && (await mayRead(deps, due))) await readDue(deps, due, heads, summary);
   deps.runtime.log("info", formatLedgerSummary(summary));
   return summary;
+}
+
+const deploymentOf = (deps: LedgerStepDeps): string => deps.deploymentId ?? DEPLOYMENT_ID;
+
+/** Splits the targets into the ones to read now and the paused ones. A paused Account that must resume is due now. */
+function planReads(deps: LedgerStepDeps, heads: CheckHeads): { due: ActivityTarget[]; paused: ActivityTarget[] } {
+  const now = deps.runtime.now();
+  const due: ActivityTarget[] = [];
+  const paused: ActivityTarget[] = [];
+  for (const target of deps.targets) {
+    const head = headOfAccount(heads, target);
+    const state = failureStateOf(head);
+    const decision = pauseDecision(state, now, deploymentOf(deps));
+    if (decision === "paused") {
+      deps.runtime.log("info", `ledger: paused ${target.account.service} account ${target.account.id}, no request until a new deployment or 7 days`);
+      paused.push(target);
+    } else if (decision === "resume") {
+      deps.runtime.log("info", `ledger: resuming ${target.account.service} account ${target.account.id} (${resumeReason(state, deploymentOf(deps))})`);
+      due.push(target);
+    } else if (isLedgerDue(head, now)) due.push(target);
+  }
+  return { due, paused };
 }
 
 /** The services of the targets, each once, in the order of the targets. */
@@ -162,6 +199,22 @@ async function readDue(deps: LedgerStepDeps, due: readonly ActivityTarget[], hea
   }
 }
 
+/** The log lines of a failed read: the message of an unknown error, and the redacted notes in a line of their own. */
+function logFailure(deps: LedgerStepDeps, target: ActivityTarget, failure: Failure): void {
+  if (failure.outcome === "error") deps.runtime.log("warn", `ledger: read failed: ${failure.message}`);
+  if (failure.diagnostics.length > 0) deps.runtime.log("warn", `ledger diagnostics ${target.account.service}: ${failure.message} | ${failure.diagnostics.join(" | ")}`);
+}
+
+/** Saves the failed read with its count, and the pause after the second identical deterministic failure. */
+async function saveFailure(deps: LedgerStepDeps, target: ActivityTarget, failure: Failure, checkHead: JournalEvent | null): Promise<void> {
+  const { account } = target;
+  const now = deps.runtime.now();
+  const signal = { signature: signatureOf(failure.outcome, failure.message), deterministic: failure.deterministic };
+  const state = nextFailureState(failureStateOf(checkHead ?? undefined), signal, now, deploymentOf(deps));
+  if (state.pause) deps.runtime.log("warn", `ledger: pausing ${account.service} account ${account.id} after ${state.failure?.count ?? 0} identical failures`);
+  await appendLedgerFailure(deps.storage, deps.familyId, { account, outcome: failure.outcome, error: failure.message, state, now, checkHead });
+}
+
 /** Reads and saves one Account. Returns the failure when the read failed. A storage error is not caught. */
 async function readAndSave(deps: LedgerStepDeps, readers: Readers, target: ActivityTarget, checkHead: JournalEvent | null, summary: LedgerSummary): Promise<Failure | null> {
   const { account } = target;
@@ -170,8 +223,8 @@ async function readAndSave(deps: LedgerStepDeps, readers: Readers, target: Activ
     read = await readOne(deps, readers, target);
   } catch (error) {
     const failure = classify(error);
-    if (failure.outcome === "error") deps.runtime.log("warn", `ledger: read failed: ${failure.message}`);
-    await appendLedgerFailure(deps.storage, deps.familyId, { account, outcome: failure.outcome, error: failure.message, now: deps.runtime.now(), checkHead });
+    logFailure(deps, target, failure);
+    await saveFailure(deps, target, failure, checkHead);
     summary.failed += 1;
     return failure;
   }

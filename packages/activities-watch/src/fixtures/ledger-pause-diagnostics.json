@@ -1,0 +1,130 @@
+{
+  "note": "Invented data. The responses of three services with a parser error, an Edusky HTTP 403 and personal-data markers.",
+  "origins": {
+    "activenow": "https://activenow.example.org",
+    "edusky": "https://organizer.edusky.example.org",
+    "mondo": "https://mondo.example.org",
+    "mondoTwo": "https://mondo-two.example.org"
+  },
+  "markers": [
+    "Jan Marker",
+    "marker@example.org",
+    "61109010140000071219812874",
+    "secret-marker-token",
+    "https://marker.example.org/private",
+    "9876,54",
+    "Marker Street"
+  ],
+  "responses": {
+    "GET https://activenow.example.org/users/sign_in": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<form action=\"/users/sign_in\"><input type=\"hidden\" name=\"authenticity_token\" value=\"tok\" /><input name=\"user[email]\" /><input type=\"password\" name=\"user[password]\" /></form>"
+    },
+    "POST https://activenow.example.org/users/sign_in": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<meta name=\"csrf-token\" content=\"csrf1\"><a href=\"/role_selector/change_role?school_user_id=1\"><p>Child One</p></a>"
+    },
+    "POST https://activenow.example.org/role_selector/change_role": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<nav><a href=\"/client_panel/settlements/index\">Rozliczenia</a></nav>"
+    },
+    "GET https://activenow.example.org/client_panel/settlements/index": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<div data-controller=\"settlements\"><div data-client-panel-page-settlements-target=\"table\"><div class=\"flex flex-col\"><div class=\"hidden desktop:flex w-full pb-2 label\"><div>Data</div><div>Tytuł</div><div>Kwota</div></div><div class=\"hidden desktop:flex items-start\"><div>1 kwietnia 2026</div><div>Tuition Jan Marker, Marker Street 5</div><div class=\"group gray \"><p>-9876,54 zł</p></div></div><div class=\"desktop:hidden border rounded-xl p-3\"><div>Tuition Jan Marker</div></div></div></div></div>"
+    },
+    "GET https://activenow.example.org/client_panel/settlements/table": {
+      "status": 200,
+      "contentType": "text/html",
+      "bodyFile": "activenow-settlements-table-future.html"
+    },
+    "GET https://organizer.edusky.example.org/core/web/external/baseconfig": {
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"OAuth2\": {\"clientId\": \"cid\", \"accessTokenUri\": \"https://organizer.edusky.example.org/core/web/oauth/v2/token\"}}"
+    },
+    "GET https://organizer.edusky.example.org/core/web/oauth/v2/token": {
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"access_token\": \"secret-marker-token\"}"
+    },
+    "GET https://organizer.edusky.example.org/core/web/api/common/users/auth": {
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"id_userdata\": 7, \"Jan Marker\": {\"email\": \"marker@example.org\", \"iban\": \"61109010140000071219812874\"}, \"roles\": [\"parent\"]}"
+    },
+    "GET https://organizer.edusky.example.org/core/web/api/agreements": {
+      "status": 403,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<html><head><title>Forbidden</title></head><body><h1>Access denied for Jan Marker</h1><a href=\"https://marker.example.org/private\">Marker Street 5</a></body></html>"
+    },
+    "POST https://mondo.example.org/login": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<button><img src=\"/parent/photo-children/h-one\"><span>Child One</span></button>"
+    },
+    "GET https://mondo.example.org/parent/xhr-saldo/h-one": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<div><span>Saldo for Jan Marker</span><p>marker@example.org, Marker Street 5</p></div>"
+    },
+    "POST https://mondo-two.example.org/login": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<button><img src=\"/parent/photo-children/h-one\"><span>Child One</span></button>"
+    },
+    "GET https://mondo-two.example.org/parent/xhr-saldo/h-one": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "<strong>-150,00 zł</strong>"
+    }
+  },
+  "fixed": {
+    "GET https://activenow.example.org/client_panel/settlements/index": {
+      "status": 200,
+      "contentType": "text/html",
+      "bodyFile": "activenow-settlements.html"
+    }
+  },
+  "timeline": [
+    {
+      "label": "run 1: first failures",
+      "hours": 0,
+      "deployment": "deploy-a"
+    },
+    {
+      "label": "run 2: second identical failures pause three accounts",
+      "hours": 21,
+      "deployment": "deploy-a"
+    },
+    {
+      "label": "run 3: paused accounts get no request",
+      "hours": 42,
+      "deployment": "deploy-a"
+    },
+    {
+      "label": "run 4: first run after a new deployment resumes the paused accounts once",
+      "hours": 50,
+      "deployment": "deploy-b"
+    },
+    {
+      "label": "run 5: paused again, no request",
+      "hours": 70,
+      "deployment": "deploy-b"
+    },
+    {
+      "label": "run 6: seven days after the pause",
+      "hours": 218,
+      "deployment": "deploy-b"
+    },
+    {
+      "label": "run 7: new deployment, ActiveNow answers are fixed",
+      "hours": 260,
+      "deployment": "deploy-c",
+      "fixed": true
+    }
+  ]
+}

@@ -9,6 +9,8 @@ import { parseActiveNowEvents } from "./activenow-parse.ts";
 import { ACTIVENOW_CACHE_TTL_MS, goodEntry, isFresh, keptEntry, loadEntry, nextFetchAt, saveEntry, type CacheEntry, type CacheStore } from "./activenow-cache.ts";
 import { toSession } from "./activenow-sessions.ts";
 import { createHttp, formBody, type Http, type HttpResult, type RequestOptions } from "./http.ts";
+import { describeResponse } from "./ledger-diagnostics.ts";
+import { HttpStatusError, LedgerParseError, withDiagnostics } from "./ledger-failure.ts";
 import { inWindow, type Session } from "./sessions.ts";
 import { firstActivity, type ActivityTarget, type SessionSource, type SourceReading } from "./targets.ts";
 
@@ -69,14 +71,14 @@ export function isActiveNowBlock(error: unknown): boolean {
 export async function checked(http: Http, url: string, init?: RequestOptions): Promise<HttpResult> {
   const result = await http.request(url, init);
   if (result.status >= 200 && result.status < 400) return result;
-  if (result.status === 403 && blockPage(result.text)) throw new Error(ACTIVE_NOW_BLOCK);
-  throw new Error(`ActiveNow: HTTP ${result.status} from ${new URL(url).pathname}`);
+  const message = result.status === 403 && blockPage(result.text) ? ACTIVE_NOW_BLOCK : `ActiveNow: HTTP ${result.status} from ${new URL(url).pathname}`;
+  throw withDiagnostics(new HttpStatusError(result.status, message), [describeResponse("answer", result)]);
 }
 
 async function login(http: Http, origin: string, secrets: Login): Promise<string> {
   const form = await checked(http, `${origin}/users/sign_in`);
   const token = cheerio.load(form.text)("input[name=authenticity_token]").attr("value");
-  if (!token) throw new Error("ActiveNow: login form not found (site changed?)");
+  if (!token) throw new LedgerParseError("ActiveNow: login form not found (site changed?)");
   const after = await checked(http, `${origin}/users/sign_in`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", referer: `${origin}/users/sign_in` },
@@ -92,7 +94,7 @@ async function chooseProfile(http: Http, origin: string, html: string, profile: 
   const links = $('a[href*="change_role"]').toArray();
   if (links.length === 0) return html;
   const link = links.find((a) => profile !== null && $(a).text().includes(profile));
-  if (!link) throw new Error("ActiveNow: profile of the Child not found (name changed?)");
+  if (!link) throw new LedgerParseError("ActiveNow: profile of the Child not found (name changed?)");
   const token = $("meta[name=csrf-token]").attr("content") ?? "";
   const page = await checked(http, new URL($(link).attr("href") ?? "", origin).toString(), {
     method: "POST",

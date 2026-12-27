@@ -87,7 +87,7 @@ const seedCheck = async (storage: ReturnType<typeof setup>["storage"], accountId
 describe("the ledger step with Edusky and Mondo", () => {
   it("saves the snapshot and an ok check for each Account, with the saved content", async () => {
     const { step, events } = setup(happy(), configOf(eduskyAccount, mondoAccount));
-    expect(await step()).toEqual({ accounts: 2, due: 2, read: 2, changed: 2, failed: 0 });
+    expect(await step()).toEqual({ accounts: 2, due: 2, read: 2, changed: 2, failed: 0, paused: 0 });
     const edusky = (await events(ledgerStream(EDUSKY_ACCOUNT)))[0]!;
     expect(edusky.payload).toMatchObject({ service: "edusky", banner: { debt: true, debtAmount: 10000 }, transfer: { recipientName: "Example Foundation", nip: NIP, account: NRB } });
     const mondo = (await events(ledgerStream(MONDO_ACCOUNT)))[0]!;
@@ -100,7 +100,7 @@ describe("the ledger step with Edusky and Mondo", () => {
     const { step, storage, paths } = setup(happy(), configOf(eduskyAccount, mondoAccount));
     await seedCheck(storage, EDUSKY_ACCOUNT, 2, outcome);
     await seedCheck(storage, MONDO_ACCOUNT, 2, outcome);
-    expect(await step()).toEqual({ accounts: 2, due: 0, read: 0, changed: 0, failed: 0 });
+    expect(await step()).toEqual({ accounts: 2, due: 0, read: 0, changed: 0, failed: 0, paused: 0 });
     expect(paths).toEqual([]);
   });
 
@@ -117,7 +117,7 @@ describe("the ledger step with Edusky and Mondo", () => {
   it("stops the later Edusky Accounts after a Cloudflare block and still reads Mondo", async () => {
     const answers = { ...happy(), [`GET ${EDUSKY}/core/web/oauth/v2/token`]: { status: 403, body: CLOUDFLARE } };
     const { step, events, count } = setup(answers, configOf(eduskyAccount, eduskyTwo, mondoAccount));
-    expect(await step()).toMatchObject({ due: 3, read: 1, failed: 1 });
+    expect(await step()).toMatchObject({ due: 3, read: 1, failed: 1, paused: 0 });
     expect((await events(ledgerCheckStream(EDUSKY_ACCOUNT)))[0]?.payload).toMatchObject({ outcome: "block", entries: 0 });
     expect(await events(ledgerCheckStream(EDUSKY_TWO))).toEqual([]);
     expect(count(`${OTHER_EDUSKY}`)).toBe(0);
@@ -128,7 +128,7 @@ describe("the ledger step with Edusky and Mondo", () => {
   it("stops the later Mondo Accounts after HTTP 403", async () => {
     const answers = { ...happy(), [`GET ${MONDO}/parent/xhr-saldo/h-one`]: { status: 403, body: "no" } };
     const { step, events, count } = setup(answers, configOf(mondoAccount, mondoTwo));
-    expect(await step()).toMatchObject({ due: 2, read: 0, failed: 1 });
+    expect(await step()).toMatchObject({ due: 2, read: 0, failed: 1, paused: 0 });
     expect((await events(ledgerCheckStream(MONDO_ACCOUNT)))[0]?.payload).toMatchObject({ outcome: "block" });
     expect(await events(ledgerCheckStream(MONDO_TWO))).toEqual([]);
     expect(count("/login")).toBe(1);
@@ -138,7 +138,7 @@ describe("the ledger step with Edusky and Mondo", () => {
   it("saves outcome login_redirect for a rejected Mondo login and never a balance of 0", async () => {
     const answers = { ...happy(), [`POST ${MONDO}/login`]: { body: '<input name="login[password]">' } };
     const { step, events } = setup(answers, configOf(mondoAccount));
-    expect(await step()).toMatchObject({ read: 0, failed: 1 });
+    expect(await step()).toMatchObject({ read: 0, failed: 1, paused: 0 });
     expect((await events(ledgerCheckStream(MONDO_ACCOUNT)))[0]?.payload).toMatchObject({ outcome: "login_redirect", entries: 0 });
     expect(await events(ledgerStream(MONDO_ACCOUNT))).toEqual([]);
   });
@@ -146,7 +146,7 @@ describe("the ledger step with Edusky and Mondo", () => {
   it("saves outcome error for malformed Edusky JSON and writes no snapshot", async () => {
     const answers = { ...happy(), [`GET ${EDUSKY}/core/web/api/ext/agreements/1`]: { body: "<html>" } };
     const { step, events, runtime } = setup(answers, configOf(eduskyAccount));
-    expect(await step()).toMatchObject({ read: 0, failed: 1 });
+    expect(await step()).toMatchObject({ read: 0, failed: 1, paused: 0 });
     expect((await events(ledgerCheckStream(EDUSKY_ACCOUNT)))[0]?.payload).toMatchObject({ outcome: "error", entries: 0 });
     expect(await events(ledgerStream(EDUSKY_ACCOUNT))).toEqual([]);
     expect(runtime.logs.some((log) => log.message.startsWith("ledger: read failed: Edusky agreement"))).toBe(true);
@@ -176,7 +176,7 @@ describe("the ledger step with Edusky and Mondo", () => {
     const { step, runtime } = setup(happy(), configOf(eduskyAccount, mondoAccount));
     await step();
     const text = runtime.logs.map((log) => log.message).join("\n");
-    expect(text).toContain("ledger: accounts=2 due=2 read=2 changed=2 failed=0");
+    expect(text).toContain("ledger: accounts=2 due=2 read=2 changed=2 failed=0 paused=0");
     for (const value of ["Example Foundation", NRB, NIP, "UM/1/2026", "150", "100", "mondo-one", "login-two"]) expect(text).not.toContain(value);
   });
 

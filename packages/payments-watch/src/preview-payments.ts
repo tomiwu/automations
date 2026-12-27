@@ -18,7 +18,7 @@ export interface PreviewItem {
   dueDate: string | null;
   delivery: "qr" | "text";
   status: PreviewStatus;
-  /** Why the ledger could not be checked (`missing`, `stale`, `login_redirect`, `block`, `error`). */
+  /** Why the ledger could not be checked (`missing`, `stale`, `paused`, `login_redirect`, `block`, `error`). */
   reason?: string;
 }
 

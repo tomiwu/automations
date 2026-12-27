@@ -9,7 +9,8 @@ export const DEFAULT_MAX_LEDGER_AGE_HOURS = 26;
 
 const HOUR_MS = 3_600_000;
 
-export type UncheckedReason = "missing" | "stale" | "login_redirect" | "block" | "error";
+/** `paused`: activities-watch stopped the reads of the Account after repeated identical failures. */
+export type UncheckedReason = "missing" | "stale" | "paused" | "login_redirect" | "block" | "error";
 
 /** The saved ledger of one Account, and whether it is fresh and valid. A ledger that is not fresh has no snapshot. */
 export interface LedgerState {
@@ -40,10 +41,13 @@ function ageProblem(readAt: string | undefined, now: Date, maxAgeHours: number):
   return age <= maxAgeHours * HOUR_MS ? undefined : "stale";
 }
 
+/** A check head with a `pause` field, valid or not, means the Account is paused. It is checked first, so a pause never looks stale or ok. */
+const pauseProblem = (payload: Partial<LedgerCheck>): UncheckedReason | undefined => (payload.pause === undefined ? undefined : "paused");
+
 /** Why a check head is not usable, or undefined when it is fresh and valid. */
 function checkProblem(check: JournalEvent, now: Date, maxAgeHours: number): UncheckedReason | undefined {
   const payload = check.payload as unknown as Partial<LedgerCheck>;
-  return outcomeProblem(payload.outcome) ?? ageProblem(readAtOf(payload), now, maxAgeHours);
+  return pauseProblem(payload) ?? outcomeProblem(payload.outcome) ?? ageProblem(readAtOf(payload), now, maxAgeHours);
 }
 
 /**

@@ -22,7 +22,7 @@ export interface ParsedAgreement {
   transfer: LedgerTransfer | null;
 }
 
-const shapeError = (what: string): LedgerReadFailure => new LedgerReadFailure("error", `Edusky agreement: unexpected shape, ${what} not recognised (site changed?)`);
+const shapeError = (what: string): LedgerReadFailure => new LedgerReadFailure("error", `Edusky agreement: unexpected shape, ${what} not recognised (site changed?)`, true);
 
 const TEXT_AMOUNT = new RegExp(`^\\s*${AMOUNT_PATTERN}\\s*(?:zł|PLN)?\\s*$`, "i");
 

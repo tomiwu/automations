@@ -9,7 +9,9 @@ import {
   openActiveNowPanel,
   type Login,
 } from "./activenow-source.ts";
-import type { Http } from "./http.ts";
+import type { Http, HttpResult } from "./http.ts";
+import { describeResponse } from "./ledger-diagnostics.ts";
+import { LedgerParseError, withDiagnostics } from "./ledger-failure.ts";
 
 const AMOUNT = /(\d[\d\s ]*)(?:[,.](\d{1,2}))?/;
 
@@ -39,10 +41,16 @@ export interface ParsedLedger {
 const TABLE_MISSING = "ActiveNow settlements: table not found (site changed?)";
 const HEADER_MISSING = "ActiveNow settlements: table header not found (site changed?)";
 const ROW_MISMATCH = "ActiveNow settlements: desktop and mobile row counts differ (site changed?)";
+/** One message for each cause of a bad row, so that the journal and the log tell which one it is. */
+const AMOUNT_MISSING = "ActiveNow settlements: amount missing in a row (site changed?)";
+const COLOUR_UNKNOWN = "ActiveNow settlements: amount colour not recognised (site changed?)";
+const DATE_UNPARSEABLE = "ActiveNow settlements: date of a row not parseable (site changed?)";
+const FIELD_MISSING = "ActiveNow settlements: required field missing in a row (site changed?)";
 const COLOUR_SIGN = "ActiveNow settlements: amount colour and sign disagree";
 
-function must<T>(value: T | undefined | null): T {
-  if (value === undefined || value === null) throw new Error(COLOUR_SIGN);
+/** The value, or a parser error with the message when it is missing. */
+function must<T>(value: T | undefined | null, message: string): T {
+  if (value === undefined || value === null) throw new LedgerParseError(message);
   return value;
 }
 
@@ -106,7 +114,7 @@ export function ledgerColourOf(classes: string, mobileTextClass: string): "red" 
 function kindOf(colour: "red" | "green", sign: number): LedgerEntryKind {
   const kind: LedgerEntryKind = colour === "red" ? "charge" : "payment";
   const contradiction = kind === "charge" ? 1 : -1;
-  if (sign === contradiction) throw new Error(COLOUR_SIGN);
+  if (sign === contradiction) throw new LedgerParseError(COLOUR_SIGN);
   return kind;
 }
 
@@ -143,15 +151,16 @@ function divsWithClasses($: cheerio.CheerioAPI, root: Row, test: (classes: strin
 }
 
 function ledgerRowFromParts(dateText: string, title: string, amountText: string, classes: string): LedgerRow {
-  const sign = must(amountSign(amountText));
-  const colour = must(ledgerColourOf(classes, ""));
-  const amount = must(grosze(amountText));
-  const date = must(parseLedgerDate(dateText));
+  const sign = must(amountSign(amountText), AMOUNT_MISSING);
+  const colour = must(ledgerColourOf(classes, ""), COLOUR_UNKNOWN);
+  const amount = must(grosze(amountText), AMOUNT_MISSING);
+  const date = must(parseLedgerDate(dateText), DATE_UNPARSEABLE);
   return { date, title, amount: Math.abs(amount), kind: kindOf(colour, sign) };
 }
 
 function rowFromDesktop($: cheerio.CheerioAPI, row: Row): LedgerRow {
   const parts = row.children("div");
+  if (parts.length < 3 || parts.eq(0).text().trim() === "") throw new LedgerParseError(FIELD_MISSING);
   const pill = parts.eq(2);
   const amountText = pill.find("p").first().text() || pill.text();
   return ledgerRowFromParts(parts.eq(0).text().trim(), parts.eq(1).text().trim(), amountText, pill.attr("class") ?? "");
@@ -174,7 +183,7 @@ function tableRoot($: cheerio.CheerioAPI, fragment: boolean): Row {
   if (target.length > 0) return target.first();
   // The upcoming table answer is the inner HTML of the table target (ReplaceHTML.fetchAndUpdate), so it has no target.
   if (fragment) return $.root();
-  throw new Error(TABLE_MISSING);
+  throw new LedgerParseError(TABLE_MISSING);
 }
 
 /**
@@ -185,8 +194,8 @@ export function parseLedger(html: string, fragment = false): ParsedLedger {
   const $ = cheerio.load(html);
   const root = tableRoot($, fragment);
   const desktop = divsWithClasses($, root, isDesktopDataRow);
-  if (!hasHeader($, root) && !(fragment && desktop.length === 0)) throw new Error(HEADER_MISSING);
-  if (desktop.length !== divsWithClasses($, root, isMobileCard).length) throw new Error(ROW_MISMATCH);
+  if (!hasHeader($, root) && !(fragment && desktop.length === 0)) throw new LedgerParseError(HEADER_MISSING);
+  if (desktop.length !== divsWithClasses($, root, isMobileCard).length) throw new LedgerParseError(ROW_MISMATCH);
   return { rows: desktop.map((row) => rowFromDesktop($, row)), banner: parseBanner($) };
 }
 
@@ -215,7 +224,7 @@ function settlementsHref(html: string, origin: string): string {
     .toArray()
     .find((node) => $(node).text().toLowerCase().includes("rozliczenia"));
   const href = link && $(link).attr("href");
-  if (!href) throw new Error("ActiveNow settlements: Rozliczenia link not found (site changed?)");
+  if (!href) throw new LedgerParseError("ActiveNow settlements: Rozliczenia link not found (site changed?)");
   return new URL(href, origin).toString();
 }
 
@@ -236,10 +245,20 @@ export function ledgerFailureOutcome(error: unknown): Exclude<LedgerCheckOutcome
 }
 
 /** Like `checked`, and a login form instead of the page gives the typed redirect error. */
-async function checkedPage(http: Http, url: string, init?: Parameters<typeof checked>[2]): Promise<string> {
+async function checkedPage(http: Http, url: string, init?: Parameters<typeof checked>[2]): Promise<HttpResult> {
   const page = await checked(http, url, init);
   if (loginRejected(page.text)) throw new ActiveNowLoginRedirectError();
-  return page.text;
+  return page;
+}
+
+/** Runs a parser on an answer. A failure gets one redacted note about the answer (status, type, length, tags). */
+function parsedWith<T>(label: string, page: Pick<HttpResult, "text"> & Partial<HttpResult>, parse: (html: string) => T): T {
+  try {
+    return parse(page.text);
+  } catch (error) {
+    if (error instanceof Error) withDiagnostics(error, [describeResponse(label, page)]);
+    throw error;
+  }
 }
 
 async function panelOf(http: Http, origin: string, secrets: Login | null, profile: string | null, options: ActiveNowLedgerOptions): Promise<string> {
@@ -262,9 +281,10 @@ export async function readActiveNowLedger(
   options: ActiveNowLedgerOptions = {},
 ): Promise<ActiveNowLedgerRead> {
   const panel = await panelOf(http, origin, secrets, profile, options);
-  const current = parseLedger(await checkedPage(http, settlementsHref(panel, origin)));
+  const href = parsedWith("panel", { text: panel }, (html) => settlementsHref(html, origin));
+  const current = parsedWith("settlements", await checkedPage(http, href), (html) => parseLedger(html));
   const table = await checkedPage(http, `${origin}${SETTLEMENTS_TABLE}`, { headers: { "x-requested-with": "XMLHttpRequest" } });
-  const rows = mergeLedgerRows(current.rows, parseLedger(table, true).rows).sort(byDate);
+  const rows = mergeLedgerRows(current.rows, parsedWith("table", table, (html) => parseLedger(html, true).rows)).sort(byDate);
   return {
     service: "activenow",
     banner: { debt: current.banner.debt, debtAmount: current.banner.debtAmount ?? null },

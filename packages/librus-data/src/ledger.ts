@@ -42,6 +42,20 @@ export interface LedgerSnapshot {
 
 export type LedgerCheckOutcome = "ok" | "login_redirect" | "block" | "error";
 
+/** Consecutive identical deterministic failures of one Account. The signature holds no page value. */
+export interface LedgerFailureCount {
+  signature: string;
+  count: number;
+}
+
+/** A paused Account: the reads stop until a new deployment or seven days after `since`. */
+export interface LedgerPause {
+  /** ISO time of the pause. */
+  since: string;
+  /** The identifier of the deployment that paused the Account. */
+  deployment: string;
+}
+
 /** The payload of a `LedgerChecked` event. */
 export interface LedgerCheck {
   /** ISO time. */
@@ -50,6 +64,10 @@ export interface LedgerCheck {
   entries: number;
   /** Short sanitized reason when the outcome is not `ok`. It holds no secret and no page value. */
   error?: string;
+  /** The count of identical deterministic failures, including this one. Absent after a success or another kind of failure. */
+  failure?: LedgerFailureCount;
+  /** Present while the Account is paused. A reader must treat a paused Account as "could not check". */
+  pause?: LedgerPause;
 }
 
 export const ledgerStream = (accountId: string): string => `ledger:${accountId}`;

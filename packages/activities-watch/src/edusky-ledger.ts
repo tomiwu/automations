@@ -11,7 +11,8 @@ import { authIds, listIds } from "./edusky-billing-shape.ts";
 import { parseAgreement, type ParsedAgreement } from "./edusky-agreement.ts";
 import { authHeaders, CLIENT_SECRET_NAME, login } from "./edusky-source.ts";
 import { createHttp, type Http } from "./http.ts";
-import { asLedgerFailure, LedgerReadFailure } from "./ledger-failure.ts";
+import { describeResponse } from "./ledger-diagnostics.ts";
+import { asLedgerFailure, isDeterministicStatus, LedgerReadFailure, withDiagnostics } from "./ledger-failure.ts";
 import { eduskyLoginKey, type OrganizerRun } from "./organizer-run.ts";
 import type { ActivityTarget } from "./targets.ts";
 
@@ -24,34 +25,64 @@ const BLOCK = "Edusky: blocked by the Cloudflare challenge (HTTP 403)";
 
 /** The failure of an answer: a challenge is a block, HTTP 401 is a login redirect, anything else but 200 is an error. */
 function answerFailure(response: { status: number; text: string }, what: string): LedgerReadFailure | null {
-  if (response.status === 403 && response.text.includes("Just a moment")) return new LedgerReadFailure("block", BLOCK);
+  if (response.status === 403 && response.text.includes("Just a moment")) return new LedgerReadFailure("block", BLOCK, true);
   if (response.status === 401) return new LedgerReadFailure("login_redirect", `Edusky ${what}: not authorised (HTTP 401)`);
-  return response.status === 200 ? null : new LedgerReadFailure("error", `Edusky ${what}: not available (HTTP ${response.status})`);
+  if (response.status === 200) return null;
+  return new LedgerReadFailure("error", `Edusky ${what}: not available (HTTP ${response.status})`, isDeterministicStatus(response.status));
 }
 
-async function getJson(http: Http, url: string, token: string, what: string): Promise<unknown> {
+/** A parsed JSON answer, and the redacted note about it. The note has the status, type, length and key shape. */
+interface JsonAnswer {
+  value: unknown;
+  note: string;
+}
+
+/** Adds notes to an error and gives the error back. A value that is not an error stays as it is. */
+function annotated(error: unknown, notes: readonly string[]): unknown {
+  return error instanceof Error ? withDiagnostics(error, notes) : error;
+}
+
+async function getJson(http: Http, url: string, token: string, what: string): Promise<JsonAnswer> {
   const response = await http.request(url, { headers: authHeaders(token) });
+  const note = describeResponse(what, response);
   const failure = answerFailure(response, what);
-  if (failure) throw failure;
+  if (failure) throw withDiagnostics(failure, [note]);
   try {
-    return JSON.parse(response.text) as unknown;
+    return { value: JSON.parse(response.text) as unknown, note };
   } catch {
-    throw new LedgerReadFailure("error", `Edusky ${what}: not JSON (site changed?)`);
+    throw withDiagnostics(new LedgerReadFailure("error", `Edusky ${what}: not JSON (site changed?)`, true), [note]);
+  }
+}
+
+/** The list endpoint, used when `users/auth` has no agreement identifier. A failure carries the notes of both answers. */
+async function listedIds(http: Http, api: string, token: string, authNote: string): Promise<number[]> {
+  const notes = [authNote];
+  try {
+    const list = await getJson(http, `${api}agreements?page=1&perPage=20`, token, "agreements");
+    notes.push(list.note);
+    const ids = listIds(list.value);
+    if (ids.length === 0) throw new LedgerReadFailure("error", "Edusky: no agreement in the answer", true);
+    return ids;
+  } catch (error) {
+    throw annotated(error, notes);
   }
 }
 
 /** The IDs of the agreements: from `users/auth`, or from the list when `users/auth` has none. */
 async function agreementIds(http: Http, api: string, token: string): Promise<number[]> {
-  const fromAuth = authIds(await getJson(http, `${api}common/users/auth`, token, "user"));
-  const ids = fromAuth.length > 0 ? fromAuth : listIds(await getJson(http, `${api}agreements?page=1&perPage=20`, token, "agreements"));
-  if (ids.length === 0) throw new LedgerReadFailure("error", "Edusky: no agreement in the answer");
-  return ids;
+  const auth = await getJson(http, `${api}common/users/auth`, token, "user");
+  const fromAuth = authIds(auth.value);
+  return fromAuth.length > 0 ? fromAuth : listedIds(http, api, token, auth.note);
 }
 
 async function readAgreement(http: Http, api: string, token: string, id: number): Promise<ParsedAgreement> {
   const agreement = await getJson(http, `${api}ext/agreements/${id}`, token, "agreement");
   const balance = await getJson(http, `${api}ext/agreementinvoicesbalance?idAgreement=${id}`, token, "balance");
-  return parseAgreement(agreement, balance);
+  try {
+    return parseAgreement(agreement.value, balance.value);
+  } catch (error) {
+    throw annotated(error, [agreement.note, balance.note]);
+  }
 }
 
 async function accessToken(runtime: Runtime, http: Http, target: ActivityTarget, run?: OrganizerRun): Promise<string> {
@@ -95,7 +126,7 @@ export function agreementsOf(agreements: readonly ParsedAgreement[], target: Act
   const named = byGroup.length > 0 ? byGroup : naming(agreements, target.child.name);
   if (named.length > 0) return named;
   if (siblings === 1) return [...agreements];
-  throw new LedgerReadFailure("error", "Edusky: no agreement for the Account");
+  throw new LedgerReadFailure("error", "Edusky: no agreement for the Account", true);
 }
 
 const byDate = (a: LedgerRowInput, b: LedgerRowInput): number => a.date.localeCompare(b.date);

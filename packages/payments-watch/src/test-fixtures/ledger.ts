@@ -67,6 +67,8 @@ export interface SeedLedger {
   outcome?: LedgerCheck["outcome"];
   /** True: write no check head (the Account was never read). */
   noCheck?: boolean;
+  /** More fields of the check head, for example a pause. Not typed, so a test can write an invalid one. */
+  checkExtra?: Record<string, unknown>;
 }
 
 /** Writes the Journal events of one read: the snapshot (when given) and the check head. */
@@ -76,7 +78,7 @@ export async function seedLedger(storage: MemoryStorage, seed: SeedLedger): Prom
   const base = { familyId: FAMILY_ID, childId: CHILD1, seq: 1, day: null, contentHash: "h", source: "activities-watch" };
   const events = [
     ...(seed.snapshot ? [{ ...base, stream: ledgerStream(seed.accountId), kind: "ledger" as const, eventType: "LedgerObserved", payload: { ...seed.snapshot } }] : []),
-    ...(seed.noCheck ? [] : [{ ...base, stream: ledgerCheckStream(seed.accountId), kind: "check" as const, eventType: "LedgerChecked", payload: { ...check } }]),
+    ...(seed.noCheck ? [] : [{ ...base, stream: ledgerCheckStream(seed.accountId), kind: "check" as const, eventType: "LedgerChecked", payload: { ...check, ...seed.checkExtra } }]),
   ];
   await storage.appendEvents(events);
 }

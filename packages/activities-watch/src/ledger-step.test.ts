@@ -104,15 +104,15 @@ describe("runLedgerStep cadence", () => {
   it.each(["ok", "error", "login_redirect", "block"])("sends no request when the check head with outcome %s is 2 hours old", async (outcome) => {
     const { storage, step, paths, runtime } = setup();
     await seedCheck(storage, 2, outcome);
-    expect(await step()).toEqual({ accounts: 1, due: 0, read: 0, changed: 0, failed: 0 });
+    expect(await step()).toEqual({ accounts: 1, due: 0, read: 0, changed: 0, failed: 0, paused: 0 });
     expect(paths).toEqual([]);
-    expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=0 read=0 changed=0 failed=0");
+    expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=0 read=0 changed=0 failed=0 paused=0");
   });
 
   it("reads once and saves events when the head is 21 hours old", async () => {
     const { storage, step, checks, snapshots, requests } = setup();
     await seedCheck(storage, 21, "ok");
-    expect(await step()).toEqual({ accounts: 1, due: 1, read: 1, changed: 1, failed: 0 });
+    expect(await step()).toEqual({ accounts: 1, due: 1, read: 1, changed: 1, failed: 0, paused: 0 });
     expect(requests("/users/sign_in")).toBe(2);
     expect((await snapshots()).map((event) => event.eventType)).toEqual(["LedgerObserved"]);
     expect((await checks()).map((event) => [event.seq, event.payload.outcome])).toEqual([[1, "ok"], [2, "ok"]]);
@@ -134,7 +134,7 @@ describe("runLedgerStep cadence", () => {
     const { step, paths, runtime } = setup();
     const data = new Map<string, unknown>([[LEDGER_KEY, JSON.stringify({ week: "2026-10-19", used: 2450 })]]);
     const budget = createFetchBudget({ store: { get: async (key) => data.get(key), set: async (key, value) => void data.set(key, value) }, now: () => NOW });
-    expect(await step({ budget })).toMatchObject({ due: 1, read: 0, failed: 0 });
+    expect(await step({ budget })).toMatchObject({ due: 1, read: 0, failed: 0, paused: 0 });
     expect(paths).toEqual([]);
     expect(runtime.logs.map((log) => log.message)).toContain("budget reserve: skipped activenow ledger");
   });
@@ -150,7 +150,7 @@ describe("runLedgerStep cadence", () => {
   it("has nothing to do without an ActiveNow Account, and does not read the heads", async () => {
     const { step, storage } = setup(happy(), { ...activeNowOnly(), accounts: [] });
     storage.listHeads = async () => Promise.reject(new Error("read"));
-    expect(await step()).toEqual({ accounts: 0, due: 0, read: 0, changed: 0, failed: 0 });
+    expect(await step()).toEqual({ accounts: 0, due: 0, read: 0, changed: 0, failed: 0, paused: 0 });
   });
 });
 
@@ -158,7 +158,7 @@ describe("runLedgerStep failures", () => {
   it("saves outcome block for the first Account and makes no request for the second", async () => {
     const answers = { ...happy(), "GET /client_panel/settlements/index": { status: 403, body: BLOCKED } };
     const { step, checks, paths, snapshots } = setup(answers, twoAccounts());
-    expect(await step({ targets: activityTargets(twoAccounts()).targets })).toMatchObject({ accounts: 2, due: 2, read: 0, failed: 1 });
+    expect(await step({ targets: activityTargets(twoAccounts()).targets })).toMatchObject({ accounts: 2, due: 2, read: 0, failed: 1, paused: 0 });
     expect((await checks())[0]?.payload).toMatchObject({ outcome: "block", entries: 0 });
     expect(await checks(SECOND_ACCOUNT)).toEqual([]);
     expect(await snapshots()).toEqual([]);
@@ -181,7 +181,7 @@ describe("runLedgerStep failures", () => {
     const sameLogin: Config = { ...config, accounts: [config.accounts[0]!, { ...secondAccount, login_secret: activeNowAccount.login_secret, password_secret: activeNowAccount.password_secret }] };
     const answers = { ...happy(), "GET /client_panel/settlements/table": { body: LOGIN_FORM } };
     const { step, checks, paths } = setup(answers, sameLogin);
-    expect(await step({ targets: activityTargets(sameLogin).targets })).toMatchObject({ accounts: 2, due: 2, failed: 1 });
+    expect(await step({ targets: activityTargets(sameLogin).targets })).toMatchObject({ accounts: 2, due: 2, failed: 1, paused: 0 });
     expect((await checks())[0]?.payload.outcome).toBe("login_redirect");
     expect(await checks(SECOND_ACCOUNT)).toEqual([]);
     expect(paths.filter((entry) => entry === "GET /users/sign_in")).toHaveLength(1);
@@ -193,7 +193,7 @@ describe("runLedgerStep failures", () => {
     const { step, checks, runtime } = setup(answers, config);
     answers["GET /client_panel/settlements/index"] = { body: "<p>other</p>" };
     const result = await step({ targets: activityTargets(config).targets });
-    expect(result).toMatchObject({ accounts: 2, due: 2, read: 0, failed: 2 });
+    expect(result).toMatchObject({ accounts: 2, due: 2, read: 0, failed: 2, paused: 0 });
     expect((await checks())[0]?.payload).toMatchObject({ outcome: "error", entries: 0 });
     expect((await checks(SECOND_ACCOUNT))[0]?.payload).toMatchObject({ outcome: "error" });
     expect(runtime.logs.some((log) => log.message.startsWith("ledger: read failed: ActiveNow settlements: table not found"))).toBe(true);
@@ -259,7 +259,7 @@ describe("the ledger step in the scheduled run", () => {
     await pass();
     expect(sent).toEqual([]);
     const text = runtime.logs.map((log) => log.message).join("\n");
-    expect(text).toContain("ledger: accounts=1 due=1 read=1 changed=1 failed=0");
+    expect(text).toContain("ledger: accounts=1 due=1 read=1 changed=1 failed=0 paused=0");
     for (const value of ["Monthly tuition", "2026-04", "150", "200", "login-one", "password one"]) expect(text).not.toContain(value);
   });
 
@@ -275,6 +275,6 @@ describe("the ledger step in the scheduled run", () => {
     const { pass, requests, runtime } = runSetup(answers);
     await pass();
     expect(requests("/users/sign_in")).toBe(1);
-    expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=1 read=0 changed=0 failed=0");
+    expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=1 read=0 changed=0 failed=0 paused=0");
   });
 });

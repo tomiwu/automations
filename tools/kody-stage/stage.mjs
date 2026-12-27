@@ -5,6 +5,7 @@
 // imports are rewritten to relative paths. Test files are left out.
 //
 // Usage: node tools/kody-stage/stage.mjs <package-dir> <out-dir>
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -26,7 +27,8 @@ function workspacePackages() {
 }
 
 function isSkipped(path) {
-  return /\.test\.ts$/.test(path) || /test-fixtures\.ts$/.test(path) || /(^|\/)(node_modules|coverage)(\/|$)/.test(path);
+  // The ledger pause demo and its fixture are for the repository only (the demo imports another package).
+  return /\.test\.ts$/.test(path) || /test-fixtures\.ts$/.test(path) || /ledger-pause-demo\.ts$/.test(path) || /ledger-pause-diagnostics\.json$/.test(path) || /(^|\/)(node_modules|coverage)(\/|$)/.test(path);
 }
 
 function walk(dir, out = []) {
@@ -75,6 +77,29 @@ function rewriteImports(file, outDir, specifiers, srcOf, workspaceNames) {
     return m;
   });
   writeFileSync(file, src);
+}
+
+const DEPLOYMENT_FILE = join("src", "deployment-id.ts");
+
+/** A hash of the path and content of every staged file except the deployment file. The same package gives the same hash. */
+function deploymentId(outDir) {
+  const hash = createHash("sha256");
+  const files = walk(outDir)
+    .map((file) => relative(outDir, file).split(sep).join("/"))
+    .filter((file) => file !== DEPLOYMENT_FILE.split(sep).join("/"))
+    .sort();
+  for (const file of files) hash.update(`${file}\0`).update(readFileSync(join(outDir, file))).update("\0");
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
+ * Writes the content identifier of the staged package into `src/deployment-id.ts`, when the package has that file.
+ * `activities-watch` uses it to resume a paused ledger Account after a new deployment, with no network request.
+ */
+function writeDeploymentId(outDir) {
+  const file = join(outDir, DEPLOYMENT_FILE);
+  if (!existsSync(file)) return;
+  writeFileSync(file, `/** Written by tools/kody-stage/stage.mjs: a hash of the staged package. */\nexport const DEPLOYMENT_ID = "${deploymentId(outDir)}";\n`);
 }
 
 function stage(pkgArg, outArg) {
@@ -144,6 +169,8 @@ function stage(pkgArg, outArg) {
   delete manifest.scripts;
   delete manifest.devDependencies;
   writeFileSync(join(outDir, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
+
+  writeDeploymentId(outDir);
 
   // Leftover workspace imports would fail on Kody; stop here instead.
   for (const f of walk(outDir)) {
