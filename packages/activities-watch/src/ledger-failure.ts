@@ -56,13 +56,24 @@ export function isDeterministicFailure(error: unknown): boolean {
 /** The redacted notes about the answer that failed. They are for the log, never for the Journal. */
 const NOTES = new WeakMap<object, string[]>();
 
-/** Adds redacted notes to an error and returns it. */
-export function withDiagnostics<T extends Error>(error: T, notes: readonly string[]): T {
-  NOTES.set(error, [...(NOTES.get(error) ?? []), ...notes]);
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** Adds redacted notes to an error and returns it. A thrown value that is not an object gets no note. */
+export function withDiagnostics<T>(error: T, notes: readonly string[]): T {
+  if (isObject(error)) NOTES.set(error, [...(NOTES.get(error) ?? []), ...notes]);
   return error;
 }
 
-export const diagnosticsOf = (error: unknown): string[] => (typeof error === "object" && error !== null ? [...(NOTES.get(error) ?? [])] : []);
+export const diagnosticsOf = (error: unknown): string[] => (isObject(error) ? [...(NOTES.get(error) ?? [])] : []);
+
+/** Runs `run`. When it fails, the error gets the notes and is thrown again. */
+export async function withNotesOnFailure<T>(notes: readonly string[], run: () => T | Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw withDiagnostics(error, notes);
+  }
+}
 
 const BLOCK = /HTTP 403|Cloudflare/;
 const REDIRECT = /login rejected|HTTP 401/;

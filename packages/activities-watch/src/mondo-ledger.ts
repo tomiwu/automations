@@ -8,7 +8,7 @@ import type { LedgerSnapshot } from "@automations/librus-data";
 import type { Runtime } from "@automations/shared";
 import { createHttp } from "./http.ts";
 import { describeResponse } from "./ledger-diagnostics.ts";
-import { asLedgerFailure, isDeterministicStatus, LedgerReadFailure, withDiagnostics } from "./ledger-failure.ts";
+import { asLedgerFailure, isDeterministicStatus, LedgerReadFailure, withDiagnostics, withNotesOnFailure } from "./ledger-failure.ts";
 import { AMOUNT_PATTERN, signedGrosze } from "./money.ts";
 import { loginRejected, openChild } from "./mondo-source.ts";
 import type { MondoSession } from "./organizer-run.ts";
@@ -34,15 +34,6 @@ function answerFailure(status: number, text: string): LedgerReadFailure | null {
   return status === 200 ? null : new LedgerReadFailure("error", `Mondo: saldo not available (HTTP ${status})`, isDeterministicStatus(status));
 }
 
-/** The balance of the answer. A failure carries the redacted note about the answer. */
-function saldoOf(text: string, note: string): number {
-  try {
-    return parseSaldo(text);
-  } catch (error) {
-    throw error instanceof Error ? withDiagnostics(error, [note]) : error;
-  }
-}
-
 async function sessionOf(runtime: Runtime, target: ActivityTarget): Promise<MondoSession> {
   const { account, child } = target;
   const secrets = { login: await runtime.secret(account.login_secret), password: await runtime.secret(account.password_secret) };
@@ -61,7 +52,7 @@ export async function readMondoLedger(runtime: Runtime, target: ActivityTarget, 
     const note = describeResponse("saldo", answer);
     const failure = answerFailure(answer.status, answer.text);
     if (failure) throw withDiagnostics(failure, [note]);
-    const balance = saldoOf(answer.text, note);
+    const balance = await withNotesOnFailure([note], () => parseSaldo(answer.text));
     return { service: "mondo", entries: [], balance, banner: { debt: balance < 0, debtAmount: balance < 0 ? Math.abs(balance) : null }, transfer: null };
   } catch (error) {
     throw asLedgerFailure(error, target);

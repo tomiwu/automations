@@ -152,6 +152,21 @@ describe("redacted notes of the three readers", () => {
     expect(text).toContain("<key>x1:number");
   });
 
+  it("Edusky: keeps the users/auth shape without an agreement identifier when a later agreement read fails", async () => {
+    const answers: Answers = {
+      ...eduskyLogin(),
+      [`GET ${EDUSKY}/core/web/api/common/users/auth`]: { type: "application/json", body: JSON.stringify({ id_userdata: 7, "Jan Marker": { iban: NRB_MARK } }) },
+      [`GET ${EDUSKY}/core/web/api/agreements`]: { type: "application/json", body: JSON.stringify({ data: [{ id: 1 }] }) },
+      [`GET ${EDUSKY}/core/web/api/ext/agreements/1`]: { status: 403, type: "text/html", body: "<p>Forbidden Jan Marker</p>" },
+    };
+    const t = target(eduskyAccount);
+    const text = await notesOf(() => createEduskyLedgerReader(runtimeOf(answers), [t]).read(t));
+    expect(text).toContain("agreement: status=403 type=text/html");
+    expect(text).toContain("user: status=200 type=application/json");
+    expect(text).toContain("shape=json:{id_userdata:number,<key>x1:{iban:string}}");
+    expectRedacted(text);
+  });
+
   it("Mondo: a saldo page without an amount gives the note", async () => {
     const answers: Answers = { [`GET ${MONDO}/parent/xhr-saldo/h-one`]: { body: "<div><span>Saldo Jan Marker</span><p>marker@example.org Marker Street</p></div>" } };
     const t = target(mondoAccount);

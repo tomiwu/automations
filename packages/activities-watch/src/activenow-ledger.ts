@@ -256,8 +256,7 @@ function parsedWith<T>(label: string, page: Pick<HttpResult, "text"> & Partial<H
   try {
     return parse(page.text);
   } catch (error) {
-    if (error instanceof Error) withDiagnostics(error, [describeResponse(label, page)]);
-    throw error;
+    throw withDiagnostics(error, [describeResponse(label, page)]);
   }
 }
 

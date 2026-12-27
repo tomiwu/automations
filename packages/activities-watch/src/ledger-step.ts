@@ -77,7 +77,7 @@ const outcomeOf = (error: unknown): Failure["outcome"] => (error instanceof Ledg
 const classify = (error: unknown): Failure => ({
   outcome: outcomeOf(error),
   message: messageOf(error),
-  deterministic: isDeterministicFailure(error) || outcomeOf(error) === "block",
+  deterministic: isDeterministicFailure(error),
   diagnostics: diagnosticsOf(error),
 });
 
