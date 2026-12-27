@@ -68,6 +68,10 @@ describe("parseSaldo", () => {
     expect(parseSaldo(readFileSync(new URL("./fixtures/mondo-saldo.html", import.meta.url), "utf8"))).toBe(-5000);
   });
 
+  it("reads the first amount when the page has no word saldo", () => {
+    expect(parseSaldo("<strong>-20,00 PLN</strong> <em>5,00 zł</em>")).toBe(-2000);
+  });
+
   it("does not take the amount of the last payment for the balance", () => {
     expect(() => parseSaldo("<p>Twoje saldo brak</p><p>Ostatnia płatność: 50,00 PLN • 20.11.2026</p>")).toThrow(/saldo not found/);
   });

@@ -40,12 +40,10 @@ const TABLE_MISSING = "ActiveNow settlements: table not found (site changed?)";
 const HEADER_MISSING = "ActiveNow settlements: table header not found (site changed?)";
 const ROW_MISMATCH = "ActiveNow settlements: desktop and mobile row counts differ (site changed?)";
 const COLOUR_SIGN = "ActiveNow settlements: amount colour and sign disagree";
-
 const DATE_MISSING = "ActiveNow settlements: row date not found (site changed?)";
 const AMOUNT_MISSING = "ActiveNow settlements: row amount not found (site changed?)";
 const COLOUR_MISSING = "ActiveNow settlements: row amount colour not found (site changed?)";
 
-/** The value, or the error with `message` when there is none. */
 function required<T>(value: T | undefined | null, message: string): T {
   if (value === undefined || value === null) throw new Error(message);
   return value;
@@ -86,13 +84,11 @@ export function parseLedgerDate(text: string): string | undefined {
   return `${polish[3]}-${pad2(month)}-${pad2(Number(polish[1]))}`;
 }
 
-/** -1 or +1 for an explicit sign, 0 for an amount without a sign. Undefined when the text has no amount. */
-function amountSign(text: string): number | undefined {
+/** -1 or +1 for an explicit sign, 0 for an amount without a sign. */
+function amountSign(text: string): number {
   const trimmed = text.trim();
-  if (grosze(trimmed) === undefined) return undefined;
   if (/^[-−–]/.test(trimmed)) return -1;
-  if (trimmed.startsWith("+")) return 1;
-  return 0;
+  return trimmed.startsWith("+") ? 1 : 0;
 }
 
 /** The class tokens of an element. Tailwind variants such as `[&.danger]:border-red` are tokens of their own. */
@@ -150,9 +146,8 @@ function divsWithClasses($: cheerio.CheerioAPI, root: Row, test: (classes: strin
 function ledgerRowFromParts(dateText: string, title: string, amountText: string, classes: string): LedgerRow {
   const date = required(parseLedgerDate(dateText), DATE_MISSING);
   const amount = required(grosze(amountText), AMOUNT_MISSING);
-  const sign = required(amountSign(amountText), AMOUNT_MISSING);
   const colour = required(ledgerColourOf(classes, ""), COLOUR_MISSING);
-  return { date, title, amount: Math.abs(amount), kind: kindOf(colour, sign) };
+  return { date, title, amount: Math.abs(amount), kind: kindOf(colour, amountSign(amountText)) };
 }
 
 /**

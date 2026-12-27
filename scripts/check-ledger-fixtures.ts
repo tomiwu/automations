@@ -45,12 +45,11 @@ function activeNowStructure(name: string, html: string): string[] {
       return t.includes("hidden") && t.includes("desktop:flex") && t.includes("items-start") && !t.includes("w-full");
     });
   if (rows.length === 0) return [`${name}: no desktop row found`];
-  return rows
-    .filter((row) => {
-      const third = $(row).children("div").eq(2);
-      return third.children("div").filter((_, pill) => tokens($(pill).attr("class")).includes("rounded-full")).length === 0;
-    })
-    .map((_, index) => `${name}: desktop row ${index + 1} has no nested pill (div > div.rounded-full) in the third column`);
+  return rows.flatMap((row, index) => {
+    const third = $(row).children("div").eq(2);
+    const nested = third.children("div").filter((_, pill) => tokens($(pill).attr("class")).includes("rounded-full"));
+    return nested.length > 0 ? [] : [`${name}: desktop row ${index + 1} has no nested pill (div > div.rounded-full) in the third column`];
+  });
 }
 
 function mondoStructure(name: string, html: string): string[] {
@@ -101,12 +100,14 @@ function colourSignProblems(source: string): string[] {
   return problems;
 }
 
+const activeNowFixtures = fixtureNames("activenow-settlements");
+const mondoFixtures = fixtureNames("mondo-saldo");
 const problems = [
-  ...fixtureNames("activenow-settlements").flatMap(activeNowProblems),
-  ...fixtureNames("mondo-saldo").flatMap(mondoProblems),
+  ...activeNowFixtures.flatMap(activeNowProblems),
+  ...mondoFixtures.flatMap(mondoProblems),
   ...colourSignProblems(readFileSync(new URL("activenow-ledger.ts", SRC), "utf8")),
 ];
-if (fixtureNames("activenow-settlements").length === 0 || fixtureNames("mondo-saldo").length === 0) problems.push("a ledger fixture group is empty");
+if (activeNowFixtures.length === 0 || mondoFixtures.length === 0) problems.push("a ledger fixture group is empty");
 
 if (problems.length > 0) {
   for (const problem of problems) console.error(`check:ledger-fixtures: ${problem}`);
