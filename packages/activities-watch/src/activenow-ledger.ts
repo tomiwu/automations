@@ -41,8 +41,13 @@ const HEADER_MISSING = "ActiveNow settlements: table header not found (site chan
 const ROW_MISMATCH = "ActiveNow settlements: desktop and mobile row counts differ (site changed?)";
 const COLOUR_SIGN = "ActiveNow settlements: amount colour and sign disagree";
 
-function must<T>(value: T | undefined | null): T {
-  if (value === undefined || value === null) throw new Error(COLOUR_SIGN);
+const DATE_MISSING = "ActiveNow settlements: row date not found (site changed?)";
+const AMOUNT_MISSING = "ActiveNow settlements: row amount not found (site changed?)";
+const COLOUR_MISSING = "ActiveNow settlements: row amount colour not found (site changed?)";
+
+/** The value, or the error with `message` when there is none. */
+function required<T>(value: T | undefined | null, message: string): T {
+  if (value === undefined || value === null) throw new Error(message);
   return value;
 }
 
@@ -143,16 +148,28 @@ function divsWithClasses($: cheerio.CheerioAPI, root: Row, test: (classes: strin
 }
 
 function ledgerRowFromParts(dateText: string, title: string, amountText: string, classes: string): LedgerRow {
-  const sign = must(amountSign(amountText));
-  const colour = must(ledgerColourOf(classes, ""));
-  const amount = must(grosze(amountText));
-  const date = must(parseLedgerDate(dateText));
+  const date = required(parseLedgerDate(dateText), DATE_MISSING);
+  const amount = required(grosze(amountText), AMOUNT_MISSING);
+  const sign = required(amountSign(amountText), AMOUNT_MISSING);
+  const colour = required(ledgerColourOf(classes, ""), COLOUR_MISSING);
   return { date, title, amount: Math.abs(amount), kind: kindOf(colour, sign) };
+}
+
+/**
+ * The pill of the third column. On the live page it is nested in a `w-24 flex-none` wrapper; the pill is the
+ * element with `rounded-full`. Without a wrapper the column itself is the pill.
+ */
+function pillOf($: cheerio.CheerioAPI, column: Row): Row {
+  const nested = column
+    .find("div")
+    .toArray()
+    .find((node) => tokensOf($(node).attr("class") ?? "").has("rounded-full"));
+  return nested ? $(nested) : column;
 }
 
 function rowFromDesktop($: cheerio.CheerioAPI, row: Row): LedgerRow {
   const parts = row.children("div");
-  const pill = parts.eq(2);
+  const pill = pillOf($, parts.eq(2));
   const amountText = pill.find("p").first().text() || pill.text();
   return ledgerRowFromParts(parts.eq(0).text().trim(), parts.eq(1).text().trim(), amountText, pill.attr("class") ?? "");
 }

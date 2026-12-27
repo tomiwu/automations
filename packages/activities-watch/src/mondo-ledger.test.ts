@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fakeRuntime } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { LedgerReadFailure } from "./ledger-failure.ts";
@@ -52,6 +53,23 @@ describe("parseSaldo", () => {
     ["12 zł", 1200],
   ])("reads %s as %i grosze", (text, grosze) => {
     expect(parseSaldo(saldo(text))).toBe(grosze);
+  });
+
+  it.each([
+    ["Twoje saldo -50,00 PLN Ostatnia płatność: 50,00 PLN • 20.11.2026", -5000],
+    ["Twoje saldo 0,00 PLN Ostatnia płatność: 50,00 PLN • 20.11.2026", 0],
+    ["Twoje saldo +12,50 pln", 1250],
+    ["Twoje saldo 20,00 zł Ostatnia płatność: 5,00 zł", 2000],
+  ])("reads %s", (text, grosze) => {
+    expect(parseSaldo(`<div>${text}</div>`)).toBe(grosze);
+  });
+
+  it("reads the real saldo fixture", () => {
+    expect(parseSaldo(readFileSync(new URL("./fixtures/mondo-saldo.html", import.meta.url), "utf8"))).toBe(-5000);
+  });
+
+  it("does not take the amount of the last payment for the balance", () => {
+    expect(() => parseSaldo("<p>Twoje saldo brak</p><p>Ostatnia płatność: 50,00 PLN • 20.11.2026</p>")).toThrow(/saldo not found/);
   });
 
   it.each(["", "<p>Hello</p>", saldo("brak"), "<html></html>"])("throws for %j", (html) => {
