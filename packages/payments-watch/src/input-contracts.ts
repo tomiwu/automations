@@ -8,6 +8,12 @@ import { DEPLOYMENT_CONFIG_KEYS } from "@automations/shared";
 /** An export that takes no input. Give `{}` or nothing. */
 export type NoInput = Record<string, never>;
 
+/**
+ * The input type of a Kody job entry. Kody calls a job with `Record<string, unknown>`, so a job cannot use `NoInput`
+ * as its parameter type. The job rejects any key at run time with `checkKeys`.
+ */
+export type JobInput = Record<string, unknown>;
+
 /** `./stored-payments`. `childId` is the UUID from `./children` of `@tomiwu/librus-watch`. `month` is `YYYY-MM`. */
 export interface StoredPaymentsInput {
   childId?: string;

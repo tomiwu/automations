@@ -1,6 +1,6 @@
 import type { FetchCount } from "@automations/shared";
 import { checkKeys, inputObject } from "../exports.ts";
-import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type JobInput } from "../input-contracts.ts";
 import { runLibrusWatch } from "../run.ts";
 import { entryDeps, telegramMessenger } from "./common.ts";
 
@@ -10,7 +10,7 @@ import { entryDeps, telegramMessenger } from "./common.ts";
  * Input: none. Any key is rejected.
  * It rejects when a Watcher, an Account or the delivery failed.
  */
-export default async function scheduled(input: NoInput = {}): Promise<{ ok: true; fetches: FetchCount }> {
+export default async function scheduled(input: JobInput = {}): Promise<{ ok: true; fetches: FetchCount }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const deps = await entryDeps();
   const failures = await runLibrusWatch({ ...deps, messenger: telegramMessenger });

@@ -1,5 +1,5 @@
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
-import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type JobInput } from "../input-contracts.ts";
 import { createTelegramNotifier } from "../notifier.ts";
 import { prepareLedgerPass } from "../ledger-pass.ts";
 import { createWebFeeSource } from "../page-source.ts";
@@ -16,7 +16,7 @@ import { entryDeps, telegramClient, telegramMessenger } from "./common.ts";
  * and a Payment with no QR goes out as a text with Paid and Skip. Else the entries go out as plain text.
  * It rejects when the engine or the delivery failed.
  */
-export default async function scheduled(input: NoInput = {}): Promise<{ ok: true }> {
+export default async function scheduled(input: JobInput = {}): Promise<{ ok: true }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const deps = await entryDeps();
   const notifier = deps.paymentPhotos || deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
