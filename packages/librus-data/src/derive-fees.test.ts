@@ -1,6 +1,6 @@
 import type { Account } from "@automations/shared";
 import { describe, expect, it } from "vitest";
-import { assignCharge, coverCharges, deriveFees, derivedBalanceFeeId, derivedFeeId, isDerivedFeeId } from "./derive-fees.ts";
+import { assignCharge, coverCharges, coverageDate, deriveFees, derivedBalanceFeeId, derivedFeeId, isDerivedFeeId } from "./derive-fees.ts";
 import { exampleFee, FAMILY_ID } from "./fixtures.ts";
 import type { LedgerEntry, LedgerSnapshot } from "./ledger.ts";
 
@@ -188,5 +188,26 @@ describe("coverCharges and assignCharge", () => {
     expect(assignCharge([a, b], { title: "Swimming" })).toBeUndefined();
     expect(assignCharge([a], { title: "Anything" })?.id).toBe("a");
     expect(assignCharge([exampleFee({ id: "c", title: "" }), b], { title: "x" })).toBeUndefined();
+  });
+});
+
+describe("coverageDate", () => {
+  const first = entry("2026-11-01", "A", 5000);
+  const second = entry("2026-11-02", "B", 3000);
+  const pay = (date: string, amount: number) => entry(date, "Payment", amount, "payment");
+  const entries = [first, second, pay("2026-11-01", 3000), pay("2026-11-03", 2000), pay("2026-11-09", 3000)];
+
+  it("gives the date of the payment that completes the charge", () => {
+    expect(coverageDate(entries, [first])).toBe("2026-11-03");
+  });
+
+  it("gives the latest date when several payments complete one group", () => {
+    expect(coverageDate(entries, [first, second])).toBe("2026-11-09");
+  });
+
+  it("gives null for an uncovered charge, an empty group or a payment with no valid date", () => {
+    expect(coverageDate(entries.slice(0, 4), [first, second])).toBeNull();
+    expect(coverageDate(entries, [])).toBeNull();
+    expect(coverageDate([first, pay("", 5000)], [first])).toBeNull();
   });
 });

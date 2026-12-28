@@ -53,6 +53,15 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 - When the head is missing (a Payment made before the Journal), it first plans `PaymentDue` from the projection row. Both events go in ONE `appendEvents` call.
 - A Payment that is not `pending`, a decided head, or a failed append (for example a `seq` conflict) changes nothing. It gives `false`.
 
+## Payment date and confirmation source (#346)
+
+- The Journal payload of a decided Payment has three optional fields: `paidOn` (`YYYY-MM-DD`, the actual payment date from the organizer ledger, or null), `confirmationSource` (`parent_dashboard`, `parent_telegram` or `organizer_ledger`) and `organizerConfirmedAt`. `decidedAt` stays the confirmation time. There is no database migration: the fields are in the Journal only. An old event without them is read as before. The Dashboard then shows a dash for the date and takes the source from the format of `decidedBy` (old events only).
+- `confirmationSource` is a required argument of `decidePayment`. Each caller states it: the Telegram callback gives `parent_telegram`, the Dashboard gives `parent_dashboard`, and the engine gives `organizer_ledger` for a Payment that the ledger settles. A parent decision always has `paidOn: null`: the click date is never the payment date.
+- `paidOn` uses the allocation of `coverCharges` (payments cover the oldest charges first). `coverageDate` (`@automations/librus-data`) gives the date of the ledger payment that completes the coverage of the charges of the Payment. When several payments complete the group, the latest date wins. A ledger with no payment date (a Mondo balance) gives null. `FeeSource.paidOnFor` reads the saved ledger only: there is no organizer read.
+- When a parent confirmed first, and a fresh ledger later shows the payment, the pass appends one `PaymentChanged` (`addLedgerPaymentDates`, `src/paid-on.ts`) with `paidOn` and `organizerConfirmedAt`. The first source, time and user stay, and no second Payment is made. The step covers the last 12 months while the saved ledger still has the matching entries. A repeated pass appends nothing.
+- The Dashboard paid table has the columns "Payment date", "Confirmed at" and "Confirmation source". An unknown date shows a dash.
+- Tests: `src/payment-date.test.ts` (with `PAYMENT_DEMO=1` it writes the Dashboard HTML to `/tmp/payment-date.html`). It has a table test over every journal transition and a test that each ledger Service has a payment-date fixture (`src/test-fixtures/payment-date.ts`).
+
 ## Notifier
 
 - The port `Notifier.sendPayment(recipient, notice, qr)` takes the Recipient, a `PaymentNotice` (`child`, `fee`, `payment`) and the QR code.

@@ -141,11 +141,13 @@ function refundCell(language: Language, row: DashboardRow): string {
   return `<td>${row.refundCheck ? escapeHtml(t(language, "dashboard.refund_check")) : ""}</td>`;
 }
 
-const PAID_HEAD: MessageKey[] = [...ROW_HEAD, "dashboard.col.paid_at", "dashboard.col.marked_by", "dashboard.col.amount_source", "dashboard.col.refund"];
+const PAID_HEAD: MessageKey[] = [...ROW_HEAD, "dashboard.col.payment_date", "dashboard.col.confirmed_at", "dashboard.col.confirmation_source", "dashboard.col.marked_by", "dashboard.col.amount_source", "dashboard.col.refund"];
 
 const paidCells = (language: Language, row: DashboardRow): string[] => [
   ...rowCells(row),
-  row.decidedAt ?? "",
+  row.paidOn ?? "—",
+  row.decidedAt ?? "—",
+  t(language, `dashboard.confirmation.${row.confirmationSource ?? "unknown"}`),
   t(language, `dashboard.marked.${row.markedBy.kind}`, row.markedBy),
   t(language, `dashboard.source.${row.amountSource}`),
 ];
@@ -217,7 +219,7 @@ async function decideKnown(context: Context, paymentId: string, decision: "paid"
   const payment = (await loadDashboardPayments(storage, familyId, fees, readJournal)).find((candidate) => candidate.id === paymentId);
   const fee = payment && fees.find((candidate) => candidate.id === payment.feeId);
   if (payment && fee) {
-    await decidePayment({ storage, familyId, payment, fee, decision, decidedBy, at: now(), journalPrimary });
+    await decidePayment({ storage, familyId, payment, fee, decision, decidedBy, confirmationSource: "parent_dashboard", at: now(), journalPrimary });
   }
 }
 

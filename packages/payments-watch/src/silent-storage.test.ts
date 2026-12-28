@@ -142,7 +142,7 @@ describe("turning reminders off and on", () => {
     const payments = paymentsFromJournalHeads(heads, pass.derivedFees, FAMILY_ID, []);
     const { decidePayment } = await import("./decision.ts");
     const [first] = payments;
-    await decidePayment({ storage, familyId: FAMILY_ID, payment: first!, fee: pass.derivedFees.find((fee) => fee.id === first!.feeId)!, decision: "skipped", decidedBy: "1000001", at: DEC_10, journalPrimary: true });
+    await decidePayment({ storage, familyId: FAMILY_ID, payment: first!, fee: pass.derivedFees.find((fee) => fee.id === first!.feeId)!, decision: "skipped", decidedBy: "1000001", confirmationSource: "parent_telegram", at: DEC_10, journalPrimary: true });
     await refresh(DEC_15);
     await run({ remindersEnabled: true, paymentPhotos: false }, DEC_15);
     expect(telegram).toHaveLength(2);

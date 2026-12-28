@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Fee, JournalEvent, Payment, PaymentStage } from "./storage.ts";
+import type { ConfirmationSource, Fee, JournalEvent, Payment, PaymentStage } from "./storage.ts";
 
 const dateOf = (value: unknown): Date | null => (typeof value === "string" ? new Date(value) : null);
 
@@ -29,6 +29,18 @@ function suppressedOf(value: unknown): Pick<Payment, "suppressed"> {
   return stages.length > 0 ? { suppressed: stages } : {};
 }
 
+const SOURCES: readonly unknown[] = ["parent_dashboard", "parent_telegram", "organizer_ledger"] satisfies ConfirmationSource[];
+
+/** The stored fields of the actual payment date and the confirmation. An old event has none of them, and then the Payment has none. */
+function confirmationOf(payload: Record<string, unknown>): Pick<Payment, "paidOn" | "confirmationSource" | "organizerConfirmedAt"> {
+  const source = payload.confirmationSource;
+  return {
+    ...("paidOn" in payload ? { paidOn: textOf(payload, "paidOn") || null } : {}),
+    ...(SOURCES.includes(source) ? { confirmationSource: source as ConfirmationSource } : {}),
+    ...(typeof payload.organizerConfirmedAt === "string" ? { organizerConfirmedAt: new Date(payload.organizerConfirmedAt) } : {}),
+  };
+}
+
 function paymentBody(
   head: JournalEvent,
   familyId: string,
@@ -50,6 +62,7 @@ function paymentBody(
     decidedBy: textOf(payload, "decidedBy") || null,
     refundCheckAt: tableRow?.refundCheckAt ?? null,
     ...suppressedOf(payload.suppressed),
+    ...confirmationOf(payload),
     createdAt: tableRow?.createdAt ?? head.recordedAt,
   };
 }

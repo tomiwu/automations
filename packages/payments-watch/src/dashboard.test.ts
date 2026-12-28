@@ -281,7 +281,7 @@ describe("Paid section details", () => {
   it("shows the three columns and the values in English, newest first", async () => {
     const d = await paidDeps("en");
     const section = paidSection(await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text());
-    for (const head of ["Paid at", "Marked by", "Amount source"]) expect(section).toContain(`<th>${head}</th>`);
+    for (const head of ["Payment date", "Confirmed at", "Marked by", "Amount source"]) expect(section).toContain(`<th>${head}</th>`);
     expect(section).toContain("<td>Telegram</td>");
     expect(section).not.toContain("1000000");
     expect(section).toContain("<td>Dashboard (adult-one)</td>");
@@ -296,7 +296,7 @@ describe("Paid section details", () => {
   it("shows the three columns and the values in Polish", async () => {
     const d = await paidDeps("pl");
     const section = paidSection(await (await handleDashboard(get("/", await sessionCookie(d)), d, "")).text());
-    for (const head of ["Zapłacono", "Oznaczone przez", "Źródło kwoty"]) expect(section).toContain(`<th>${head}</th>`);
+    for (const head of ["Data wpłaty", "Potwierdzono", "Oznaczone przez", "Źródło kwoty"]) expect(section).toContain(`<th>${head}</th>`);
     expect(section).toContain("<td>Panel (adult-one)</td>");
     expect(section).toContain("<td>Automatycznie (activenow)</td>");
     expect(section).toContain("<td>Strona organizatora</td>");

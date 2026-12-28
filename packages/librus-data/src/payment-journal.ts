@@ -1,10 +1,10 @@
 import { checkEvent, contentHash } from "./journal.ts";
-import type { Fee, JournalEvent, NewJournalEvent, NewPayment, Payment } from "./storage.ts";
+import type { ConfirmationSource, Fee, JournalEvent, NewJournalEvent, NewPayment, Payment } from "./storage.ts";
 
 const SOURCE = "payments-watch";
 
 /** The state of one Payment. A new Payment has only the `NewPayment` fields. */
-export type PaymentInput = NewPayment & Partial<Pick<Payment, "status" | "notifiedAt" | "remindedAt" | "decidedAt" | "decidedBy" | "suppressed">>;
+export type PaymentInput = NewPayment & Partial<Pick<Payment, "status" | "notifiedAt" | "remindedAt" | "decidedAt" | "decidedBy" | "suppressed" | "paidOn" | "confirmationSource" | "organizerConfirmedAt">>;
 
 export type PaymentDecision = "paid" | "skipped";
 
@@ -38,7 +38,17 @@ export function paymentPayload(fee: Fee, payment: PaymentInput): Record<string, 
     decidedAt: iso(payment.decidedAt),
     decidedBy: payment.decidedBy ?? null,
     ...(suppressed.length > 0 ? { suppressed: [...suppressed] } : {}),
+    ...confirmationFields(payment),
   };
+}
+
+/** The date and confirmation fields, only when the Payment has them (a pending Payment has none). */
+function confirmationFields(payment: PaymentInput): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (payment.paidOn !== undefined) fields.paidOn = payment.paidOn;
+  if (payment.confirmationSource) fields.confirmationSource = payment.confirmationSource;
+  if (payment.organizerConfirmedAt) fields.organizerConfirmedAt = payment.organizerConfirmedAt.toISOString();
+  return fields;
 }
 
 const dayOf = (month: string, dueDay: number | null): string | null =>
@@ -95,16 +105,41 @@ async function nextEvent(head: JournalEvent, eventType: string, payload: Record<
   };
 }
 
-/** `PaymentPaid` or `PaymentSkipped` for a pending head. Else null: a decision is final. */
+/**
+ * `PaymentPaid` or `PaymentSkipped` for a pending head. Else null: a decision is final. `decidedAt` is the confirmation
+ * time. `paidOn` is the actual payment date from the ledger (`YYYY-MM-DD`), or null: a parent decision never has one.
+ */
 export async function planPaymentDecision(
   head: JournalEvent,
   decision: PaymentDecision,
   decidedBy: string,
   at: Date,
+  confirmationSource: ConfirmationSource,
+  paidOn: string | null = null,
 ): Promise<NewJournalEvent | null> {
   if (head.payload.status !== "pending") return null;
-  const payload = { ...head.payload, status: decision, decidedAt: at.toISOString(), decidedBy };
+  const payload = { ...head.payload, status: decision, decidedAt: at.toISOString(), decidedBy, confirmationSource, paidOn };
   return nextEvent(head, decision === "paid" ? "PaymentPaid" : "PaymentSkipped", payload);
+}
+
+const isPlainDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/** True for a decision of the organizer ledger. An old event has no source, so `decidedBy` tells. */
+const isLedgerDecision = (payload: Record<string, unknown>): boolean =>
+  payload.confirmationSource === undefined ? String(payload.decidedBy ?? "").startsWith("organizer:") : payload.confirmationSource === "organizer_ledger";
+
+/** True when a parent confirmed the head and no date is stored yet. */
+const awaitsLedgerDate = (payload: Record<string, unknown>): boolean =>
+  payload.status === "paid" && !isPlainDate(payload.paidOn) && !payload.organizerConfirmedAt && !isLedgerDecision(payload);
+
+/**
+ * `PaymentChanged` that adds `paidOn` and `organizerConfirmedAt` to a `paid` head that a parent confirmed before the
+ * ledger showed the payment. The first source, time and user stay. Else null: no date, a date is stored already, or the
+ * organizer ledger decided the Payment.
+ */
+export async function planPaymentPaidOn(head: JournalEvent, paidOn: string | null, at: Date): Promise<NewJournalEvent | null> {
+  if (!isPlainDate(paidOn) || !awaitsLedgerDate(head.payload)) return null;
+  return nextEvent(head, "PaymentChanged", { ...head.payload, paidOn, organizerConfirmedAt: at.toISOString() });
 }
 
 /**

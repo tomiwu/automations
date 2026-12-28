@@ -141,6 +141,9 @@ export type AmountSource = "page" | "config";
 /** The two notification stages of a Payment: the first notification and the reminder. */
 export type PaymentStage = "notified" | "reminded";
 
+/** Who or what confirmed a Payment: the parent (Dashboard or Telegram) or the saved organizer ledger. */
+export type ConfirmationSource = "parent_dashboard" | "parent_telegram" | "organizer_ledger";
+
 /** The data to make one Payment. The status is `pending`. */
 export interface NewPayment {
   familyId: string;
@@ -163,6 +166,12 @@ export interface Payment extends NewPayment {
   refundCheckAt: Date | null;
   /** Stages that became due while reminders were off, or that a later stage replaced. They are never sent. Journal only. */
   suppressed?: readonly PaymentStage[];
+  /** The actual payment date `YYYY-MM-DD` from the organizer ledger, or null when it is not known. Journal only. */
+  paidOn?: string | null;
+  /** Who confirmed the Payment. Missing in an old event. Journal only. */
+  confirmationSource?: ConfirmationSource;
+  /** When a fresh ledger first showed a payment that the parent confirmed before. Journal only. */
+  organizerConfirmedAt?: Date;
   createdAt: Date;
 }
 

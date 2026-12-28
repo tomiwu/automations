@@ -1,5 +1,5 @@
 import { paymentStream, planPaymentDecision, planPaymentDue } from "@automations/librus-data";
-import type { Fee, JournalEvent, NewJournalEvent, Payment, PaymentDecision, StorageAdapter } from "@automations/librus-data";
+import type { ConfirmationSource, Fee, JournalEvent, NewJournalEvent, Payment, PaymentDecision, StorageAdapter } from "@automations/librus-data";
 
 export interface DecisionInput {
   storage: StorageAdapter;
@@ -8,6 +8,10 @@ export interface DecisionInput {
   fee: Fee;
   decision: PaymentDecision;
   decidedBy: string;
+  /** Who confirmed the decision. Each caller states it: it is never read from the format of `decidedBy`. */
+  confirmationSource: ConfirmationSource;
+  /** The actual payment date `YYYY-MM-DD` from the organizer ledger. A parent decision has none (null). */
+  paidOn?: string | null;
   at: Date;
   /** When true, only the Journal is updated (the `payments` table is read-only). */
   journalPrimary?: boolean;
@@ -25,7 +29,7 @@ async function headOf(input: DecisionInput): Promise<{ head?: JournalEvent; due:
 
 async function planEvents(input: DecisionInput): Promise<NewJournalEvent[]> {
   const { head, due } = await headOf(input);
-  const event = head && (await planPaymentDecision(head, input.decision, input.decidedBy, input.at));
+  const event = head && (await planPaymentDecision(head, input.decision, input.decidedBy, input.at, input.confirmationSource, input.paidOn ?? null));
   return event ? [...(due ? [due] : []), event] : [];
 }
 

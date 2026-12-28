@@ -3,9 +3,11 @@ import {
   assignCharge,
   bannerAgrees,
   coverCharges,
+  coverageDate,
   type CoveredCharge,
   type DerivedFee,
   type Fee,
+  type LedgerEntry,
 } from "@automations/librus-data";
 import type { FeeAmount, FeeSource, PageObservation } from "./fee-source.ts";
 import type { LedgerState } from "./ledger-view.ts";
@@ -34,6 +36,13 @@ function chargesOf(state: LedgerState, fee: Fee, accountFees: readonly Fee[], mo
   const entries = state.snapshot?.entries ?? [];
   return coverCharges(entries, today).filter(
     (item) => item.entry.date.startsWith(`${month}-`) && assignCharge(accountFees, item.entry)?.id === fee.id,
+  );
+}
+
+/** The ledger entries of the charges of a derived Fee in the month: its title, not claimed by a real Fee of the Account. */
+function derivedEntries(state: LedgerState, fee: DerivedFee, accountFees: readonly Fee[], month: string): LedgerEntry[] {
+  return (state.snapshot?.entries ?? []).filter(
+    (item) => item.kind === "charge" && item.title === fee.title && item.date.startsWith(`${month}-`) && !assignCharge(accountFees, item),
   );
 }
 
@@ -71,7 +80,17 @@ export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): FeeSource {
     return found && configured !== undefined && configured !== found.amount ? { ...found, configAmount: configured } : found;
   }
 
+  function paidOnOf(fee: Fee, month: string): string | null {
+    const derived = derivedOf.get(fee.id);
+    const state = stateOf(derived ?? fee);
+    if (!state?.fresh || !state.snapshot) return null;
+    const accountFees = deps.realFees.filter((item) => item.enabled && item.accountId === state.account.id);
+    const group = derived ? derivedEntries(state, derived, accountFees, month) : chargesOf(state, fee, accountFees, month, deps.today).map((item) => item.entry);
+    return coverageDate(state.snapshot.entries, group);
+  }
+
   return {
+    paidOnFor: paidOnOf,
     observationFor: (fee, month) => observations.get(key(fee, month)) ?? deps.fallback.observationFor?.(fee, month),
     serviceOf: (fee) => derivedOf.get(fee.id)?.service ?? stateOf(fee)?.account.service,
     async amountFor(fee, month) {

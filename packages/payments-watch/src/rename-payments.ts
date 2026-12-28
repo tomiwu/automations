@@ -16,9 +16,16 @@ export interface RenameContext {
  */
 export async function renameStoredPayments(context: RenameContext, derived: readonly Fee[]): Promise<void> {
   const names = new Map(derived.map((fee) => [fee.id, fee.organizer]));
-  for (const head of [...context.heads.values()]) {
+  await changeHeads(context, async (head) => {
     const name = names.get(String(head.payload.feeId));
-    const event = name === undefined ? null : await planPaymentOrganizer(head, name);
+    return name === undefined ? null : planPaymentOrganizer(head, name);
+  });
+}
+
+/** Adds the event that `plan` gives for each head to the pass. The event replaces the head, so a later event of the pass follows it. */
+export async function changeHeads(context: RenameContext, plan: (head: JournalEvent) => Promise<NewJournalEvent | null>): Promise<void> {
+  for (const head of [...context.heads.values()]) {
+    const event = await plan(head);
     if (!event) continue;
     context.events.push(event);
     context.heads.set(head.stream, { ...event, recordedAt: context.now });
