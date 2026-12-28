@@ -55,11 +55,11 @@ const scenario = (): NewJournalEvent[] => [
 
 interface Setup {
   events?: NewJournalEvent[];
-  edueskyReadAt?: string;
-  edueskyEntries?: ReturnType<typeof entry>[];
+  eduskyReadAt?: string;
+  eduskyEntries?: ReturnType<typeof entry>[];
 }
 
-async function setup({ events = scenario(), edueskyReadAt = hoursBefore(1), edueskyEntries }: Setup = {}) {
+async function setup({ events = scenario(), eduskyReadAt = hoursBefore(1), eduskyEntries }: Setup = {}) {
   const server = createFakePostgrest(NOW, KEY);
   const accounts = [account(ACCOUNT_ACTIVENOW, "activenow"), account(ACCOUNT_EDUSKY, "edusky")];
   const base = config(accounts);
@@ -71,8 +71,8 @@ async function setup({ events = scenario(), edueskyReadAt = hoursBefore(1), edue
   await writer.appendEvents(events);
   const transfer = { account: NRB, recipientName: "Example School", nip: "1234563218" };
   await seedLedger(writer, {
-    accountId: ACCOUNT_EDUSKY, readAt: edueskyReadAt,
-    snapshot: snapshot(ACCOUNT_EDUSKY, { service: "edusky", transfer, entries: edueskyEntries ?? [entry("2026-12-15", "Piano", 5000)] }),
+    accountId: ACCOUNT_EDUSKY, readAt: eduskyReadAt,
+    snapshot: snapshot(ACCOUNT_EDUSKY, { service: "edusky", transfer, entries: eduskyEntries ?? [entry("2026-12-15", "Piano", 5000)] }),
   });
   await seedLedger(writer, {
     accountId: ACCOUNT_ACTIVENOW,
@@ -137,17 +137,17 @@ describe("paymentQrExport", () => {
     const edusky = wide.payments.find((p) => p.dueDate === "2026-12-15" && p.qrPayload !== null)!;
     const sixHours = new Date(NOW.getTime() + 6 * 3_600_000).toISOString();
     expect([manual.qrValidUntil, edusky.qrValidUntil]).toEqual([sixHours, sixHours]);
-    const narrow = await paymentQrExport(await setup({ edueskyReadAt: hoursBefore(22) }));
+    const narrow = await paymentQrExport(await setup({ eduskyReadAt: hoursBefore(22) }));
     const ledger = narrow.payments.find((p) => p.dueDate === "2026-12-15" && p.qrPayload !== null)!;
     expect(ledger.qrValidUntil).toBe(new Date(NOW.getTime() + 4 * 3_600_000).toISOString());
   });
 
   it("gives no QR for a stale or changed ledger", async () => {
-    const stale = await paymentQrExport(await setup({ edueskyReadAt: hoursBefore(30) }));
+    const stale = await paymentQrExport(await setup({ eduskyReadAt: hoursBefore(30) }));
     expect(stale.payments.find((p) => p.dueDate === "2026-12-15" && p.method === "bank_transfer")?.qrUnavailableReason).toBe("stale_ledger");
-    const changed = await paymentQrExport(await setup({ edueskyEntries: [entry("2026-12-15", "Piano", 6000)] }));
+    const changed = await paymentQrExport(await setup({ eduskyEntries: [entry("2026-12-15", "Piano", 6000)] }));
     expect(changed.payments.filter((p) => p.dueDate === "2026-12-15").map((p) => p.qrUnavailableReason).sort()).toEqual(["online_only", "stale_ledger"]);
-    const settled = await paymentQrExport(await setup({ edueskyEntries: [entry("2026-12-15", "Piano", 5000), entry("2026-12-16", "Piano", 5000, "payment")] }));
+    const settled = await paymentQrExport(await setup({ eduskyEntries: [entry("2026-12-15", "Piano", 5000), entry("2026-12-16", "Piano", 5000, "payment")] }));
     expect(settled.payments.find((p) => p.dueDate === "2026-12-15" && p.method === "bank_transfer")?.qrPayload).toBeNull();
   });
 
@@ -180,20 +180,17 @@ describe("paymentQrExport", () => {
 });
 
 describe("paymentQrExport fetch count", () => {
-  it.each([1, 20])("uses at most 6 fetches for %i Payments", async (count) => {
-    const events = Array.from({ length: count }, (_, index) =>
-      payment(index % 2 === 0 ? CHILD1 : CHILD2, FEE_MANUAL, "2026-12", `2026-12-${String(1 + (index % 28)).padStart(2, "0")}`, { feeId: FEE_MANUAL }));
-    const unique = events.map((event, index) => ({ ...event, stream: `${event.stream}:${index}` }));
-    const out = await paymentQrExport(await setup({ events: [...unique, check(CHILD1)] }));
-    expect(out.payments).toHaveLength(count);
-    expect(out.fetches!.total).toBeLessThanOrEqual(6);
-    expect(Object.keys(out.fetches!.hosts)).toEqual(["project.example.test"]);
+  const events = (count: number) => Array.from({ length: count }, (_, index) => {
+    const event = payment(index % 2 === 0 ? CHILD1 : CHILD2, FEE_MANUAL, "2026-12", `2026-12-${String(1 + (index % 28)).padStart(2, "0")}`);
+    return { ...event, stream: `${event.stream}:${index}` };
   });
 
-  it("uses the same count for 1 and 20 Payments", async () => {
-    const make = (count: number) => Array.from({ length: count }, (_, i) => ({ ...payment(CHILD1, FEE_MANUAL, "2026-12", "2026-12-20"), stream: `payment:${CHILD1}:f${i}:2026-12` }));
-    const one = await paymentQrExport(await setup({ events: make(1) }));
-    const many = await paymentQrExport(await setup({ events: make(20) }));
+  it("uses at most 6 fetches, the same count for 1 and for 20 Payments", async () => {
+    const one = await paymentQrExport(await setup({ events: [...events(1), check(CHILD1)] }));
+    const many = await paymentQrExport(await setup({ events: [...events(20), check(CHILD1)] }));
+    expect([one.payments.length, many.payments.length]).toEqual([1, 20]);
+    expect(one.fetches!.total).toBeLessThanOrEqual(6);
     expect(many.fetches!.total).toBe(one.fetches!.total);
+    expect(Object.keys(many.fetches!.hosts)).toEqual(["project.example.test"]);
   });
 });

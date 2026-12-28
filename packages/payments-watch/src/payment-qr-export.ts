@@ -1,4 +1,4 @@
-import { isDerivedFeeId, paymentIdForStream, type DerivedFee, type Fee, type JournalEvent } from "@automations/librus-data";
+import { isDerivedFeeId, paymentIdForStream, type Fee, type JournalEvent } from "@automations/librus-data";
 import { localDate, UNKNOWN_CHILD_MESSAGE, type Config, type FetchCount } from "@automations/shared";
 import { checkKeys, inputObject, withFetches, type ExportDeps } from "@tomiwu/librus-watch";
 import { deriveNamedFees } from "./display-name.ts";
@@ -64,7 +64,7 @@ function childIdsOf(value: unknown, known: readonly string[]): string[] {
   return [...new Set(value)];
 }
 
-/** The months from 12 months back to the current month, as `YYYY-MM` text bounds. */
+/** The `YYYY-MM` month that is 12 months before the month of `today`. */
 function firstMonth(today: string): string {
   const index = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1 - MONTHS_BACK;
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
@@ -119,7 +119,7 @@ function transferOf(context: Context, fee: Fee | undefined, head: JournalEvent, 
   return { nip: fee.nip ?? "", nrb: fee.account, recipient: fee.recipientName, title };
 }
 
-/** The QR fields of an item. `qrEligibility` gives `not_pending` only for a status that is not pending, and every head here is pending. */
+/** The QR fields of an item. Every head here is pending, so the reason is never `not_pending`. */
 function qrFieldsOf(context: Context, result: QrEligibility, freshUntil: number | null): Pick<PaymentQrItem, "qrPayload" | "qrUnavailableReason" | "qrValidUntil"> {
   if ("qr" in result) return { qrPayload: result.qr, qrUnavailableReason: null, qrValidUntil: validUntil(context, freshUntil) };
   return { qrPayload: null, qrUnavailableReason: result.reason as QrUnavailableReason, qrValidUntil: null };
@@ -150,11 +150,11 @@ const isWanted = (head: JournalEvent, scope: readonly string[], window: { from: 
   return head.payload.status === "pending" && scope.includes(head.childId) && month >= window.from && month <= window.to;
 };
 
-function contextOf(deps: PaymentQrDeps, parts: { config: Config; realFees: readonly Fee[]; states: LedgerState[]; now: Date; today: string }): Context {
-  const derived: DerivedFee[] = deriveNamedFees(freshSnapshots(parts.states), parts.config, parts.realFees, parts.today);
+function contextOf(parts: Omit<Context, "fees" | "source"> & { realFees: readonly Fee[]; today: string }): Context {
+  const derived = deriveNamedFees(freshSnapshots(parts.states), parts.config, parts.realFees, parts.today);
   const fees = new Map<string, Fee>([...parts.realFees, ...derived].map((fee) => [fee.id, fee]));
   const source = createLedgerFeeSource({ states: parts.states, derived, realFees: parts.realFees, today: parts.today, fallback: createConfigFeeSource() });
-  return { config: parts.config, now: parts.now, fees, states: parts.states, source, maxAgeHours: deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS };
+  return { config: parts.config, now: parts.now, fees, states: parts.states, source, maxAgeHours: parts.maxAgeHours };
 }
 
 /**
@@ -173,8 +173,9 @@ export async function paymentQrExport(deps: PaymentQrDeps, input: unknown = {}):
   const realFees = await deps.storage.listFees(deps.familyId);
   const heads = await deps.storage.listHeads(deps.familyId, { kinds: ["payment"] });
   const checks = await deps.storage.listHeads(deps.familyId, { streams: scope.map((id) => `check:payments-watch:${id}`) });
-  const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
-  const context = contextOf(deps, { config, realFees, states, now, today });
+  const maxAgeHours = deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS;
+  const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, maxAgeHours);
+  const context = contextOf({ config, realFees, states, now, today, maxAgeHours });
   const wanted = heads.filter((head) => isWanted(head, scope, { from: firstMonth(today), to: today.slice(0, 7) }));
   const payments = (await Promise.all(wanted.map((head) => itemOf(context, head)))).sort(byDue);
   return withFetches(deps, { version: 1, generatedAt: now.toISOString(), lastSavedAt: savedAt(scope, checks), timezone: config.family.timezone, payments });

@@ -1,5 +1,6 @@
+import type { PaymentStatus } from "@automations/librus-data";
 import { describe, expect, it } from "vitest";
-import { qrEligibility, type PaymentMethod, type QrEligibilityInput, type QrStatus } from "./qr-eligibility.ts";
+import { qrEligibility, type PaymentMethod, type QrEligibilityInput } from "./qr-eligibility.ts";
 
 const base: QrEligibilityInput = {
   status: "pending",
@@ -10,7 +11,7 @@ const base: QrEligibilityInput = {
 };
 const TEXT = "1234563218|PL|61109010140000071219812874|012000|Example Recipient|Child One 12/2026|||";
 
-const statuses: QrStatus[] = ["pending", "paid", "skipped", "cancelled"];
+const statuses: PaymentStatus[] = ["pending", "paid", "skipped", "cancelled"];
 const methods: PaymentMethod[] = ["bank_transfer", "online", "unknown"];
 
 describe("qrEligibility table", () => {
@@ -37,6 +38,10 @@ describe("qrEligibility reasons", () => {
 
   it("keeps online_only before stale_ledger", () => {
     expect(qrEligibility({ ...base, method: "online", ledgerOk: false })).toEqual({ reason: "online_only" });
+  });
+
+  it("keeps unknown_amount before stale_ledger", () => {
+    expect(qrEligibility({ ...base, amount: null, ledgerOk: false })).toEqual({ reason: "unknown_amount" });
   });
 
   it.each([
