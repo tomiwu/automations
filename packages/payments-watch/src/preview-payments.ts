@@ -1,6 +1,7 @@
 import { deriveFees, type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Config } from "@automations/shared";
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { createConfigFeeSource, type FeeSource } from "./fee-source.ts";
 import { createLedgerFeeSource } from "./ledger-fee-source.ts";
 import { DEFAULT_MAX_LEDGER_AGE_HOURS, freshSnapshots, loadLedgerStates, type LedgerState } from "./ledger-view.ts";
@@ -152,7 +153,7 @@ export function summaryOf(items: readonly PreviewItem[]): PreviewSummary {
  * `scheduled_unverified`: nothing can say whether it is paid.
  */
 export async function previewPayments(deps: PreviewDeps, input: unknown = {}): Promise<PaymentsPreview> {
-  checkKeys(inputObject(input), []);
+  checkKeys(inputObject(input), INPUT_KEYS["./preview-payments"]);
   const now = deps.now();
   const config = await deps.storage.loadConfig(deps.familyId);
   const realFees = await deps.storage.listFees(deps.familyId);

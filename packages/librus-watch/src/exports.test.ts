@@ -1,5 +1,5 @@
 import { createMemoryStorage } from "@automations/librus-data";
-import { fakeRuntime } from "@automations/shared";
+import { fakeRuntime, UNKNOWN_CHILD_MESSAGE } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { childrenExport, lessonsExport, parseExportInput, pickTarget, upcomingExport, type ExportDeps } from "./exports.ts";
 import { CHILD1, CHILD2, FAMILY_ID, fakeSource, lesson, testConfig } from "./test-fixtures.ts";
@@ -34,7 +34,7 @@ describe("exports", () => {
 
   it("children takes no input", async () => {
     const { deps } = setup();
-    await expect(childrenExport(deps, { x: 1 })).rejects.toThrow("Unknown input key(s): x.");
+    await expect(childrenExport(deps, { x: 1 })).rejects.toThrow("Unknown input key(s): x. Permitted keys: none.");
     await expect(childrenExport(deps, [])).rejects.toThrow("Input must be an object.");
   });
 
@@ -62,11 +62,11 @@ describe("exports", () => {
   it("rejects a bad input", async () => {
     const { deps } = setup();
     await expect(upcomingExport(deps, [])).rejects.toThrow("Input must be an object.");
-    await expect(upcomingExport(deps, { x: 1 })).rejects.toThrow("Unknown input key(s): x.");
-    await expect(lessonsExport(deps, { days: 3 })).rejects.toThrow("Unknown input key(s): days.");
+    await expect(upcomingExport(deps, { x: 1 })).rejects.toThrow("Unknown input key(s): x. Permitted keys: childId, days.");
+    await expect(lessonsExport(deps, { days: 3 })).rejects.toThrow("Unknown input key(s): days. Permitted keys: childId.");
     await expect(upcomingExport(deps, { days: 61 })).rejects.toThrow("days must be an integer 0..60.");
     await expect(upcomingExport(deps, { childId: 5 })).rejects.toThrow("childId must be a text.");
-    await expect(upcomingExport(deps, { childId: "other" })).rejects.toThrow("Unknown child: other.");
+    await expect(upcomingExport(deps, { childId: "other" })).rejects.toThrow(UNKNOWN_CHILD_MESSAGE);
   });
 
   it("parseExportInput returns the defaults", () => {

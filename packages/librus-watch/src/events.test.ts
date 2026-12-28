@@ -1,7 +1,7 @@
 import { createSupabaseStorage, type NewItemDetail } from "@automations/librus-data";
 import { createFakePostgrest } from "@automations/librus-data/fake-postgrest";
 import { exampleConfig, FAMILY_ID } from "@automations/librus-data/fixtures";
-import { countFetches, fakeRuntime } from "@automations/shared";
+import { countFetches, fakeRuntime, UNKNOWN_CHILD_MESSAGE } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { checkDay, checkSince } from "./events.ts";
 import { eventsExport } from "./exports.ts";
@@ -94,12 +94,12 @@ describe("eventsExport", () => {
 
   it("rejects a bad input", async () => {
     const { deps } = await setup();
-    await expect(eventsExport(deps, { x: 1 })).rejects.toThrow("Unknown input key(s): x.");
+    await expect(eventsExport(deps, { x: 1 })).rejects.toThrow("Unknown input key(s): x. Permitted keys: childId, from, to, since.");
     await expect(eventsExport(deps, { from: "2026-13-40" })).rejects.toThrow("from must be a date YYYY-MM-DD.");
     await expect(eventsExport(deps, { to: 5 })).rejects.toThrow("to must be a date YYYY-MM-DD.");
     await expect(eventsExport(deps, { since: "soon" })).rejects.toThrow("since must be an ISO time.");
     await expect(eventsExport(deps, { since: 5 })).rejects.toThrow("since must be an ISO time.");
-    await expect(eventsExport(deps, { childId: "other" })).rejects.toThrow("Unknown child: other.");
+    await expect(eventsExport(deps, { childId: "other" })).rejects.toThrow(UNKNOWN_CHILD_MESSAGE);
   });
 
   it("checks days and since", () => {

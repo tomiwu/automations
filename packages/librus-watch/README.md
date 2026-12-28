@@ -19,6 +19,8 @@ The Librus Watcher, the `lessons` and `upcoming` exports, and the Morning report
 
 Only `src/entry/*` imports the Kody runtime and the Kody `telegram` package.
 
+Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS` lists the keys, one input type for each export). The JSDoc of the default function of each entry file states the same contract (`Input: none` or `Input: { ... }`), because Kody `search` shows only that JSDoc. `childId` is the UUID of a Child from `./children`, never a child name. An unknown key gives `Unknown input key(s): <keys>. Permitted keys: <keys>.` (or `Permitted keys: none.`). A `childId` that is not in the config gives an error that says `childId` must be the UUID from `./children`. The error does not repeat the value. `tools/dev-checks/src/export-contracts.test.ts` fails when an entry has no contract, has an untyped `input: unknown`, or lists other keys than `INPUT_KEYS`.
+
 | Export | Result |
 | --- | --- |
 | `./scheduled` | One scheduled pass. It takes no input. It rejects when something failed. |

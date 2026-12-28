@@ -1,6 +1,7 @@
-import { localDate, type FetchCount } from "@automations/shared";
+import { localDate, UNKNOWN_CHILD_MESSAGE, type FetchCount } from "@automations/shared";
 import { monthRange, type JournalEvent } from "@automations/librus-data";
 import { checkChildId, checkKeys, inputObject, withFetches, type ExportDeps } from "@tomiwu/librus-watch";
+import { INPUT_KEYS } from "./input-contracts.ts";
 
 const MAX_MONTHS_BACK = 12;
 const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -74,13 +75,13 @@ function savedAt(childIds: readonly string[], checks: readonly JournalEvent[]): 
  */
 export async function storedPaymentsExport(deps: ExportDeps, input: unknown = {}): Promise<StoredPaymentsExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
-  checkKeys(object, ["childId", "month"]);
+  checkKeys(object, INPUT_KEYS["./stored-payments"]);
   const childId = checkChildId(object.childId);
   const config = await deps.storage.loadConfig(deps.familyId);
   const timezone = config.family.timezone;
   const month = resolveMonth(object.month, localDate(deps.runtime.now(), timezone));
   const childIds = config.children.map((child) => child.id);
-  if (childId !== undefined && !childIds.includes(childId)) throw new Error(`Unknown child: ${childId}.`);
+  if (childId !== undefined && !childIds.includes(childId)) throw new Error(UNKNOWN_CHILD_MESSAGE);
   const scope = childId === undefined ? childIds : [childId];
   const heads = await deps.storage.listHeads(deps.familyId, { childId, kinds: ["payment"], ...monthRange(month) });
   const checks = await deps.storage.listHeads(deps.familyId, { streams: scope.map((id) => `check:payments-watch:${id}`) });

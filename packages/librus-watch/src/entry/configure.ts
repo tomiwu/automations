@@ -1,3 +1,4 @@
+import type { ConfigureInput } from "../input-contracts.ts";
 import { kodyStorage, saveDeploymentConfig, type SavedConfig } from "@automations/shared/kody";
 
 /**
@@ -5,13 +6,16 @@ import { kodyStorage, saveDeploymentConfig, type SavedConfig } from "@automation
  * credential key (base64, from `admin new-credential-key`). Only the owner calls it; never pass the key through an agent.
  * Call it once after the first deploy (and again to rotate the key).
  *
- * @param input - `{ supabaseUrl, familyId, credentialKey }`; unknown keys are rejected.
+ * Input: { supabaseUrl: string, familyId: string, credentialKey: string, activenowCacheHours?: number, fetchReserve?: number, paymentPhotos?: boolean, dashboardReadJournal?: boolean, remindersEnabled?: boolean }.
+ * `supabaseUrl` is the https project URL. `familyId` is the Family ID. `credentialKey` is 32 bytes in base64. Unknown keys are rejected.
+ *
+ * @param input - The deployment config.
  * @returns The saved config without the key.
  *
  * @example
  * import configure from "kody:@tomiwu/librus-watch/configure";
  * await configure({ supabaseUrl: "https://<ref>.supabase.co", familyId: "<family id>", credentialKey: "<base64 key>" });
  */
-export default async function configure(input: unknown): Promise<SavedConfig> {
+export default async function configure(input: ConfigureInput): Promise<SavedConfig> {
   return saveDeploymentConfig(kodyStorage(), input);
 }

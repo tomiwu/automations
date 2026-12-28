@@ -2,6 +2,7 @@ import { authHeaders, CLIENT_SECRET_NAME, login, type Login } from "./edusky-sou
 import { isBlockError, errorStatus, withFetches, type FetchDeps } from "./billing-probe-common.ts";
 import { isObject, jsonShape } from "./billing-redact-json.ts";
 import { checkKeys, inputObject } from "./exports.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { createHttp, type Http } from "./http.ts";
 import { LedgerReadFailure } from "./ledger-failure.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
@@ -135,7 +136,7 @@ async function probeLabelled(deps: FetchDeps, target: ActivityTarget, label: str
 
 /** Read-only probe of the Edusky billing data shape. It takes no input. */
 export async function eduskyBillingShapeExport(deps: EduskyBillingDeps, input: unknown = {}): Promise<EduskyBillingExport> {
-  checkKeys(inputObject(input), []);
+  checkKeys(inputObject(input), INPUT_KEYS["./edusky-billing-shape"]);
   const config = await deps.storage.loadConfig(deps.familyId);
   const targets = activityTargets(config).targets.filter((target) => target.account.service === "edusky");
   const done = new Map<string, string>();

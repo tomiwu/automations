@@ -1,5 +1,6 @@
 import type { KodyStorage } from "@automations/shared/kody";
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
+import { INPUT_KEYS } from "./input-contracts.ts";
 
 // The storage key of `saveDeploymentConfig`. Only a type import of `@automations/shared/kody` is safe here: its value import loads `kody:runtime`.
 const DEPLOYMENT_CONFIG_KEY = "deployment-config";
@@ -7,7 +8,7 @@ const FLAG = "dashboardReadJournal";
 
 function flagOf(input: unknown): boolean {
   const object = inputObject(input);
-  checkKeys(object, [FLAG]);
+  checkKeys(object, INPUT_KEYS["./set-dashboard-read-journal"]);
   if (typeof object[FLAG] !== "boolean") throw new Error(`${FLAG} must be true or false.`);
   return object[FLAG];
 }

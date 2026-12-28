@@ -1,6 +1,7 @@
-import { addDays, formatFetchCount, localDate, type FetchCount, type FetchCounter, type Runtime } from "@automations/shared";
+import { addDays, formatFetchCount, localDate, UNKNOWN_CHILD_MESSAGE, type FetchCount, type FetchCounter, type Runtime } from "@automations/shared";
 import { projectHeads, type StorageAdapter, type StreamState } from "@automations/librus-data";
 import { checkKeys, DAY_PATTERN, inputObject } from "./exports.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import type { Session, SessionStatus } from "./sessions.ts";
 import { activityTargets } from "./targets.ts";
 
@@ -94,10 +95,10 @@ function withFetches<T extends object>(deps: StoredSessionsDeps, result: T): T &
  */
 export async function storedSessionsExport(deps: StoredSessionsDeps, input: unknown = {}): Promise<StoredSessionsExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
-  checkKeys(object, ["childId", "from", "to"]);
+  checkKeys(object, INPUT_KEYS["./stored-sessions"]);
   const childId = checkChildId(object.childId);
   const config = await deps.storage.loadConfig(deps.familyId);
-  if (childId !== undefined && !config.children.some((child) => child.id === childId)) throw new Error(`Unknown child: ${childId}.`);
+  if (childId !== undefined && !config.children.some((child) => child.id === childId)) throw new Error(UNKNOWN_CHILD_MESSAGE);
   const timezone = config.family.timezone;
   const { from, to } = resolveRange(object, localDate(deps.runtime.now(), timezone));
   const targets = activityTargets(config).targets.filter((target) => childId === undefined || target.child.id === childId);

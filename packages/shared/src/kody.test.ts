@@ -138,6 +138,7 @@ describe("deployment config", () => {
     expect(() => parseDeploymentConfig(null)).toThrow("object");
     expect(() => parseDeploymentConfig([])).toThrow("object");
     expect(() => parseDeploymentConfig({ ...config, extra: 1 })).toThrow("Unknown config keys: extra");
+    expect(() => parseDeploymentConfig({ ...config, extra: 1 })).toThrow("Permitted keys: supabaseUrl, familyId, credentialKey, activenowCacheHours");
     expect(() => parseDeploymentConfig({ ...config, supabaseUrl: "http://x" })).toThrow("supabaseUrl");
     expect(() => parseDeploymentConfig({ ...config, supabaseUrl: "https://x/rest/v1" })).toThrow("supabaseUrl");
     expect(() => parseDeploymentConfig({ ...config, familyId: "a b" })).toThrow("familyId");

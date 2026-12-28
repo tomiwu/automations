@@ -5,6 +5,8 @@ import { dashboardDeps } from "./common.ts";
 /**
  * Serves the Dashboard (read view). Open it in a browser after `./configure`. Sign in with a user from the allowlist.
  *
+ * Input: Request. It is one HTTP request for the hosted app, not a key object.
+ *
  * @param request - The HTTP request for the hosted app. The mount prefix is already removed.
  * @returns An HTML page, a redirect, or a plain-text error.
  *

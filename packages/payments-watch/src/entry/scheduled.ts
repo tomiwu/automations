@@ -1,3 +1,5 @@
+import { checkKeys, inputObject } from "@tomiwu/librus-watch";
+import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
 import { createTelegramNotifier } from "../notifier.ts";
 import { prepareLedgerPass } from "../ledger-pass.ts";
 import { createWebFeeSource } from "../page-source.ts";
@@ -7,16 +9,15 @@ import { entryDeps, telegramClient, telegramMessenger } from "./common.ts";
 
 /**
  * Runs one scheduled pass: the Payment engine and the delivery of the Outbox. It reads the config from
- * Supabase and the saved organizer ledgers of the Journal (it never logs in to an organizer). It takes no input.
+ * Supabase and the saved organizer ledgers of the Journal (it never logs in to an organizer).
+ * Input: none. Any key is rejected.
  * With `paymentPhotos: true` in the deployment config, a Payment with a valid NRB goes out as a QR photo with Paid and
  * Skip. With `remindersEnabled: true` (and `dashboardReadJournal: true`) the Payments of the fresh ledgers are made,
  * and a Payment with no QR goes out as a text with Paid and Skip. Else the entries go out as plain text.
  * It rejects when the engine or the delivery failed.
  */
-export default async function scheduled(input: unknown = {}): Promise<{ ok: true }> {
-  if (typeof input !== "object" || input === null || Object.keys(input).length > 0) {
-    throw new Error("This export takes no input.");
-  }
+export default async function scheduled(input: NoInput = {}): Promise<{ ok: true }> {
+  checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const deps = await entryDeps();
   const notifier = deps.paymentPhotos || deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
