@@ -78,7 +78,7 @@ describe("storing payments from saved ledgers", () => {
     expect((await run(flags, DEC_10)).failures).toEqual([]);
     await run(flags, DEC_10);
     const payments = await stored(storage);
-    expect(payments.map((p) => [p.organizer, p.amount, p.status]).sort()).toEqual([["ActiveNow", 12000, "pending"], ["Edusky", 8000, "pending"], ["Mondo", 15000, "pending"]]);
+    expect(payments.map((p) => [p.organizer, p.amount, p.status]).sort()).toEqual([["Dance December", 12000, "pending"], ["Mondo", 15000, "pending"], ["Organizer", 8000, "pending"]]);
     expect(await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).toHaveLength(flags.remindersEnabled ? 6 : 3);
     expect(telegram.length).toBe(flags.remindersEnabled ? 3 : 0);
     expect(payments.every((p) => p.notified === flags.remindersEnabled)).toBe(true);
@@ -100,8 +100,8 @@ describe("storing payments from saved ledgers", () => {
     await storage.appendEvents([{ familyId: FAMILY_ID, childId: CHILD1, stream: `ledger:${ACCOUNT_ACTIVENOW}`, seq: 2, kind: "ledger", day: null, eventType: "LedgerChanged", payload: { ...snapshot(ACCOUNT_ACTIVENOW, { entries }) }, contentHash: "h3", source: "activities-watch" }]);
     await run({ remindersEnabled: false, paymentPhotos: false }, DEC_10);
     const payments = await stored(storage);
-    expect(payments.filter((p) => p.status === "paid").map((p) => p.organizer)).toEqual(["ActiveNow"]);
-    expect(payments.map((p) => p.organizer).sort()).toEqual(["ActiveNow", "Edusky", "Mondo"]);
+    expect(payments.filter((p) => p.status === "paid").map((p) => p.organizer)).toEqual(["Dance December"]);
+    expect(payments.map((p) => p.organizer).sort()).toEqual(["Dance December", "Mondo", "Organizer"]);
     expect(telegram).toEqual([]);
   });
 });

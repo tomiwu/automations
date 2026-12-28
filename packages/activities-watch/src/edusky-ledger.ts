@@ -5,7 +5,7 @@
  * Every failure is a `LedgerReadFailure`: a failed read never gives an empty snapshot ("nothing to pay").
  */
 import { ledgerEntryKeys } from "@automations/librus-data";
-import type { LedgerRowInput, LedgerSnapshot } from "@automations/librus-data";
+import type { LedgerDisplay, LedgerRowInput, LedgerSnapshot } from "@automations/librus-data";
 import type { Runtime } from "@automations/shared";
 import { listIds } from "./edusky-billing-shape.ts";
 import { parseAgreement, type ParsedAgreement } from "./edusky-agreement.ts";
@@ -99,14 +99,24 @@ export function agreementsOf(agreements: readonly ParsedAgreement[], target: Act
 
 const byDate = (a: LedgerRowInput, b: LedgerRowInput): number => a.date.localeCompare(b.date);
 
+/** The display metadata of the agreements: the first organizer name, and the course title for each agreement number. */
+function displayOf(agreements: readonly ParsedAgreement[]): LedgerDisplay | undefined {
+  const organizerName = agreements.find((agreement) => agreement.organizerName !== null)?.organizerName;
+  const courses = Object.fromEntries(agreements.flatMap((agreement) => (agreement.courseTitle === null ? [] : [[agreement.title, agreement.courseTitle]])));
+  const display: LedgerDisplay = { ...(organizerName ? { organizerName } : {}), ...(Object.keys(courses).length > 0 ? { courses } : {}) };
+  return Object.keys(display).length > 0 ? display : undefined;
+}
+
 /** Builds the snapshot of an Account from its agreements. The debt is the sum of the `debtValue` of its agreements. */
 export function snapshotOf(agreements: readonly ParsedAgreement[]): EduskyLedgerRead {
   const debt = agreements.reduce((sum, agreement) => sum + Math.max(0, agreement.debt), 0);
+  const display = displayOf(agreements);
   return {
     service: "edusky",
     banner: { debt: debt > 0, debtAmount: debt > 0 ? debt : null },
     entries: ledgerEntryKeys(agreements.flatMap((agreement) => agreement.entries).sort(byDate)),
     transfer: agreements.map((agreement) => agreement.transfer).find((transfer) => transfer !== null) ?? null,
+    ...(display ? { display } : {}),
   };
 }
 

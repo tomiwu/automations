@@ -58,7 +58,7 @@ describe("previewPayments", () => {
   it("gives text for ActiveNow and Mondo, no due date for the balance, and could_not_check with a reason", async () => {
     const preview = await previewPayments({ storage: await setup(), familyId: FAMILY_ID, now: () => NOW });
     const find = (organizer: string) => preview.items.filter((item) => item.organizer === organizer);
-    expect(find("ActiveNow").map((item) => [item.delivery, item.status, item.dueDate])).toEqual([["text", "due", "2026-12-05"], ["text", "upcoming", "2027-01-05"]]);
+    expect(find("Dance").map((item) => [item.delivery, item.status, item.dueDate])).toEqual([["text", "due", "2026-12-05"], ["text", "upcoming", "2027-01-05"]]);
     expect(find("Mondo")[0]).toMatchObject({ amount: 3000, dueDate: null, delivery: "text", status: "due" });
     expect(find("edusky")[0]).toMatchObject({ amount: null, status: "could_not_check", reason: "block", delivery: "text" });
     expect(find("No Login Organizer")[0]).toMatchObject({ delivery: "qr", status: "scheduled_unverified", dueDate: "2026-12-12" });

@@ -28,6 +28,17 @@ export interface LedgerTransfer {
   payuOnly?: boolean;
 }
 
+/**
+ * Display metadata that a reader saves from a response it already makes. A reader adds no request for it. A snapshot
+ * that was saved before this field existed has none, and stays readable.
+ */
+export interface LedgerDisplay {
+  /** The name of the organizer, only when an existing response holds one. */
+  organizerName?: string;
+  /** The course title for each entry title (Edusky: the agreement number gives the `courseTitle`). */
+  courses?: Record<string, string>;
+}
+
 export interface LedgerSnapshot {
   /** `activenow` now. `edusky` and `mondo` later. */
   service: string;
@@ -38,6 +49,8 @@ export interface LedgerSnapshot {
   /** Grosze. A negative balance is a debt (for organizers that give a balance only). */
   balance?: number | null;
   transfer?: LedgerTransfer | null;
+  /** Names for the payment list. They never change a key, a title or a payment ID. */
+  display?: LedgerDisplay;
 }
 
 export type LedgerCheckOutcome = "ok" | "login_redirect" | "block" | "error";

@@ -7,6 +7,7 @@ import {
   paymentStream,
   planPaymentDecision,
   planPaymentDue,
+  planPaymentOrganizer,
   planPaymentReappeared,
   planPaymentSent,
 } from "./payment-journal.ts";
@@ -230,5 +231,20 @@ describe("planPaymentReappeared", () => {
   it("gives null for a fee_disabled head and for a head that is not cancelled", async () => {
     expect(await planPaymentReappeared(await cancelled("fee_disabled"))).toBeNull();
     expect(await planPaymentReappeared(await headOf(payment()))).toBeNull();
+  });
+});
+
+describe("planPaymentOrganizer", () => {
+  it.each(["pending", "paid", "skipped", "cancelled"] as const)("changes only the organizer of a %s head", async (status) => {
+    const head = await headOf(payment({ status, decidedAt: AT, decidedBy: "1000001" }));
+    const event = await planPaymentOrganizer(head, "Example School - Piano");
+    expect(event).toMatchObject({ eventType: "PaymentChanged", seq: head.seq + 1, stream: head.stream, kind: "payment", day: head.day });
+    expect(event?.payload).toEqual({ ...head.payload, organizer: "Example School - Piano" });
+    expect(event?.contentHash).toBe(await contentHash(event!.payload));
+  });
+
+  it("gives null when the organizer is the same, so a repeated run appends nothing", async () => {
+    const head = await headOf(payment());
+    expect(await planPaymentOrganizer(head, String(head.payload.organizer))).toBeNull();
   });
 });

@@ -1,5 +1,4 @@
 import {
-  deriveFees,
   isDerivedFeeId,
   type DerivedFee,
   type Fee,
@@ -7,6 +6,7 @@ import {
   type StorageAdapter,
 } from "@automations/librus-data";
 import { localDate } from "@automations/shared";
+import { deriveNamedFees } from "./display-name.ts";
 import { DEFAULT_MAX_LEDGER_AGE_HOURS, freshSnapshots, loadLedgerStates, type LedgerState } from "./ledger-view.ts";
 
 const text = (payload: Record<string, unknown>, key: string): string => (typeof payload[key] === "string" ? payload[key] : "");
@@ -74,7 +74,7 @@ async function derivedFor(storage: StorageAdapter, familyId: string, real: reado
   const now = options.now ?? new Date();
   const states: LedgerState[] = await loadLedgerStates(storage, familyId, config, now, options.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
   const today = localDate(now, config.family.timezone);
-  return deriveFees(freshSnapshots(states), config.accounts, real, today);
+  return deriveNamedFees(freshSnapshots(states), config, real, today);
 }
 
 /**

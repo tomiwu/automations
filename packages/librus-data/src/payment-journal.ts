@@ -79,6 +79,22 @@ function dueEvent(
   };
 }
 
+/** The next event of the stream of the head, with the full payload. */
+async function nextEvent(head: JournalEvent, eventType: string, payload: Record<string, unknown>): Promise<NewJournalEvent> {
+  return {
+    familyId: head.familyId,
+    childId: head.childId,
+    stream: head.stream,
+    seq: head.seq + 1,
+    kind: "payment",
+    day: head.day,
+    eventType,
+    payload,
+    contentHash: await contentHash(payload),
+    source: SOURCE,
+  };
+}
+
 /** `PaymentPaid` or `PaymentSkipped` for a pending head. Else null: a decision is final. */
 export async function planPaymentDecision(
   head: JournalEvent,
@@ -88,18 +104,7 @@ export async function planPaymentDecision(
 ): Promise<NewJournalEvent | null> {
   if (head.payload.status !== "pending") return null;
   const payload = { ...head.payload, status: decision, decidedAt: at.toISOString(), decidedBy };
-  return {
-    familyId: head.familyId,
-    childId: head.childId,
-    stream: head.stream,
-    seq: head.seq + 1,
-    kind: "payment",
-    day: head.day,
-    eventType: decision === "paid" ? "PaymentPaid" : "PaymentSkipped",
-    payload,
-    contentHash: await contentHash(payload),
-    source: SOURCE,
-  };
+  return nextEvent(head, decision === "paid" ? "PaymentPaid" : "PaymentSkipped", payload);
 }
 
 /**
@@ -116,18 +121,7 @@ export async function planPaymentCancelled(
   if (head.payload.status !== "pending") return null;
   const payload: Record<string, unknown> = { ...head.payload, status: "cancelled", cancelReason: reason, cancelledAt: at.toISOString() };
   if (evidence !== undefined) payload.cancelEvidence = evidence;
-  return {
-    familyId: head.familyId,
-    childId: head.childId,
-    stream: head.stream,
-    seq: head.seq + 1,
-    kind: "payment",
-    day: head.day,
-    eventType: "PaymentCancelled",
-    payload,
-    contentHash: await contentHash(payload),
-    source: SOURCE,
-  };
+  return nextEvent(head, "PaymentCancelled", payload);
 }
 
 const CANCEL_FIELDS = ["cancelReason", "cancelledAt", "cancelEvidence"] as const;
@@ -142,18 +136,17 @@ export async function planPaymentReappeared(head: JournalEvent): Promise<NewJour
   if (head.payload.status !== "cancelled" || (reason !== "organizer_void" && reason !== "organizer_withdrawn")) return null;
   const payload: Record<string, unknown> = { ...head.payload, status: "pending" };
   for (const field of CANCEL_FIELDS) delete payload[field];
-  return {
-    familyId: head.familyId,
-    childId: head.childId,
-    stream: head.stream,
-    seq: head.seq + 1,
-    kind: "payment",
-    day: head.day,
-    eventType: "PaymentDue",
-    payload,
-    contentHash: await contentHash(payload),
-    source: SOURCE,
-  };
+  return nextEvent(head, "PaymentDue", payload);
+}
+
+/**
+ * `PaymentChanged` that sets only the `organizer` (the display name) of any head. The status, the amount, the times and the
+ * decision data stay as they are, also for a `paid`, `skipped` or `cancelled` Payment. Else null: the name is the same.
+ */
+export async function planPaymentOrganizer(head: JournalEvent, organizer: string): Promise<NewJournalEvent | null> {
+  if (head.payload.organizer === organizer) return null;
+  const payload = { ...head.payload, organizer };
+  return nextEvent(head, "PaymentChanged", payload);
 }
 
 /** The `CheckCompleted` event of one pass of `payments-watch`. There is one check stream for each Child. */
@@ -184,16 +177,5 @@ export async function planPaymentSent(
   const fresh = sent.filter((which) => head.payload.status === "pending" && !head.payload[SENT_FIELD[which]]);
   if (fresh.length === 0) return null;
   const payload = { ...head.payload, ...Object.fromEntries(fresh.map((which) => [SENT_FIELD[which], at.toISOString()])) };
-  return {
-    familyId: head.familyId,
-    childId: head.childId,
-    stream: head.stream,
-    seq: head.seq + 1,
-    kind: "payment",
-    day: head.day,
-    eventType: "PaymentChanged",
-    payload,
-    contentHash: await contentHash(payload),
-    source: SOURCE,
-  };
+  return nextEvent(head, "PaymentChanged", payload);
 }

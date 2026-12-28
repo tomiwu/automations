@@ -30,7 +30,7 @@ export type { SupabaseStorage, SupabaseStorageOptions } from "./supabase.ts";
 export { createCredentialResolver, createSupabaseCredentialStore } from "./credentials.ts";
 export type { CredentialStore, SupabaseCredentialStoreOptions } from "./credentials.ts";
 export { checkEvent, contentHash, monthRange, planEvents, projectHeads, projectStream } from "./journal.ts";
-export { checkCompletedForPayments, paymentPayload, paymentStream, planPaymentCancelled, planPaymentDecision, planPaymentDue, planPaymentReappeared, planPaymentSent } from "./payment-journal.ts";
+export { checkCompletedForPayments, paymentPayload, paymentStream, planPaymentCancelled, planPaymentDecision, planPaymentDue, planPaymentOrganizer, planPaymentReappeared, planPaymentSent } from "./payment-journal.ts";
 export type { PaymentCancelReason, PaymentDecision, PaymentInput, PaymentSent } from "./payment-journal.ts";
 export { COMPARED_FIELDS, comparePaymentsForMonth, comparePaymentsProjection, projectionRows } from "./payments-consistency.ts";
 export type { PaymentDifference, PaymentHead, ProjectionRow } from "./payments-consistency.ts";
@@ -41,11 +41,12 @@ export type {
   LedgerBannerState,
   LedgerCheck,
   LedgerCheckOutcome,
+  LedgerDisplay,
   LedgerEntry,
   LedgerEntryKind,
   LedgerRowInput,
   LedgerSnapshot,
   LedgerTransfer,
 } from "./ledger.ts";
-export { amountOfCharges, assignCharge, bannerAgrees, coverCharges, deriveFees, derivedBalanceFeeId, derivedFeeId, feeMatchesCharge, isDerivedFeeId } from "./derive-fees.ts";
+export { amountOfCharges, assignCharge, bannerAgrees, coverCharges, deriveFees, derivedBalanceFeeId, derivedFeeId, feeMatchesCharge, isDerivedFeeId, titleNames } from "./derive-fees.ts";
 export type { ChargeStatus, CoveredCharge, DerivedFee } from "./derive-fees.ts";

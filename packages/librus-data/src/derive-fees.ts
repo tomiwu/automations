@@ -39,13 +39,16 @@ function wordsOf(text: string): string[] {
     .filter((word) => word.length > 0);
 }
 
-/** True when every word of the Fee title is in the charge title. */
-export function feeMatchesCharge(fee: Fee, chargeTitle: string): boolean {
-  const words = wordsOf(fee.title);
+/** True when every word of the name is in the charge title. */
+export function titleNames(chargeTitle: string, name: string): boolean {
+  const words = wordsOf(name);
   if (words.length === 0) return false;
   const hay = chargeTitle.toLowerCase();
   return words.every((word) => hay.includes(word));
 }
+
+/** True when every word of the Fee title is in the charge title. */
+export const feeMatchesCharge = (fee: Fee, chargeTitle: string): boolean => titleNames(chargeTitle, fee.title);
 
 /** The one Fee of a list that a charge belongs to. A list of one Fee takes every charge. Else the title must match one Fee only. */
 export function assignCharge(fees: readonly Fee[], charge: { title: string }): Fee | undefined {

@@ -19,6 +19,7 @@ import { decidePayment } from "./decision.ts";
 import { withFallbackFees } from "./effective-fees.ts";
 import { createPaymentOutbox, type PaymentOutbox } from "./payment-outbox.ts";
 import { dueDateOf, textKeyOf } from "./payment-wording.ts";
+import { renameStoredPayments } from "./rename-payments.ts";
 import type { FeeAmount, FeeSource } from "./fee-source.ts";
 import { advanceCounters, loadCounters, saveCounters, type CancelDue, type CounterStep, type CounterStore, type Watched } from "./organizer-cancel.ts";
 
@@ -49,7 +50,7 @@ interface RunContext {
   day: number;
   month: string;
   /** The heads of the `payment:` streams of the Family, read once. */
-  heads: ReadonlyMap<string, JournalEvent>;
+  heads: Map<string, JournalEvent>;
   /** The Journal events of this pass. They are appended in one call at the end. */
   events: NewJournalEvent[];
   /** The Payments of the Family at the start of the pass (for the cancel of a disabled Fee and of an Organizer page). */
@@ -428,5 +429,6 @@ export async function runPayments(run: PaymentRun): Promise<void> {
     settled: [],
     now: run.now,
   };
+  await renameStoredPayments(context, derivedOf(run));
   await handleFees(context, run, fees);
 }

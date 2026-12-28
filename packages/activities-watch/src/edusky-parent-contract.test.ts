@@ -98,7 +98,7 @@ function twoAccounts(): Config {
 
 async function savedLedger(storage: ReturnType<typeof createMemoryStorage>, accountId: string) {
   const events = (await storage.listEvents(FAMILY_ID)).filter((event) => event.stream === ledgerStream(accountId));
-  return events.map((event) => event.payload as { banner: { debt: boolean; debtAmount: number | null }; entries: { date: string; kind: string; amount: number }[]; transfer: unknown });
+  return events.map((event) => event.payload as { banner: { debt: boolean; debtAmount: number | null }; entries: { date: string; kind: string; amount: number }[]; transfer: unknown; display?: unknown });
 }
 
 const checksOf = async (storage: ReturnType<typeof createMemoryStorage>, accountId: string) =>
@@ -132,10 +132,12 @@ describe("the parent session contract: ledger reader", () => {
     ]);
     expect(childTwo?.banner).toEqual({ debt: true, debtAmount: 12050 });
     expect(childTwo?.transfer).toMatchObject({ account: NRB });
+    expect(childTwo?.display).toEqual({ courses: { "AB12CD34/2026": "Example Course" } });
     const [childOne] = await savedLedger(storage, SECOND_ACCOUNT);
     expect(childOne?.entries.map((entry) => [entry.date, entry.kind, entry.amount])).toEqual([["2026-10-12", "charge", 8000]]);
     expect(childOne?.banner).toEqual({ debt: true, debtAmount: 8000 });
     expect(childOne?.transfer).toMatchObject({ account: NRB });
+    expect(childOne?.display).toEqual({ courses: { "EF56GH78/2026": "Example Course" } });
     expect(unexpected(server.data(), LEDGER_ENDPOINTS)).toEqual([]);
   });
 });
