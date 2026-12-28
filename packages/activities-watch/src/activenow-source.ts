@@ -8,7 +8,7 @@ import { localDate, type Account, type Runtime } from "@automations/shared";
 import { parseActiveNowEvents } from "./activenow-parse.ts";
 import { ACTIVENOW_CACHE_TTL_MS, goodEntry, isFresh, keptEntry, loadEntry, nextFetchAt, saveEntry, type CacheEntry, type CacheStore } from "./activenow-cache.ts";
 import { toSession } from "./activenow-sessions.ts";
-import { ActiveNowLandingError, asPanel, classifyPage, loginRejected, profileRequest, type ActiveNowPanel, type LandingPage } from "./activenow-landing.ts";
+import { ActiveNowLandingError, asPanel, classifyPage, loginRejected, profileRequest, type ActiveNowPanel, type LandingPage, type ProfileRequest } from "./activenow-landing.ts";
 import { createHttp, formBody, type Http, type HttpResult, type RequestOptions } from "./http.ts";
 import { inWindow, type Session } from "./sessions.ts";
 import { firstActivity, type ActivityTarget, type SessionSource, type SourceReading } from "./targets.ts";
@@ -98,25 +98,32 @@ const AFTER_LOGIN_UNKNOWN = "ActiveNow: the page after login is not a known page
 const AFTER_CHOICE_PICKER = "ActiveNow profile selection: the profile picker came back after the profile choice";
 const AFTER_CHOICE_UNKNOWN = "ActiveNow profile selection: the page after the profile choice is not the client panel (site changed?)";
 
-/** The client panel of a page that the classifier accepts. A login form, a picker or an unknown page is an error. */
-function landingOf(page: LandingPage, picker: string, unknown: string): ActiveNowLanding {
+/**
+ * The client panel of a page that the classifier accepts. A login form, a picker or an unknown page is an error.
+ * Only a page after the profile choice can be a picker here.
+ */
+function landingOf(page: LandingPage, unknown: string): ActiveNowLanding {
   const panel = asPanel(page);
   if (panel) return { panel, finalUrl: page.finalUrl };
   const type = classifyPage(page);
   if (type === "login") throw new ActiveNowLoginRedirectError();
-  throw new ActiveNowLandingError(type === "picker" ? picker : unknown, type, page.finalUrl);
+  throw new ActiveNowLandingError(type === "picker" ? AFTER_CHOICE_PICKER : unknown, type, page.finalUrl);
 }
 
-/** Sends the request that selects the profile. The picker gives the request, and the answer must be the client panel. */
-async function submitProfile(http: Http, origin: string, page: LandingPage, profile: string | null): Promise<ActiveNowLanding> {
-  let request;
+/** The request of the picker that selects the profile. An error keeps the page type and the final URL of the picker. */
+function pickerRequest(page: LandingPage, origin: string, profile: string | null): ProfileRequest {
   try {
-    request = profileRequest(page.html, origin, profile);
+    return profileRequest(page.html, origin, profile);
   } catch (error) {
     throw new ActiveNowLandingError(messageOf(error), "picker", page.finalUrl);
   }
+}
+
+/** Sends the request that selects the profile. The answer must be the client panel. */
+async function submitProfile(http: Http, origin: string, page: LandingPage, profile: string | null): Promise<ActiveNowLanding> {
+  const request = pickerRequest(page, origin, profile);
   const answer = await checked(http, request.url, { method: "POST", headers: request.headers, body: request.body });
-  return landingOf({ html: answer.text, finalUrl: answer.finalUrl }, AFTER_CHOICE_PICKER, AFTER_CHOICE_UNKNOWN);
+  return landingOf({ html: answer.text, finalUrl: answer.finalUrl }, AFTER_CHOICE_UNKNOWN);
 }
 
 /**
@@ -125,7 +132,7 @@ async function submitProfile(http: Http, origin: string, page: LandingPage, prof
  */
 async function chooseProfile(http: Http, origin: string, page: LandingPage, profile: string | null): Promise<ActiveNowLanding> {
   if (classifyPage(page) === "picker") return submitProfile(http, origin, page, profile);
-  return landingOf(page, "", AFTER_LOGIN_UNKNOWN);
+  return landingOf(page, AFTER_LOGIN_UNKNOWN);
 }
 
 /** Logs in and opens the client panel of the profile, with the final URL of the page. */

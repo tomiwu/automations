@@ -71,9 +71,9 @@ const NUMBER_MARK = /^-?\d+(?:[,.]\d+)?$/;
 const URL_ATTRS = new Set(["href", "action", "src", "data-url"]);
 const JSON_SCRIPT = new Set(["application/json", "application/ld+json"]);
 const KEEP_ATTR_VALUE = new Set(["role", "type"]);
-/** These values are kept, but a record id in them (digits, a UUID, a long token) is masked. */
 /** The values `get` and `post` of a form `method` say nothing about a person. The skeleton keeps them. */
 const SAFE_FORM_METHOD = /^(get|post)$/i;
+/** These values are kept, but a record id in them (digits, a UUID, a long token) is masked. */
 const MASKED_ATTR_VALUE = new Set(["class", "id", "name", "for"]);
 const STIMULUS_CODE = new Set(["data-controller", "data-action"]);
 const PATH_IN_TEXT = /https?:\/\/\S+|\/[^\s)]+/g;

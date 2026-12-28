@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { readActiveNowLedger } from "../packages/activities-watch/src/activenow-ledger.ts";
+import { messageOf } from "../packages/activities-watch/src/activenow-source.ts";
 import { createHttp } from "../packages/activities-watch/src/http.ts";
 import { ACTIVENOW_ORIGIN, activeNowSite, sentOf } from "../packages/activities-watch/src/test-fixtures-landing.ts";
 
@@ -18,8 +19,6 @@ function option(name: string, fallback?: string): string {
   if (value === undefined) throw new Error(`Missing option ${name}`);
   return value;
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 function printRequests(runtime: ReturnType<typeof activeNowSite>): void {
   sentOf(runtime).forEach((request, index) => {

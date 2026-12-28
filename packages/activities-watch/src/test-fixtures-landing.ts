@@ -9,7 +9,7 @@ import { createMemoryStorage } from "@automations/librus-data";
 import { fakeRuntime, type Account, type Config, type FakeRuntime } from "@automations/shared";
 import { activenowBillingShapeExport } from "./activenow-billing-shape.ts";
 import { readActiveNowLedger } from "./activenow-ledger.ts";
-import { createActiveNowSource, newActiveNowRun, openActiveNowPanel } from "./activenow-source.ts";
+import { createActiveNowSource, messageOf, newActiveNowRun, openActiveNowPanel } from "./activenow-source.ts";
 import { createHttp } from "./http.ts";
 import { runLedgerStep } from "./ledger-step.ts";
 import { mondoBillingShapeExport } from "./mondo-billing-shape.ts";
@@ -111,8 +111,6 @@ export interface Run {
   runtime: FakeRuntime;
   profile: string;
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function attempt(work: () => Promise<Outcome>): Promise<Outcome> {
   try {

@@ -286,19 +286,22 @@ async function resolveUpcoming(http: Http, origin: string, html: string, shared:
   return fromJs;
 }
 
+type PageInfo = Pick<BillingShapeAccount, "finalPath" | "pageType">;
+
+/** `seen` gets the page type and the final path of the client panel, so that a later error can tell them. */
 async function probeAccount(
   target: ActivityTarget,
   runtime: Runtime,
   shared: SharedProbeState,
+  seen: PageInfo,
 ): Promise<BillingShapeAccount> {
   const http = createHttp(runtime);
   const { origin, group, login_secret, password_secret } = target.account;
   const secrets = { login: await runtime.secret(login_secret), password: await runtime.secret(password_secret) };
   const { panel, finalUrl } = await openActiveNowLanding(http, origin, secrets, group);
+  Object.assign(seen, { finalPath: redactUrl(finalUrl), pageType: "panel" });
   const billing = billingHref(panel, origin);
-  if (billing === null) {
-    return { account: "", billingLink: null, skeleton: bodySkeleton(panel), finalPath: redactUrl(finalUrl), pageType: "panel" };
-  }
+  if (billing === null) return { account: "", billingLink: null, skeleton: bodySkeleton(panel), ...seen };
   const page = await checked(http, billing);
   const head = headSummary(page.text);
   const upcoming = await resolveUpcoming(http, origin, page.text, shared);
@@ -315,7 +318,7 @@ async function probeAccount(
 }
 
 /** The page type and the redacted final path of the page that stopped the probe, when an error tells them. */
-function pageInfo(error: unknown): Pick<BillingShapeAccount, "finalPath" | "pageType"> {
+function pageInfo(error: unknown): PageInfo {
   if (error instanceof ActiveNowLandingError) return { finalPath: redactUrl(error.finalUrl), pageType: error.pageType };
   return error instanceof ActiveNowLoginRedirectError ? { pageType: "login" } : {};
 }
@@ -341,12 +344,13 @@ export async function activenowBillingShapeExport(deps: BillingShapeDeps, input:
   for (let index = 0; index < targets.length; index += 1) {
     const target = targets[index]!;
     const label = `account ${index + 1}`;
+    const seen: PageInfo = {};
     try {
-      const row = await probeAccount(target, deps.runtime, shared);
+      const row = await probeAccount(target, deps.runtime, shared, seen);
       accounts.push({ ...row, account: label });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      accounts.push({ account: label, status: redactPaths(message), billingLink: null, skeleton: "", ...pageInfo(error) });
+      accounts.push({ account: label, status: redactPaths(message), billingLink: null, skeleton: "", ...seen, ...pageInfo(error) });
       if (isActiveNowBlock(error)) break;
     }
   }

@@ -526,6 +526,12 @@ describe("activenowBillingShapeExport", () => {
     expect(JSON.stringify(result)).not.toContain("55");
   });
 
+  it("gives the page type and the final path of the client panel when the billing request fails", async () => {
+    const { deps } = setup({ ...happy, "GET /client_panel/billing": { status: 500, body: "error" } });
+    const row = (await activenowBillingShapeExport(deps, {})).accounts[0];
+    expect(row).toMatchObject({ status: "ActiveNow: HTTP 500 from /client_panel/billing", pageType: "panel", finalPath: "/client_panel/start" });
+  });
+
   it("does not fetch a JS module from another origin", async () => {
     const crossOrigin = billingFixture("activenow-billing-settlements-importmap.html").replace(
       '"/assets/settlements-fake.js"',
