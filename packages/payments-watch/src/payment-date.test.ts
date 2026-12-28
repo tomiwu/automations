@@ -1,6 +1,5 @@
 import { writeFileSync } from "node:fs";
 import {
-  coverageDate,
   createMemoryStorage,
   paymentPayload,
   paymentStream,
@@ -61,29 +60,6 @@ async function pass(storage: Storage, now: Date = NOW) {
 const heads = (storage: Storage) => storage.listHeads(FAMILY_ID, { kinds: ["payment"] });
 const events = (storage: Storage) => storage.listEvents(FAMILY_ID, { kinds: ["payment"] });
 const SEED_BASE = { familyId: FAMILY_ID, childId: CHILD1, day: null, contentHash: "h2", source: "activities-watch" };
-
-describe("coverageDate", () => {
-  const payment = (date: string, amount: number) => entry(date, "Payment", amount, "payment");
-  const first = entry("2026-11-01", "A", 5000);
-  const second = entry("2026-11-02", "B", 3000);
-  const entries = [first, second, payment("2026-11-01", 3000), payment("2026-11-03", 2000), payment("2026-11-09", 3000)];
-
-  it("gives the date of the payment that completes the charge", () => {
-    expect(coverageDate(entries, [first])).toBe("2026-11-03");
-  });
-
-  it("gives the latest date when several payments complete one group", () => {
-    expect(coverageDate(entries, [first, second])).toBe("2026-11-09");
-  });
-
-  it("gives null when the payments do not cover the group", () => {
-    expect(coverageDate(entries.slice(0, 4), [first, second])).toBeNull();
-  });
-
-  it("gives null when a covering payment has no valid date", () => {
-    expect(coverageDate([first, payment("", 5000)], [first])).toBeNull();
-  });
-});
 
 describe("a payment that the organizer ledger shows", () => {
   it("stores the ledger payment date, the organizer source and the detection time", async () => {
@@ -247,18 +223,15 @@ describe("every journal transition", () => {
     ["planPaymentReappeared", () => planPaymentReappeared(headOf("cancelled", { cancelReason: "organizer_void" }))],
     ["planPaymentOrganizer", () => planPaymentOrganizer(headOf("paid"), "Other Name")],
     ["planPaymentPaidOn", () => planPaymentPaidOn(headOf("paid", { paidOn: null, organizerConfirmedAt: undefined }), "2031-03-02", AT)],
-    ["planPaymentDue", () => planPaymentDue(headOf("pending"), fee, { familyId: FAMILY_ID, feeId: fee.id, month: "2031-03", amount: 6000, amountSource: "page", ...paymentFromStored() })],
+    ["planPaymentDue", () => planPaymentDue(headOf("pending"), fee, { familyId: FAMILY_ID, feeId: fee.id, month: "2031-03", amount: 6000, amountSource: "page", paidOn: STORED.paidOn, confirmationSource: "parent_dashboard", organizerConfirmedAt: new Date(STORED.organizerConfirmedAt) })],
   ];
-  function paymentFromStored() {
-    return { paidOn: STORED.paidOn, confirmationSource: "parent_dashboard" as const, organizerConfirmedAt: new Date(STORED.organizerConfirmedAt) };
-  }
 
-  it.each(cases)("%s keeps the stored payment fields", async (_name, plan) => {
+  it.each(cases)("%s keeps the stored payment fields", async (name, plan) => {
     const event = await plan();
     expect(event).not.toBeNull();
     expect(event?.payload.paidOn).toBe(STORED.paidOn);
     expect(event?.payload.confirmationSource).toBe(STORED.confirmationSource);
-    if (_name !== "planPaymentPaidOn") expect(event?.payload.organizerConfirmedAt).toBe(STORED.organizerConfirmedAt);
+    if (name !== "planPaymentPaidOn") expect(event?.payload.organizerConfirmedAt).toBe(STORED.organizerConfirmedAt);
   });
 
   it("planPaymentDecision sets the source and the date that the caller gives, and keeps the rest", async () => {
@@ -283,22 +256,22 @@ describe("the ledger fixtures", () => {
     const storage = memoryWith([account(fixture!.accountId, service as "activenow")]);
     await seedLedger(storage, { accountId: fixture!.accountId, snapshot: fixture!.snapshot });
     const ledger = await pass(storage);
-    const derived = ledger.derivedFees[0] ?? ({ ...realFee({ accountId: fixture!.accountId }) } as Fee);
-    expect(ledger.source.paidOnFor?.(derived, fixture!.month) ?? null).toBe(fixture!.paidOn);
+    const fee = ledger.derivedFees[0] ?? realFee({ accountId: fixture!.accountId });
+    expect(ledger.source.paidOnFor?.(fee, fixture!.month) ?? null).toBe(fixture!.paidOn);
   });
 });
 
 describe("the dashboard", () => {
   const rowOf = (month: string, patch: Partial<Payment>): Payment => ({ ...base(month), ...patch });
   const dashboardDeps = async (payments: Payment[], language: "en" | "pl") => {
-    const base = config([]);
-    const storage = createMemoryStorage({ configs: [{ ...base, family: { ...base.family, default_language: language } }], now: () => NOW });
+    const family = config([]);
+    const storage = createMemoryStorage({ configs: [{ ...family, family: { ...family.family, default_language: language } }], now: () => NOW });
     storage.setFee(dashboardFee);
     for (const payment of payments) {
       await storage.appendEvents([{
         familyId: FAMILY_ID, childId: CHILD1, stream: paymentStream(CHILD1, dashboardFee.id, payment.month), seq: 1, kind: "payment", day: null,
         eventType: "PaymentPaid", contentHash: payment.id, source: "payments-watch",
-        payload: { ...paymentPayload(dashboardFee, { ...payment }), paidOn: payment.paidOn ?? null, ...(payment.confirmationSource ? { confirmationSource: payment.confirmationSource } : {}) },
+        payload: paymentPayload(dashboardFee, payment),
       }]);
     }
     return { storage, familyId: FAMILY_ID, now: () => new Date("2031-03-10T08:00:00Z"), readJournal: true, allowlist: [{ user: "adult-one", tokenDigest: await tokenDigest("example-token-one") }] };

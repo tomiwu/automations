@@ -16,8 +16,8 @@ import {
 } from "@automations/librus-data";
 import { localDate, t, type Child, type Config, type Recipient } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
-import { addLedgerPaymentDates } from "./paid-on.ts";
 import { withFallbackFees } from "./effective-fees.ts";
+import { addLedgerPaymentDates } from "./paid-on.ts";
 import { createPaymentOutbox, type PaymentOutbox } from "./payment-outbox.ts";
 import { dueDateOf, textKeyOf } from "./payment-wording.ts";
 import { renameStoredPayments } from "./rename-payments.ts";

@@ -55,7 +55,6 @@ function derivedEntries(state: LedgerState, fee: DerivedFee, accountFees: readon
 export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): FeeSource {
   const observations = new Map<string, PageObservation>();
   const settled = new Set<string>();
-  const { states } = deps;
   const derivedOf = new Map(deps.derived.map((fee) => [fee.id, fee]));
   const stateOf = (fee: Fee): LedgerState | undefined => (fee.accountId ? deps.states.find((state) => state.account.id === fee.accountId) : undefined);
 
@@ -82,16 +81,16 @@ export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): FeeSource {
   }
 
   function paidOnOf(fee: Fee, month: string): string | null {
-    const state = stateOf(fee) ?? states.find((item) => item.account.id === derivedOf.get(fee.id)?.accountId);
+    const derived = derivedOf.get(fee.id);
+    const state = stateOf(derived ?? fee);
     if (!state?.fresh || !state.snapshot) return null;
     const accountFees = deps.realFees.filter((item) => item.enabled && item.accountId === state.account.id);
-    const derived = derivedOf.get(fee.id);
     const group = derived ? derivedEntries(state, derived, accountFees, month) : chargesOf(state, fee, accountFees, month, deps.today).map((item) => item.entry);
     return coverageDate(state.snapshot.entries, group);
   }
 
   return {
-    paidOnFor: (fee, month) => paidOnOf(fee, month),
+    paidOnFor: paidOnOf,
     observationFor: (fee, month) => observations.get(key(fee, month)) ?? deps.fallback.observationFor?.(fee, month),
     serviceOf: (fee) => derivedOf.get(fee.id)?.service ?? stateOf(fee)?.account.service,
     async amountFor(fee, month) {

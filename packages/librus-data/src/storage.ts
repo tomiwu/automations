@@ -169,9 +169,9 @@ export interface Payment extends NewPayment {
   /** The actual payment date `YYYY-MM-DD` from the organizer ledger, or null when it is not known. Journal only. */
   paidOn?: string | null;
   /** Who confirmed the Payment. Missing in an old event. Journal only. */
-  confirmationSource?: ConfirmationSource | null;
+  confirmationSource?: ConfirmationSource;
   /** When a fresh ledger first showed a payment that the parent confirmed before. Journal only. */
-  organizerConfirmedAt?: Date | null;
+  organizerConfirmedAt?: Date;
   createdAt: Date;
 }
 
