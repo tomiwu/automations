@@ -34,47 +34,29 @@ export function jobEntriesOf(packagesDir: string): JobEntry[] {
   return readdirSync(packagesDir).sort().flatMap((pkg) => jobsOfPackage(packagesDir, pkg));
 }
 
-/** The TypeScript source that assigns the default export of each job entry to the Kody job signature. */
-export function probeSource(entries: readonly JobEntry[]): string {
+/** One line for each entry: line `i` assigns the default export of `entries[i]` to the Kody job signature. */
+function probeSource(entries: readonly JobEntry[]): string {
   return entries
-    .map((entry, index) => {
-      const path = JSON.stringify(entry.file);
-      return `import job${index} from ${path};\nconst check${index}: ${KODY_JOB_SIGNATURE} = job${index};\nexport { check${index} };`;
-    })
+    .map((entry, index) => `import job${index} from ${JSON.stringify(entry.file)}; const check${index}: ${KODY_JOB_SIGNATURE} = job${index};`)
     .join("\n");
 }
 
-function compilerOptions(root: string): ts.CompilerOptions {
-  const read = ts.readConfigFile(join(root, "tsconfig.base.json"), ts.sys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root);
-  return { ...parsed.options, noEmit: true, typeRoots: [join(root, "node_modules", "@types")] };
-}
-
-function programOf(root: string, source: string, probe: string): ts.Program {
-  const options = compilerOptions(root);
+function programOf(root: string, probe: string, source: string): ts.Program {
+  const config = ts.readConfigFile(join(root, "tsconfig.base.json"), ts.sys.readFile).config;
+  const options = ts.parseJsonConfigFileContent(config, ts.sys, root).options;
   const host = ts.createCompilerHost(options);
-  const original = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, languageVersion, ...rest) =>
-    name === probe ? ts.createSourceFile(name, source, languageVersion) : original(name, languageVersion, ...rest);
-  const fileExists = host.fileExists.bind(host);
-  host.fileExists = (name) => name === probe || fileExists(name);
+  const getSourceFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (name, ...rest) => (name === probe ? ts.createSourceFile(name, source, rest[0]) : getSourceFile(name, ...rest));
   return ts.createProgram([probe], options, host);
-}
-
-function labelOf(entries: readonly JobEntry[], diagnostic: ts.Diagnostic, source: string): string {
-  const line = source.slice(0, diagnostic.start ?? 0).split("\n").length - 1;
-  const entry = entries[Math.floor(line / 3)];
-  return entry ? `${entry.pkg} ${entry.job}` : "job entry";
 }
 
 /** Returns one message per job entry whose default export is not assignable to the Kody job signature. */
 export function checkJobSignatures(root: string, entries: readonly JobEntry[]): string[] {
   const probe = join(root, "tools", "dev-checks", "src", "job-signature.probe.ts");
-  const source = probeSource(entries);
-  const program = programOf(root, source, probe);
-  const diagnostics = program.getSemanticDiagnostics(program.getSourceFile(probe));
-  return diagnostics.map((diagnostic) => {
-    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-    return `${labelOf(entries, diagnostic, source)}: ${message}`;
+  const program = programOf(root, probe, probeSource(entries));
+  const file = program.getSourceFile(probe)!;
+  return program.getSemanticDiagnostics(file).map((diagnostic) => {
+    const entry = entries[file.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line]!;
+    return `${entry.pkg} ${entry.job}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`;
   });
 }
