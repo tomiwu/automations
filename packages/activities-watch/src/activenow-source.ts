@@ -8,6 +8,7 @@ import { localDate, type Account, type Runtime } from "@automations/shared";
 import { parseActiveNowEvents } from "./activenow-parse.ts";
 import { ACTIVENOW_CACHE_TTL_MS, goodEntry, isFresh, keptEntry, loadEntry, nextFetchAt, saveEntry, type CacheEntry, type CacheStore } from "./activenow-cache.ts";
 import { toSession } from "./activenow-sessions.ts";
+import { ActiveNowLandingError, asPanel, classifyPage, loginRejected, profileRequest, type ActiveNowPanel, type LandingPage } from "./activenow-landing.ts";
 import { createHttp, formBody, type Http, type HttpResult, type RequestOptions } from "./http.ts";
 import { inWindow, type Session } from "./sessions.ts";
 import { firstActivity, type ActivityTarget, type SessionSource, type SourceReading } from "./targets.ts";
@@ -22,8 +23,7 @@ export async function loginOf(runtime: Runtime, account: Account): Promise<Login
   return { login: await runtime.secret(account.login_secret), password: await runtime.secret(account.password_secret) };
 }
 
-/** True when the page is the login form. */
-export const loginRejected = (html: string): boolean => html.includes('name="user[password]"');
+export { loginRejected };
 
 const LOGIN_REJECTED = "ActiveNow: login rejected (check credentials)";
 
@@ -35,10 +35,10 @@ export class ActiveNowLoginRedirectError extends Error {
   }
 }
 
-/** One authenticated ActiveNow session: the cookie jar and the page of the panel after the login. */
+/** One authenticated ActiveNow session: the cookie jar and the client panel of the selected profile. */
 export interface ActiveNowSession {
   http: Http;
-  panel: string;
+  panel: ActiveNowPanel;
 }
 
 /**
@@ -73,7 +73,7 @@ export async function checked(http: Http, url: string, init?: RequestOptions): P
   throw new Error(`ActiveNow: HTTP ${result.status} from ${new URL(url).pathname}`);
 }
 
-async function login(http: Http, origin: string, secrets: Login): Promise<string> {
+async function login(http: Http, origin: string, secrets: Login): Promise<LandingPage> {
   const form = await checked(http, `${origin}/users/sign_in`);
   const token = cheerio.load(form.text)("input[name=authenticity_token]").attr("value");
   if (!token) throw new Error("ActiveNow: login form not found (site changed?)");
@@ -83,38 +83,64 @@ async function login(http: Http, origin: string, secrets: Login): Promise<string
     body: formBody({ authenticity_token: token, "user[email]": secrets.login, "user[password]": secrets.password }),
   });
   if (loginRejected(after.text)) throw new ActiveNowLoginRedirectError();
-  return after.text;
+  return { html: after.text, finalUrl: after.finalUrl };
 }
 
-/** Opens the profile of the Child when the login shows a picker. A login with one Child goes straight to the panel. */
-async function chooseProfile(http: Http, origin: string, html: string, profile: string | null): Promise<string> {
-  const $ = cheerio.load(html);
-  const links = $('a[href*="change_role"]').toArray();
-  if (links.length === 0) return html;
-  const link = links.find((a) => profile !== null && $(a).text().includes(profile));
-  if (!link) throw new Error("ActiveNow: profile of the Child not found (name changed?)");
-  const token = $("meta[name=csrf-token]").attr("content") ?? "";
-  const page = await checked(http, new URL($(link).attr("href") ?? "", origin).toString(), {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "x-csrf-token": token },
-    body: formBody({ authenticity_token: token }),
-  });
-  return page.text;
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The client panel of the selected profile, and the final URL of the page. */
+export interface ActiveNowLanding {
+  panel: ActiveNowPanel;
+  finalUrl: string;
+}
+
+const AFTER_LOGIN_UNKNOWN = "ActiveNow: the page after login is not a known page (site changed?)";
+const AFTER_CHOICE_PICKER = "ActiveNow profile selection: the profile picker came back after the profile choice";
+const AFTER_CHOICE_UNKNOWN = "ActiveNow profile selection: the page after the profile choice is not the client panel (site changed?)";
+
+/** The client panel of a page that the classifier accepts. A login form, a picker or an unknown page is an error. */
+function landingOf(page: LandingPage, picker: string, unknown: string): ActiveNowLanding {
+  const panel = asPanel(page);
+  if (panel) return { panel, finalUrl: page.finalUrl };
+  const type = classifyPage(page);
+  if (type === "login") throw new ActiveNowLoginRedirectError();
+  throw new ActiveNowLandingError(type === "picker" ? picker : unknown, type, page.finalUrl);
+}
+
+/** Sends the request that selects the profile. The picker gives the request, and the answer must be the client panel. */
+async function submitProfile(http: Http, origin: string, page: LandingPage, profile: string | null): Promise<ActiveNowLanding> {
+  let request;
+  try {
+    request = profileRequest(page.html, origin, profile);
+  } catch (error) {
+    throw new ActiveNowLandingError(messageOf(error), "picker", page.finalUrl);
+  }
+  const answer = await checked(http, request.url, { method: "POST", headers: request.headers, body: request.body });
+  return landingOf({ html: answer.text, finalUrl: answer.finalUrl }, AFTER_CHOICE_PICKER, AFTER_CHOICE_UNKNOWN);
+}
+
+/**
+ * Opens the profile of the Child when the login shows a picker. A login with one Child goes straight to the client
+ * panel, also when its menu has profile links. Every page is classified before the code uses it.
+ */
+async function chooseProfile(http: Http, origin: string, page: LandingPage, profile: string | null): Promise<ActiveNowLanding> {
+  if (classifyPage(page) === "picker") return submitProfile(http, origin, page, profile);
+  return landingOf(page, "", AFTER_LOGIN_UNKNOWN);
+}
+
+/** Logs in and opens the client panel of the profile, with the final URL of the page. */
+export async function openActiveNowLanding(http: Http, origin: string, secrets: Login, profile: string | null): Promise<ActiveNowLanding> {
+  return chooseProfile(http, origin, await login(http, origin, secrets), profile);
 }
 
 /** Logs in and opens the client panel of the profile. It is the page after the profile choice, or after login when there is one Child. */
-export async function openActiveNowPanel(
-  http: Http,
-  origin: string,
-  secrets: Login,
-  profile: string | null,
-): Promise<string> {
-  return chooseProfile(http, origin, await login(http, origin, secrets), profile);
+export async function openActiveNowPanel(http: Http, origin: string, secrets: Login, profile: string | null): Promise<ActiveNowPanel> {
+  return (await openActiveNowLanding(http, origin, secrets, profile)).panel;
 }
 
 async function allLessons(http: Http, target: ActivityTarget, secrets: Login, run?: ActiveNowRun): Promise<string> {
   const { origin, group } = target.account;
-  const panel = await chooseProfile(http, origin, await login(http, origin, secrets), group);
+  const { panel } = await openActiveNowLanding(http, origin, secrets, group);
   run?.sessions.set(target.account.id, { http, panel });
   const page = await checked(http, `${origin}/client_panel/all_events/events?around_now=true`, {
     headers: { "x-requested-with": "XMLHttpRequest" },
@@ -131,8 +157,6 @@ export interface ActiveNowOptions {
   /** Shares the live login and a block page of this source with the later steps of the run. */
   run?: ActiveNowRun;
 }
-
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function fetchSessions(runtime: Runtime, target: ActivityTarget, timezone: string, run?: ActiveNowRun): Promise<Session[]> {
   const activity = firstActivity(target);

@@ -7,6 +7,8 @@ export interface HttpSession {
   fetch: FetchFn;
   /** Returns the Cookie header value for a URL, or an empty string. */
   cookieHeader(url: string): string;
+  /** Returns the URL of the last request of a response, after all redirects. It is an empty string for a response of another source. */
+  finalUrl(response: Response): string;
 }
 
 function applyCookie(cookies: Map<string, string>, line: string): void {
@@ -37,6 +39,7 @@ function nextInit(init: RequestInit | undefined, status: number): RequestInit | 
 /** Creates a session on top of a fetch function. It sends and stores cookies for each host. */
 export function createHttpSession(baseFetch: FetchFn): HttpSession {
   const jar = new Map<string, Map<string, string>>();
+  const finals = new WeakMap<Response, string>();
 
   const cookieHeader = (url: string): string =>
     [...(jar.get(new URL(url).host) ?? [])].map(([name, value]) => `${name}=${value}`).join("; ");
@@ -47,11 +50,14 @@ export function createHttpSession(baseFetch: FetchFn): HttpSession {
     if (cookie) headers.set("cookie", cookie);
     const response = await baseFetch(url, { ...init, headers, redirect: "manual" });
     storeCookies(jar, new URL(url), response);
-    if (!isRedirect(response)) return response;
+    if (!isRedirect(response)) {
+      finals.set(response, url);
+      return response;
+    }
     if (hops >= MAX_REDIRECTS) throw new Error(`Too many redirects: ${url}`);
     const target = new URL(response.headers.get("location") ?? "", url).toString();
     return send(target, nextInit(init, response.status), hops + 1);
   };
 
-  return { fetch: (url, init) => send(url, init, 0), cookieHeader };
+  return { fetch: (url, init) => send(url, init, 0), cookieHeader, finalUrl: (response) => finals.get(response) ?? response.url };
 }

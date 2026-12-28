@@ -32,19 +32,42 @@ export async function loginPage(http: Http, origin: string, secrets: Login): Pro
   return response.text;
 }
 
+type Control = ReturnType<cheerio.CheerioAPI>;
+
 /**
- * The child picker has one `button` for each child, with the photo of the child at
- * `/parent/photo-children/<hash>`. A child that is not selected has an `onclick` to `/auth/set-student/<hash>`.
+ * True for the control that the reader knows: a plain button, with no `onclick` (the selected child) or an
+ * `onclick` to `/auth/set-student/`. A button in a form or in a link is a changed picker: the reader would take
+ * it for the selected child and read the data of the wrong child.
  */
-export function childOf(html: string, name: string): { hash: string; selected: boolean } {
-  const $ = cheerio.load(html);
-  const button = $("button")
+function isSupportedControl(button: Control): boolean {
+  const onclick = button.attr("onclick") ?? "";
+  const plain = button.closest("form, a").length === 0 && button.attr("formaction") === undefined;
+  return plain && (onclick === "" || onclick.includes("set-student"));
+}
+
+/** The button of the child: it has the photo of the child and the name. */
+function childButton($: cheerio.CheerioAPI, name: string): Control | undefined {
+  return $("button")
     .toArray()
     .map((element) => $(element))
     .find((candidate) => candidate.find('img[src*="/parent/photo-children/"]').length > 0 && candidate.text().includes(name));
+}
+
+function selectedChild(button: Control, hash: string, name: string): { hash: string; selected: boolean } {
+  if (!isSupportedControl(button)) throw new Error(`Mondo: child ${name} picker control not supported (site changed?)`);
+  return { hash, selected: (button.attr("onclick") ?? "") === "" };
+}
+
+/**
+ * The child picker has one `button` for each child, with the photo of the child at
+ * `/parent/photo-children/<hash>`. A child that is not selected has an `onclick` to `/auth/set-student/<hash>`.
+ * A control of another kind is an error.
+ */
+export function childOf(html: string, name: string): { hash: string; selected: boolean } {
+  const button = childButton(cheerio.load(html), name);
   const hash = /photo-children\/([\w-]+)/.exec(button?.find("img").attr("src") ?? "")?.[1];
   if (!button || !hash) throw new Error(`Mondo: child ${name} not found in the parent panel`);
-  return { hash, selected: !(button.attr("onclick") ?? "").includes("set-student") };
+  return selectedChild(button, hash, name);
 }
 
 /** Logs in and selects the child. Returns the hash of the child. */

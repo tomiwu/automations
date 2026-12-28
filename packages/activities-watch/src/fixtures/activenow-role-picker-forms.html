@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Wybierz profil</title>
+</head>
+<body class="role-selector-page">
+<div id="role-selector"></div>
+<main class="picker">
+<h1>Wybierz profil</h1>
+<form data-turbo="false" method="post" action="/role_selector/change_role?school_user_id=101&amp;user_equivalent_id=201">
+<button type="submit">
+<img src="/rails/active_storage/representations/proxy/example-blob-one/avatar-one.png">
+<div><p>Child One</p><p>Example School</p></div>
+</button>
+<input type="hidden" name="authenticity_token" value="fake_csrf_token_0000000001">
+</form>
+<form data-turbo="false" method="post" action="/role_selector/change_role?school_user_id=101&amp;user_equivalent_id=202">
+<button type="submit">
+<img src="/rails/active_storage/representations/proxy/example-blob-two/avatar-two.png">
+<div><p>Child Two</p><p>Example School</p></div>
+</button>
+<input type="hidden" name="authenticity_token" value="fake_csrf_token_0000000002">
+</form>
+<form data-turbo="false" method="post" action="/users/sign_out">
+<button type="submit">Wyloguj</button>
+<input type="hidden" name="authenticity_token" value="fake_csrf_token_0000000003">
+</form>
+</main>
+</body>
+</html>

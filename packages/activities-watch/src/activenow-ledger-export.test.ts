@@ -14,12 +14,12 @@ const LOGIN_FORM =
 const PICKER = '<meta name="csrf-token" content="csrf1"><a href="/role_selector/change_role?school_user_id=1"><p>Child One</p></a><a href="/role_selector/change_role?school_user_id=2"><p>Child Two</p></a>';
 const PANEL = '<nav><a href="/client_panel/settlements/index">Rozliczenia</a></nav>';
 
-type Answers = Record<string, { status?: number; body: string }>;
+type Answers = Record<string, { status?: number; body?: string; location?: string }>;
 
 const happy = (): Answers => ({
   "GET /users/sign_in": { body: LOGIN_FORM },
   "POST /users/sign_in": { body: PICKER },
-  "POST /role_selector/change_role": { body: PANEL },
+  "POST /role_selector/change_role": { status: 302, location: "/client_panel/upcoming_classes" }, "GET /client_panel/upcoming_classes": { body: PANEL },
   "GET /client_panel/settlements/index": { body: SETTLEMENTS },
   "GET /client_panel/settlements/table": { body: FUTURE },
 });
@@ -49,7 +49,7 @@ function setup(answers: Answers = happy(), cfg: Config = config()) {
       const key = `${init?.method ?? "GET"} ${new URL(input).pathname}`;
       paths.push(key);
       const answer = answers[key] ?? { status: 404, body: "missing" };
-      return new Response(answer.body, { status: answer.status ?? 200 });
+      return new Response(answer.body ?? "", { status: answer.status ?? 200, headers: answer.location ? { location: answer.location } : {} });
     },
   });
   const counter = countFetches(runtime.fetch);
@@ -84,7 +84,7 @@ describe("activenowLedgerExport", () => {
       { date: "2026-05-01", title: "Monthly tuition May", amount: 20000, kind: "charge", upcoming: true },
       { date: "2026-06-01", title: "Monthly tuition June", amount: 20000, kind: "charge", upcoming: true },
     ]);
-    expect(result.fetches?.total).toBe(5);
+    expect(result.fetches?.total).toBe(6);
   });
 
   it("counts the rows before the window as olderEntries, and defaults to three months", async () => {

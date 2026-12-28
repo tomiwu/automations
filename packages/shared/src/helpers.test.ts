@@ -90,6 +90,15 @@ describe("createHttpSession", () => {
     expect(session.cookieHeader("https://other.test/")).toBe("");
   });
 
+  it("gives the final URL of a response after the redirects, and of a response without redirect", async () => {
+    const base = async (url: string): Promise<Response> =>
+      url.endsWith("/login") ? new Response(null, { status: 302, headers: { location: "/home?x=1" } }) : new Response("ok");
+    const session = createHttpSession(base);
+    expect(session.finalUrl(await session.fetch("https://example.test/login"))).toBe("https://example.test/home?x=1");
+    expect(session.finalUrl(await session.fetch("https://example.test/plain"))).toBe("https://example.test/plain");
+    expect(session.finalUrl(new Response("other"))).toBe("");
+  });
+
   it("keeps the method on a 307 redirect and removes an expired cookie", async () => {
     let calls = 0;
     const base = async (url: string, init?: RequestInit): Promise<Response> => {
