@@ -1,4 +1,4 @@
-import { derivedBalanceFeeId, deriveFees, type DerivedFee, type Fee, type LedgerSnapshot } from "@automations/librus-data";
+import { derivedBalanceFeeId, deriveFees, titleNames, type DerivedFee, type Fee, type LedgerSnapshot } from "@automations/librus-data";
 import type { Account, Activity, Config } from "@automations/shared";
 
 /** What the display name of one Payment depends on. It reads only data that the ledger step already saved. */
@@ -15,10 +15,10 @@ export interface NameInput {
 }
 
 const PLATFORMS: Record<string, string> = { activenow: "ActiveNow", edusky: "Edusky", mondo: "Mondo" };
-const SEPARATOR = " - ";
 const GENERIC_LABELS = new Set(["www", "app", "portal", "panel"]);
 
-const clean = (value: string | null | undefined): string => (value ?? "").trim().replace(/\s+/g, " ");
+/** The text with single spaces. A value that is not a text (for example `courses["constructor"]`) gives an empty text. */
+const clean = (value: unknown): string => (typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "");
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** The name of the platform. It is the last choice. */
@@ -31,12 +31,9 @@ const words = (label: string): string =>
     .map((word) => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`)
     .join(" ");
 
-/** The labels of the host name of an origin. */
-const hostLabels = (origin: string): string[] => (URL.canParse(origin) ? new URL(origin).hostname.split(".") : []);
-
 /** The first label of the host name, as words (`example-school.edusky.example.org` gives `Example School`). */
 function originLabel(origin: string, service: string): string {
-  const [first = "", ...rest] = hostLabels(origin);
+  const [first = "", ...rest] = URL.canParse(origin) ? new URL(origin).hostname.split(".") : [];
   const specific = rest.length >= 2 && !GENERIC_LABELS.has(first) && !same(first, service);
   return specific ? words(first) : "";
 }
@@ -49,7 +46,7 @@ function forbidden(input: NameInput, name: string): boolean {
 }
 
 /** The first text that is not blank and not forbidden, or an empty text. */
-const firstUsable = (input: NameInput, names: readonly (string | null | undefined)[]): string =>
+const firstUsable = (input: NameInput, names: readonly unknown[]): string =>
   names.map(clean).find((name) => name !== "" && !forbidden(input, name)) ?? "";
 
 /** The organizer name: the saved ledger name, and for Edusky the transfer recipient and the host name. */
@@ -68,18 +65,10 @@ function activityNames(input: NameInput): string[] {
   return names.filter((name, index) => names.findIndex((other) => same(other, name)) === index);
 }
 
-/** True when every word of the activity name is in the title. */
-function namedIn(title: string, name: string): boolean {
-  const words = name.toLowerCase().split(/[^a-z0-9ąćęłńóśźż]+/i).filter((word) => word.length > 0);
-  const text = title.toLowerCase();
-  return words.length > 0 && words.every((word) => text.includes(word));
-}
-
 /** The one activity name that can be selected: the only one, or the only one that the charge title names. */
 function activityName(input: NameInput): string {
   const names = activityNames(input);
-  if (names.length <= 1) return names[0] ?? "";
-  const matches = names.filter((name) => namedIn(input.title ?? "", name));
+  const matches = names.length > 1 ? names.filter((name) => titleNames(input.title ?? "", name)) : names;
   return matches.length === 1 ? matches[0]! : "";
 }
 
@@ -92,7 +81,7 @@ function courseName(input: NameInput): string {
 /** `Organizer - Course`, or one of them. The course is added only when it differs from the organizer name. */
 function joinNames(organizer: string, course: string): string {
   if (organizer === "") return course;
-  return course === "" || same(organizer, course) ? organizer : `${organizer}${SEPARATOR}${course}`;
+  return course === "" || same(organizer, course) ? organizer : `${organizer} - ${course}`;
 }
 
 /** The charge title of an ActiveNow charge group. */
@@ -110,18 +99,16 @@ export function displayNameOf(input: NameInput): string {
   return joinNames(organizerName(input), courseName(input)) || chargeTitle(input) || platformName(input.snapshot.service);
 }
 
-/** The enabled real Fee of the Account that owns the balance Fee (the balance Fee takes its data). */
-const ownerOf = (fee: DerivedFee, account: Account, realFees: readonly Fee[]): Fee | undefined =>
-  fee.id === derivedBalanceFeeId(account.id) ? realFees.find((real) => real.enabled && real.accountId === account.id) : undefined;
+/** A charge Fee gives its title. A balance Fee has no charge title: the first enabled real Fee of the Account owns it, as in `deriveFees`. */
+const chargeOf = (fee: DerivedFee, account: Account, realFees: readonly Fee[]): Pick<NameInput, "title" | "owner"> =>
+  fee.id === derivedBalanceFeeId(account.id) ? { owner: realFees.find((real) => real.enabled && real.accountId === account.id) } : { title: fee.title };
 
 function nameFee(fee: DerivedFee, config: Config, snapshots: readonly LedgerSnapshot[], realFees: readonly Fee[]): DerivedFee {
   const account = config.accounts.find((item) => item.id === fee.accountId);
   const snapshot = snapshots.find((item) => item.accountId === fee.accountId);
   if (!account || !snapshot) return fee;
   const childName = config.children.find((child) => child.id === account.child_id)?.name ?? "";
-  const title = fee.id === derivedBalanceFeeId(account.id) ? undefined : fee.title;
-  const organizer = displayNameOf({ account, snapshot, activities: config.activities, childName, title, owner: ownerOf(fee, account, realFees) });
-  return { ...fee, organizer };
+  return { ...fee, organizer: displayNameOf({ account, snapshot, activities: config.activities, childName, ...chargeOf(fee, account, realFees) }) };
 }
 
 /**

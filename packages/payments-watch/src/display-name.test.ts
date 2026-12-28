@@ -139,6 +139,13 @@ describe("displayNameOf", () => {
     expect(displayNameOf(read)).toBe("Edusky");
   });
 
+  it("ignores a saved course that is not a text or that is inherited, and does not stop", () => {
+    const inherited = input({ snapshot: eduskySnapshot({ display: { courses: { "AB12CD34/2026": "Piano" } } }), title: "constructor" });
+    expect(displayNameOf(inherited)).toBe("Example School");
+    const broken = { courses: { "AB12CD34/2026": 42 } } as unknown as LedgerSnapshot["display"];
+    expect(displayNameOf(input({ snapshot: eduskySnapshot({ display: broken }) }))).toBe("Example School");
+  });
+
   it("never uses an agreement number, a payer ID or a child name", () => {
     const owner = realFee({ organizer: "Child One", payerId: null });
     const withOwner = input({ owner, account: edusky("https://edusky.example.org") });
@@ -160,11 +167,10 @@ interface ServiceFixture {
   platform: string;
 }
 
-const noCharge = { title: undefined };
 const FIXTURES: Record<string, ServiceFixture> = {
   activenow: {
-    concrete: { ...input({ account: account(ACCOUNT_ACTIVENOW, "activenow"), snapshot: snapshot(ACCOUNT_ACTIVENOW), activities: [activity("Piano", { account_id: ACCOUNT_ACTIVENOW })] }), ...noCharge },
-    fallback: { ...input({ account: account(ACCOUNT_ACTIVENOW, "activenow"), snapshot: snapshot(ACCOUNT_ACTIVENOW) }), ...noCharge },
+    concrete: input({ account: account(ACCOUNT_ACTIVENOW, "activenow"), snapshot: snapshot(ACCOUNT_ACTIVENOW), activities: [activity("Piano", { account_id: ACCOUNT_ACTIVENOW })], title: undefined }),
+    fallback: input({ account: account(ACCOUNT_ACTIVENOW, "activenow"), snapshot: snapshot(ACCOUNT_ACTIVENOW), title: undefined }),
     name: "Piano",
     platform: "ActiveNow",
   },
@@ -175,8 +181,8 @@ const FIXTURES: Record<string, ServiceFixture> = {
     platform: "Edusky",
   },
   mondo: {
-    concrete: { ...input({ account: account(ACCOUNT_MONDO, "mondo"), snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo" }), owner: realFee({ organizer: "Example Club" }) }), ...noCharge },
-    fallback: { ...input({ account: account(ACCOUNT_MONDO, "mondo"), snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo" }) }), ...noCharge },
+    concrete: input({ account: account(ACCOUNT_MONDO, "mondo"), snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo" }), owner: realFee({ organizer: "Example Club" }), title: undefined }),
+    fallback: input({ account: account(ACCOUNT_MONDO, "mondo"), snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo" }), title: undefined }),
     name: "Example Club",
     platform: "Mondo",
   },

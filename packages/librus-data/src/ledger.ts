@@ -34,7 +34,7 @@ export interface LedgerTransfer {
  */
 export interface LedgerDisplay {
   /** The name of the organizer, only when an existing response holds one. */
-  organizerName?: string | null;
+  organizerName?: string;
   /** The course title for each entry title (Edusky: the agreement number gives the `courseTitle`). */
   courses?: Record<string, string>;
 }
