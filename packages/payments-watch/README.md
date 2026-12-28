@@ -62,6 +62,13 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 - The Dashboard paid table has the columns "Payment date", "Confirmed at" and "Confirmation source". An unknown date shows a dash.
 - Tests: `src/payment-date.test.ts` (with `PAYMENT_DEMO=1` it writes the Dashboard HTML to `/tmp/payment-date.html`). It has a table test over every journal transition and a test that each ledger Service has a payment-date fixture (`src/test-fixtures/payment-date.ts`).
 
+## End-to-end test (#350)
+
+- `src/payment-flow.test.ts` proves the whole flow offline, with in-memory storage and fake HTTP answers (invented files in `src/fixtures/payment-flow/` and `src/test-fixtures/payment-flow.ts`). It runs the real readers of `activities-watch` (a dev dependency only), the scheduled pass with `remindersEnabled` off, `./payment-qr`, a Dashboard Paid, a Paid through the `librus-watch` Telegram router, and a payment that the organizer ledger settles. Then it runs a failed organizer read: the stored payments stay and the export has no QR for that Account.
+- The pass, the confirmations and the export send no request to an organizer. The test counts the fake requests to prove it. It checks that no Telegram message goes out during the pass.
+- The test takes its Services from `LEDGER_SERVICES`. A Service with no entry in `FLOW_SERVICES` fails the test.
+- `PAYMENT_DEMO=1` writes every stage to `/tmp/payment-flow.json`.
+
 ## Notifier
 
 - The port `Notifier.sendPayment(recipient, notice, qr)` takes the Recipient, a `PaymentNotice` (`child`, `fee`, `payment`) and the QR code.
