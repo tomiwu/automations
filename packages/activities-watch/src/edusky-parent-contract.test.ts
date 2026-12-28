@@ -63,7 +63,7 @@ function parentRoutes(overrides: Routes = {}): Routes {
   };
 }
 
-/** The fake parent server. `calls` has each request as a path with its query, after `/core/web/`. */
+/** The fake parent server. `data()` has each data request (`api/...`) as a path with its query, after `/core/web/`. */
 function parentServer(overrides: Routes = {}, now: Date = NOW) {
   const routes = parentRoutes(overrides);
   const calls: string[] = [];
@@ -80,7 +80,7 @@ function parentServer(overrides: Routes = {}, now: Date = NOW) {
     },
   });
   const data = (): string[] => calls.filter((call) => call.startsWith("api/"));
-  return { runtime, calls, data };
+  return { runtime, data };
 }
 
 /** The data requests that are not in the list of the allowed endpoints. */
@@ -116,7 +116,6 @@ describe("the parent session contract: ledger reader", () => {
     const reader = createEduskyLedgerReader(server.runtime, all);
     await reader.read(all[0]!);
     await reader.read(all[1]!);
-    expect(unexpected(server.data(), LEDGER_ENDPOINTS)).toEqual([]);
     expect(server.data()).toEqual(LEDGER_ENDPOINTS);
   });
 
@@ -148,7 +147,6 @@ describe("the parent session contract: diagnostic export", () => {
     const counter = countFetches(server.runtime.fetch);
     const deps = { runtime: { ...server.runtime, fetch: counter.fetch }, storage: readOnlyStorage(config), familyId: FAMILY_ID, counter };
     const result = await eduskyBillingShapeExport(deps, {});
-    expect(unexpected(server.data(), DIAGNOSTIC_ENDPOINTS)).toEqual([]);
     expect(server.data()).toEqual(DIAGNOSTIC_ENDPOINTS);
     expect(result.accounts[0]).toMatchObject({ account: "account 1", authStatus: 200, listStatus: 200, agreementCount: 2, agreementStatus: 200, balanceStatus: 200 });
     expect(JSON.parse(result.accounts[0]!.authShape!).roles).toEqual({ $length: 1, $item: "<text>" });
@@ -196,7 +194,7 @@ describe("the parent session contract: failures through the ledger step", () => 
 });
 
 /** The text of a mock of `common/users/auth` that holds an `agreements` field, for each such mock in the source. */
-export function authMocksWithAgreements(source: string): string[] {
+function authMocksWithAgreements(source: string): string[] {
   const found: string[] = [];
   for (const match of source.matchAll(/common\/users\/auth/g)) {
     const rest = source.slice(match.index);
@@ -211,7 +209,7 @@ function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
-    return /\.ts$/.test(name) && /(\.test\.ts|test-fixtures\.ts|fixtures)/.test(path) ? [path] : [];
+    return /\.ts$/.test(name) && /\.test\.ts$|fixtures/.test(path) ? [path] : [];
   });
 }
 

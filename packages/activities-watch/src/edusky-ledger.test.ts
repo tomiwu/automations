@@ -139,7 +139,7 @@ describe("createEduskyLedgerReader", () => {
     await reader.read(all[0]!);
     await reader.read(all[1]!);
     expect(paths().filter((path) => path.endsWith("oauth/v2/token"))).toHaveLength(1);
-    expect(paths().filter((path) => path.includes("ext/agreements") && !path.includes("ext/agreements/"))).toHaveLength(1);
+    expect(paths().filter((path) => path === "api/ext/agreements")).toHaveLength(1);
     expect(paths().filter((path) => path.includes("users/auth"))).toEqual([]);
     expect(paths().filter((path) => path.includes("ext/agreements/"))).toHaveLength(2);
   });
