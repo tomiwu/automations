@@ -6,20 +6,14 @@ import { describe, expect, it } from "vitest";
 // One Telegram bot token has one webhook (#348). `librus-watch` owns the Kody webhook `telegram`, and Kody has an
 // approved endpoint for that name. `payments-watch` keeps its own webhook declaration, but the owner never mints or
 // registers it: `librus-watch` forwards the `pay:` presses to it. This test fails when a package declares a new
-// webhook, when a permitted one changes, or when the `librus-watch` webhook `telegram` is removed.
+// webhook, or when the `librus-watch` webhook `telegram` is removed. `packages/librus-watch/src/manifest.test.ts`
+// checks the response mode, the verification and the Kody dependency.
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const packagesDir = join(root, "packages");
 
-interface Webhook {
-  name: string;
-  export: string;
-  responseMode?: string;
-  verification?: { type?: string };
-}
-
 interface Manifest {
   exports: Record<string, string>;
-  kody?: { webhooks?: Webhook[]; dependencies?: Record<string, string> };
+  kody?: { webhooks?: Array<{ name: string; export: string }> };
 }
 
 const PERMITTED = [
@@ -39,19 +33,8 @@ describe("Telegram webhook declarations", () => {
     expect(declared).toEqual(PERMITTED);
   });
 
-  it("keeps the librus-watch webhook `telegram` with ack and url-secret verification", () => {
-    const webhook = manifestOf("librus-watch").kody?.webhooks?.find((candidate) => candidate.name === "telegram");
-    expect(webhook).toMatchObject({ export: "./telegram", responseMode: "ack", verification: { type: "url-secret" } });
-  });
-
   it.each(PERMITTED)("$package: the webhook $name points to an export of the package", (permitted) => {
     expect(manifestOf(permitted.package).exports[permitted.export]).toBeDefined();
-  });
-
-  it("declares the Kody dependency of librus-watch on payments-watch, and no build dependency", () => {
-    const manifest = manifestOf("librus-watch") as Manifest & { dependencies?: Record<string, string> };
-    expect(manifest.kody?.dependencies?.["@tomiwu/payments-watch"]).toBe("*");
-    expect(Object.keys(manifest.dependencies ?? {})).not.toContain("@tomiwu/payments-watch");
   });
 });
 

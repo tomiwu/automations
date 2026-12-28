@@ -2,7 +2,7 @@ export { runLibrusWatch, librusTargets } from "./run.ts";
 export type { RunDeps, LibrusTarget } from "./run.ts";
 export { createLibrusSource } from "./source.ts";
 export type { LibrusSourceOptions } from "./source.ts";
-export { CALLBACK_ROUTES, routeTelegramUpdate } from "./telegram-update.ts";
+export { routeTelegramUpdate } from "./telegram-update.ts";
 export { handleTelegramWebhook } from "./telegram-router.ts";
 export type { WebhookDeps } from "./telegram-router.ts";
 export type { TelegramUpdate, UpdateHandlers } from "./telegram-update.ts";
