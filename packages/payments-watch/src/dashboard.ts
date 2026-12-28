@@ -126,7 +126,7 @@ const ROW_HEAD: MessageKey[] = ["dashboard.col.child", "dashboard.col.organizer"
 
 const rowCells = (row: DashboardRow): string[] => [row.child, row.organizer, row.month, row.dueDate || "—", formatAmount(row.amount)];
 
-function decisionForm(context: Context, row: DashboardRow, action: "paid" | "skip"): string {
+function decisionForm(context: Context, row: DashboardRow, action: DecisionAction): string {
   const url = `${context.base}/payments/${encodeURIComponent(row.paymentId)}/${action}`;
   const label = t(context.language, `payment.button.${action}`);
   return `<form method="post" action="${escapeHtml(url)}"><button type="submit">${escapeHtml(label)}</button></form>`;
@@ -211,9 +211,13 @@ async function login(request: Request, context: Context): Promise<Response> {
   return redirect(context.base, "/", cookieHeader(await sessionValue(entry), context.base, SESSION_SECONDS));
 }
 
-const DECISION_PATH = /^\/payments\/([^/]+)\/(paid|skip)$/;
+/** The confirmation actions of the Dashboard (the last part of `/payments/<id>/<action>`) and the decision of each. */
+export const DECISION_ACTIONS = { paid: "paid", skip: "skipped" } as const;
+type DecisionAction = keyof typeof DECISION_ACTIONS;
 
-async function decideKnown(context: Context, paymentId: string, decision: "paid" | "skipped", decidedBy: string): Promise<void> {
+const DECISION_PATH = new RegExp(`^/payments/([^/]+)/(${Object.keys(DECISION_ACTIONS).join("|")})$`);
+
+async function decideKnown(context: Context, paymentId: string, decision: (typeof DECISION_ACTIONS)[DecisionAction], decidedBy: string): Promise<void> {
   const { storage, familyId, now, readJournal = false, journalPrimary = false } = context.deps;
   const fees = await listEffectiveFees(storage, familyId, { journalPrimary: readJournal, now: now() });
   const payment = (await loadDashboardPayments(storage, familyId, fees, readJournal)).find((candidate) => candidate.id === paymentId);
@@ -232,8 +236,7 @@ async function decide(request: Request, context: Context, route: string): Promis
   if (!user) return html(page(context, loginHtml(context, false)));
   const match = DECISION_PATH.exec(route);
   if (!match) return notFound(context);
-  const status = match[2] === "paid" ? "paid" : "skipped";
-  await decideKnown(context, decodeURIComponent(match[1] ?? ""), status, user.user);
+  await decideKnown(context, decodeURIComponent(match[1] ?? ""), DECISION_ACTIONS[match[2] as DecisionAction], user.user);
   return redirect(context.base, "/");
 }
 
