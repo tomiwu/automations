@@ -9,7 +9,7 @@
 #   - It reads <common git dir>/ci-local-records/<SHA>. The header of the record must have the same SHA and the
 #     line `result: GREEN`. A record of a different SHA is not valid. After a sync with origin/main the head SHA
 #     is new: run scripts/ci-local-record.sh on the new SHA, then call the gate again.
-#   - A stamp file of the pre-push hook (ci-local-green) is not a record. The gate does not read it.
+#   - A stamp file of the pre-push hook (pre-push-light-green, the light check) is not a record. The gate does not read it.
 #   - The gate only reads the record. It runs no check, merges nothing and uses no network.
 # Exit code: 0 the merge is allowed, 1 the merge is refused, 2 wrong arguments. It prints the header of the record,
 # never the log.

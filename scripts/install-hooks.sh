@@ -2,7 +2,7 @@
 # Installs the git hooks of this repository (scripts/hooks) for the clone and all its worktrees.
 # It sets core.hooksPath on the common repository config. It does not write into .git/hooks, because that
 # directory does not follow the checkout of a worktree. Run it from a checkout (the main one or a worktree).
-# The hooks are pre-commit (fast checks on the staged changes) and pre-push (the full scripts/ci-local.sh).
+# The hooks are pre-commit (fast checks on the staged changes) and pre-push (the light check: scripts/ci-local.sh --light).
 # It also makes sure that the pre-commit hook has gitleaks: GITLEAKS, gitleaks in PATH, or a cached download
 # of the version of scripts/ci-local.sh. Only this download uses the network. The hooks use no network.
 #   GITLEAKS  gitleaks binary (default: gitleaks in PATH, else the cached download)

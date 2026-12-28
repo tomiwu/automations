@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Pre-push hook: the full scripts/ci-local.sh for each commit that the push sends. A red result stops the push.
-#   - It runs on a normal push and on a force push. A branch delete sends no commit, so ci-local does not run.
-#   - ci-local runs in a temporary checkout of the commit (a detached worktree in TMPDIR). It checks the commit,
-#     not the files of the working directory. The checkout runs its own scripts/ci-local.sh.
-#   - Green cache: one stamp file for each green commit SHA in <common git dir>/ci-local-green. All worktrees of
-#     the clone use it. A second push of the same SHA does not run ci-local again. A red result is not cached.
-# A green full run takes minutes (see CONTRIBUTING.md). Install the hook with: scripts/install-hooks.sh
-# Do not use `git push --no-verify` for this hook.
+# Pre-push hook: scripts/ci-local.sh --light (types, tests, secrets, personal data) for each commit that the push
+# sends, in a temporary checkout of the commit. A red result stops the push. GitHub Actions runs the full CI.
+#   - A branch delete sends no commit, so no check runs.
+#   - Green cache: one stamp file for each green commit SHA in <common git dir>/pre-push-light-green. A red result is
+#     not cached. A light stamp is not a full ci-local result: the hook never writes ci-local-green or ci-local-records.
+# See CONTRIBUTING.md. Install the hook with: scripts/install-hooks.sh. Do not use `git push --no-verify` for this hook.
 set -u
 COMMON="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
-CACHE="$COMMON/ci-local-green"
+CACHE="$COMMON/pre-push-light-green"
 WORK=""
 
 cleanup() {
@@ -24,11 +22,11 @@ pushed_commits() {
   local local_ref local_sha remote_ref remote_sha commit seen=" "
   while read -r local_ref local_sha remote_ref remote_sha; do
     if [[ "$local_sha" =~ ^0+$ ]]; then
-      echo "pre-push: $remote_ref is a delete. ci-local does not run for it." >&2
+      echo "pre-push: $remote_ref is a delete. The light check does not run for it." >&2
       continue
     fi
     if ! commit="$(git rev-parse --verify --quiet "$local_sha^{commit}")"; then
-      echo "pre-push: $local_ref is not a commit. ci-local does not run for it." >&2
+      echo "pre-push: $local_ref is not a commit. The light check does not run for it." >&2
       continue
     fi
     case "$seen" in *" $commit "*) continue ;; esac
@@ -37,8 +35,8 @@ pushed_commits() {
   done
 }
 
-# Runs the ci-local of the commit in a temporary checkout of the commit. The git variables of the hook must not go to it.
-run_ci_local() {
+# Runs the light check of the commit in a temporary checkout of the commit. The git variables of the hook must not go to it.
+run_light() {
   local sha="$1" rc
   WORK="$(mktemp -d)" || return 1
   git worktree add --quiet --detach "$WORK/tree" "$sha" || return 1
@@ -48,7 +46,7 @@ run_ci_local() {
   fi
   (
     unset $(git rev-parse --local-env-vars)
-    cd "$WORK/tree" && bash scripts/ci-local.sh
+    cd "$WORK/tree" && bash scripts/ci-local.sh --light
   ) </dev/null
   rc=$?
   cleanup
@@ -56,21 +54,21 @@ run_ci_local() {
   return "$rc"
 }
 
-# Uses the green cache or runs ci-local. It writes the stamp file of the commit only after a green run.
+# Uses the green cache or runs the light check. It writes the stamp file of the commit only after a green run.
 check_commit() {
   local sha="$1" start
   if [ -f "$CACHE/$sha" ]; then
-    echo "pre-push: $sha is in the green cache. ci-local does not run again."
+    echo "pre-push: $sha is in the light green cache. The light check does not run again."
     return 0
   fi
-  echo "pre-push: the full scripts/ci-local.sh runs on $sha. This takes minutes."
+  echo "pre-push: the light check (scripts/ci-local.sh --light: types, tests, secrets, personal data) runs on $sha."
   start=$(date +%s)
-  if ! run_ci_local "$sha"; then
-    echo "pre-push: FAILED ci-local is red on $sha ($(( $(date +%s) - start ))s). The push was stopped. Correct the failures and push again. --no-verify is not allowed."
+  if ! run_light "$sha"; then
+    echo "pre-push: FAILED the light check is red on $sha ($(( $(date +%s) - start ))s). The push was stopped. Correct the failures and push again. --no-verify is not allowed."
     return 1
   fi
   mkdir -p "$CACHE" && date -u '+%Y-%m-%dT%H:%M:%SZ' > "$CACHE/$sha"
-  echo "pre-push: ci-local is green on $sha ($(( $(date +%s) - start ))s)"
+  echo "pre-push: the light check is green on $sha ($(( $(date +%s) - start ))s)"
 }
 
 COMMITS="$(pushed_commits)"

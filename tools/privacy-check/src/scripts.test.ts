@@ -437,7 +437,7 @@ describe("scripts/install-hooks.sh", () => {
 describe("scripts/ci-local.sh and scripts/check.sh", () => {
   it("run the same privacy check", () => {
     const ciLocal = readFileSync(join(root, "scripts", "ci-local.sh"), "utf8");
-    expect(ciLocal).toMatch(/^step "privacy[^"]*" privacy privacy$/m);
+    expect(ciLocal).toMatch(/^group_privacy\(\) \{ step "privacy[^"]*" privacy privacy; \}$/m);
     expect(ciLocal).toContain("tools/privacy-check/src/cli.ts --tree");
     expect(readFileSync(join(root, "scripts", "check.sh"), "utf8")).toContain("step privacy npm run --silent privacy");
     const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
