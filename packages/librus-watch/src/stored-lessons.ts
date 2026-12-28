@@ -1,6 +1,7 @@
 import { addDays, localDate, type FetchCount } from "@automations/shared";
 import { projectHeads, type JournalEvent, type StreamState } from "@automations/librus-data";
 import { checkChildId, checkKeys, inputObject, MAX_DAYS, pickTarget, withFetches, type ExportDeps } from "./exports.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { checkDay, rangeEnd } from "./events.ts";
 import { lessonRecords, type HomeworkNote, type TestNote } from "./lessons.ts";
 import { librusTargets } from "./run.ts";
@@ -149,7 +150,7 @@ function checkOf(heads: JournalEvent[]): Pick<StoredLessonsExport, "lastSavedAt"
  */
 export async function storedLessonsExport(deps: ExportDeps, input: unknown = {}): Promise<StoredLessonsExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
-  checkKeys(object, ["childId", "from", "to"]);
+  checkKeys(object, INPUT_KEYS["./stored-lessons"]);
   const childId = checkChildId(object.childId);
   const config = await deps.storage.loadConfig(deps.familyId);
   const { child } = pickTarget(librusTargets(config).targets, childId);

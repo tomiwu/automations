@@ -14,6 +14,7 @@ import {
   responseSkeleton,
 } from "./activenow-billing-redact.ts";
 import { checkKeys, inputObject } from "./exports.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { createHttp, type Http } from "./http.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
 import type { StorageAdapter } from "@automations/librus-data";
@@ -333,7 +334,7 @@ function freshSharedState(): SharedProbeState {
 
 /** Read-only probe of the ActiveNow billing page shape. It takes no input. */
 export async function activenowBillingShapeExport(deps: BillingShapeDeps, input: unknown = {}): Promise<BillingShapeExport> {
-  checkKeys(inputObject(input), []);
+  checkKeys(inputObject(input), INPUT_KEYS["./activenow-billing-shape"]);
   const config = await deps.storage.loadConfig(deps.familyId);
   const targets = activityTargets(config).targets.filter((target) => target.account.service === "activenow");
   const shared = freshSharedState();

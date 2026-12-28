@@ -85,6 +85,9 @@ Builds ZBP payment QR codes for the Fees of the Organizers. The bot never pays (
 
 ## Entry files and Kody job
 
+Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS` lists the keys, one input type for each export). The JSDoc of the default function of each entry file states the same contract (`Input: none` or `Input: { ... }`), because Kody `search` shows only that JSDoc. `childId` is the UUID of a Child from the `./children` export of `@tomiwu/librus-watch`, never a child name. `./app` takes a `Request` and `./telegram-update` takes a Telegram update, so they have no key list (`OPEN_INPUT`). An unknown key gives `Unknown input key(s): <keys>. Permitted keys: <keys>.` (or `Permitted keys: none.`). A `childId` that is not in the config gives an error that says `childId` must be the UUID from `./children`. The error does not repeat the value. `tools/dev-checks/src/export-contracts.test.ts` fails when an entry has no contract, has an untyped `input: unknown`, or lists other keys than `INPUT_KEYS`.
+
+
 - `runPaymentsWatch` runs the Payment engine with a `FeeSource`, then delivers the Outbox to the Recipients. It gives the failure texts.
 - `./scheduled` (`src/entry/scheduled.ts`) is the job `scheduled-check`. It runs twice a day at 05:00 and 13:00 UTC (cron is in UTC), shortly after the ledger step of `activities-watch` (04:30 and 12:30 UTC). It takes no input and rejects when a step failed.
 - `./configure` (`src/entry/configure.ts`) takes `{ supabaseUrl, familyId, credentialKey, dashboardReadJournal?, paymentPhotos?, remindersEnabled? }`. Only the owner calls it. `dashboardReadJournal` switches the Dashboard to the Journal (default `false`, the table).

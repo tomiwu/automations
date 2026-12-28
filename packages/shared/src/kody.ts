@@ -1,6 +1,7 @@
 import { credential, packageContext, packageStorage } from "kody:runtime";
 import type { FetchFn, LogLevel, Runtime } from "./runtime.ts";
 import type { TokenSource } from "./telegram-api.ts";
+import { DEPLOYMENT_CONFIG_KEYS, permittedKeysText } from "./input-keys.ts";
 
 /**
  * The names that `kody:runtime` really exports (seen on Kody on 2026-10-22).
@@ -97,12 +98,12 @@ export interface DeploymentConfig {
 
 export const DEPLOYMENT_CONFIG_KEY = "deployment-config";
 
-const CONFIG_KEYS = new Set(["supabaseUrl", "familyId", "credentialKey", "activenowCacheHours", "fetchReserve", "paymentPhotos", "dashboardReadJournal", "remindersEnabled"]);
+const CONFIG_KEYS: ReadonlySet<string> = new Set(DEPLOYMENT_CONFIG_KEYS);
 
 function configObject(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("The config must be an object.");
   const extra = Object.keys(raw).filter((key) => !CONFIG_KEYS.has(key));
-  if (extra.length > 0) throw new Error(`Unknown config keys: ${extra.join(", ")}`);
+  if (extra.length > 0) throw new Error(`Unknown config keys: ${extra.join(", ")}. ${permittedKeysText(DEPLOYMENT_CONFIG_KEYS)}`);
   return raw as Record<string, unknown>;
 }
 

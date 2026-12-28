@@ -1,6 +1,9 @@
-import { LANGUAGES, type Language } from "@automations/shared";
+import { LANGUAGES, UNKNOWN_CHILD_MESSAGE, unknownKeysMessage, type Language } from "@automations/shared";
 import { createAfterSchool } from "./after-school.ts";
 import { collectSessions, type CollectDeps, type SessionsResult } from "./collect-sessions.ts";
+import { INPUT_KEYS, type AfterSchoolInput } from "./input-contracts.ts";
+
+export type { AfterSchoolInput } from "./input-contracts.ts";
 
 export const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -11,19 +14,13 @@ export function inputObject(input: unknown): Record<string, unknown> {
 
 export function checkKeys(object: Record<string, unknown>, allowed: readonly string[]): void {
   const unknown = Object.keys(object).filter((key) => !allowed.includes(key));
-  if (unknown.length > 0) throw new Error(`Unknown input key(s): ${unknown.join(", ")}.`);
+  if (unknown.length > 0) throw new Error(unknownKeysMessage(unknown, allowed));
 }
 
 /** Read-only export: every Session of every Child for the next 14 days, ordered by start. It takes no input. */
 export async function sessionsExport(deps: CollectDeps, input: unknown = {}): Promise<SessionsResult> {
-  checkKeys(inputObject(input), []);
+  checkKeys(inputObject(input), INPUT_KEYS["./sessions"]);
   return collectSessions(deps);
-}
-
-export interface AfterSchoolInput {
-  childId: string;
-  day: string;
-  language?: Language;
 }
 
 function checkLanguage(language: unknown): Language | undefined {
@@ -39,7 +36,7 @@ function checkText(value: unknown, pattern: RegExp, message: string): string {
 
 export function parseAfterSchoolInput(input: unknown): AfterSchoolInput {
   const object = inputObject(input);
-  checkKeys(object, ["childId", "day", "language"]);
+  checkKeys(object, INPUT_KEYS["./after-school"]);
   return {
     childId: checkText(object.childId, /./, "childId must be a text."),
     day: checkText(object.day, DAY_PATTERN, "day must be YYYY-MM-DD."),
@@ -52,7 +49,7 @@ export async function afterSchoolExport(deps: CollectDeps, input: unknown): Prom
   const { childId, day, language } = parseAfterSchoolInput(input);
   const config = await deps.storage.loadConfig(deps.familyId);
   const child = config.children.find((candidate) => candidate.id === childId);
-  if (!child) throw new Error(`Unknown child: ${childId}.`);
+  if (!child) throw new Error(UNKNOWN_CHILD_MESSAGE);
   const text = await createAfterSchool(deps)(child, day, language ?? config.family.default_language);
   return { text };
 }

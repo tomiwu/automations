@@ -20,6 +20,7 @@ export type {
   Service,
 } from "./config.ts";
 export { hasNoInput } from "./no-input.ts";
+export { DEPLOYMENT_CONFIG_KEYS, permittedKeysText, UNKNOWN_CHILD_MESSAGE, unknownKeysMessage } from "./input-keys.ts";
 export { addDays, localDate, localTime, weekdayOf, zonedParts } from "./time.ts";
 export type { ZonedParts } from "./time.ts";
 export { activitiesOn, nextOccurrence, parseTime, runsOn } from "./schedule.ts";

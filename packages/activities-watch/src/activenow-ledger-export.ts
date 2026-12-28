@@ -4,6 +4,7 @@ import { withFetches } from "@tomiwu/librus-watch";
 import { ledgerFailureOutcome, readActiveNowLedger } from "./activenow-ledger.ts";
 import { loginOf, messageOf } from "./activenow-source.ts";
 import { checkKeys, inputObject } from "./exports.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { createHttp } from "./http.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
 
@@ -107,7 +108,7 @@ export async function activenowLedgerExport(
   input: unknown = {},
 ): Promise<ActivenowLedgerExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
-  checkKeys(object, ["monthsBack"]);
+  checkKeys(object, INPUT_KEYS["./activenow-ledger"]);
   const monthsBack = resolveMonthsBack(object.monthsBack);
   const config = await deps.storage.loadConfig(deps.familyId);
   const today = localDate(deps.runtime.now(), config.family.timezone);

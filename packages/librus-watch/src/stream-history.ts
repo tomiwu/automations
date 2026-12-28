@@ -1,5 +1,6 @@
 import type { FetchCount } from "@automations/shared";
 import { projectStream } from "@automations/librus-data";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { checkKeys, inputObject, withFetches, type ExportDeps } from "./exports.ts";
 
 const MAX_STREAM_LENGTH = 300;
@@ -29,7 +30,7 @@ function checkStream(stream: unknown): string {
 /** Read-only export: the Journal events of one stream, oldest first, and the state they give. It reads Supabase only (1 fetch). */
 export async function streamHistoryExport(deps: ExportDeps, input: unknown = {}): Promise<StreamHistoryExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
-  checkKeys(object, ["stream"]);
+  checkKeys(object, INPUT_KEYS["./stream-history"]);
   const stream = checkStream(object.stream);
   const events = (await deps.storage.listEvents(deps.familyId, { streams: [stream] })).sort((a, b) => a.seq - b.seq);
   const head = events.length > 0 ? projectStream(events) : null;

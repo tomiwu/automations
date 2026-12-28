@@ -57,8 +57,8 @@ describe("scheduled entry", () => {
   });
 
   it("rejects input", async () => {
-    await expect(scheduled({ a: 1 })).rejects.toThrow("This export takes no input.");
-    await expect(scheduled(null)).rejects.toThrow("This export takes no input.");
+    await expect(scheduled({ a: 1 } as never)).rejects.toThrow("Unknown input key(s): a. Permitted keys: none.");
+    await expect(scheduled(null as never)).rejects.toThrow("Input must be an object.");
   });
 
   it("runs the pass and delivers the Notification", async () => {

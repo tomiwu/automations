@@ -5,6 +5,7 @@ import { LABEL_ALLOWLIST, bodySkeleton, redactUrl } from "./activenow-billing-re
 import { errorStatus, isBlockError, trackLastUrl, withFetches, type FetchDeps } from "./billing-probe-common.ts";
 import { answerSkeleton } from "./billing-redact-json.ts";
 import { checkKeys, inputObject } from "./exports.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { createHttp, type Http } from "./http.ts";
 import { childOf, loginPage } from "./mondo-source.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
@@ -254,7 +255,7 @@ async function probeLabelled(deps: FetchDeps, target: ActivityTarget, label: str
 
 /** Read-only probe of the Mondo billing page shape. It takes no input. */
 export async function mondoBillingShapeExport(deps: MondoBillingDeps, input: unknown = {}): Promise<MondoBillingExport> {
-  checkKeys(inputObject(input), []);
+  checkKeys(inputObject(input), INPUT_KEYS["./mondo-billing-shape"]);
   const config = await deps.storage.loadConfig(deps.familyId);
   const targets = activityTargets(config).targets.filter((target) => target.account.service === "mondo");
   const accounts: MondoBillingAccount[] = [];

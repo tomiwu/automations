@@ -1,7 +1,8 @@
-import { formatFetchCount, localDate, type Account, type FetchCount, type FetchCounter, type Runtime } from "@automations/shared";
+import { formatFetchCount, localDate, UNKNOWN_CHILD_MESSAGE, unknownKeysMessage, type Account, type FetchCount, type FetchCounter, type Runtime } from "@automations/shared";
 import type { StorageAdapter } from "@automations/librus-data";
 import { checkDay, checkSince, sortEvents, toEvent, type CalendarEvent } from "./events.ts";
 import { readCalendar, type CalendarResult } from "./calendar.ts";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { nameOptionsFor, type NameStore } from "./names-cache.ts";
 import { readLessons, type LessonsResult } from "./lessons.ts";
 import { librusTargets, type LibrusTarget } from "./run.ts";
@@ -43,7 +44,7 @@ export function inputObject(input: unknown): Record<string, unknown> {
 
 export function checkKeys(object: Record<string, unknown>, allowed: readonly string[]): void {
   const unknown = Object.keys(object).filter((key) => !allowed.includes(key));
-  if (unknown.length > 0) throw new Error(`Unknown input key(s): ${unknown.join(", ")}.`);
+  if (unknown.length > 0) throw new Error(unknownKeysMessage(unknown, allowed));
 }
 
 export function checkChildId(childId: unknown): string | undefined {
@@ -69,7 +70,7 @@ export function parseExportInput(input: unknown, allowed: readonly ("childId" | 
 export function pickTarget(targets: readonly LibrusTarget[], childId: string | undefined): LibrusTarget {
   if (childId === undefined) return onlyTarget(targets);
   const target = targets.find((candidate) => candidate.child.id === childId);
-  if (!target) throw new Error(`Unknown child: ${childId}.`);
+  if (!target) throw new Error(UNKNOWN_CHILD_MESSAGE);
   return target;
 }
 
@@ -77,7 +78,7 @@ function onlyTarget(targets: readonly LibrusTarget[]): LibrusTarget {
   const [target] = targets;
   if (!target) throw new Error("No Librus Account in the config.");
   if (targets.some((other) => other.child.id !== target.child.id)) {
-    throw new Error("The Family has more than one Child with Librus. Give childId.");
+    throw new Error("The Family has more than one Child with Librus. Give childId, the UUID of a Child from ./children.");
   }
   return target;
 }
@@ -107,7 +108,7 @@ export interface UpcomingExport {
 
 /** Read-only export: upcoming homework and tests of one Child, each with the first Lesson of its subject that day. */
 export async function upcomingExport(deps: ExportDeps, input: unknown = {}): Promise<UpcomingExport & { fetches?: FetchCount }> {
-  const { childId, days } = parseExportInput(input, ["childId", "days"]);
+  const { childId, days } = parseExportInput(input, INPUT_KEYS["./upcoming"]);
   const { target, source, timezone } = await openTarget(deps, childId);
   const from = localDate(deps.runtime.now(), timezone);
   const { entries, to, timetableOk } = await upcoming(source, { child: target.child, from, days });
@@ -122,7 +123,7 @@ export interface LessonsExport extends LessonsResult {
 
 /** Read-only export: the Lessons of one Child for the next 14 days. */
 export async function lessonsExport(deps: ExportDeps, input: unknown = {}): Promise<LessonsExport & { fetches?: FetchCount }> {
-  const { childId } = parseExportInput(input, ["childId"]);
+  const { childId } = parseExportInput(input, INPUT_KEYS["./lessons"]);
   const { target, source, timezone } = await openTarget(deps, childId);
   const result = await readLessons(source, target.child);
   return withFetches(deps, { childId: target.child.id, child: target.child.name, timezone, ...result });
@@ -139,7 +140,7 @@ export interface CalendarExport extends CalendarResult {
  * with one Librus login. It replaces a `lessons` call plus an `upcoming` call.
  */
 export async function calendarExport(deps: ExportDeps, input: unknown = {}): Promise<CalendarExport & { fetches?: FetchCount }> {
-  const { childId } = parseExportInput(input, ["childId"]);
+  const { childId } = parseExportInput(input, INPUT_KEYS["./calendar"]);
   const { target, source, timezone } = await openTarget(deps, childId);
   const result = await readCalendar(source, target.child, localDate(deps.runtime.now(), timezone));
   return withFetches(deps, { childId: target.child.id, child: target.child.name, timezone, ...result });
@@ -151,7 +152,7 @@ export interface ChildrenExport {
 
 /** Read-only export: every Child of the Family, so a calendar agent finds the calendars. */
 export async function childrenExport(deps: ExportDeps, input: unknown = {}): Promise<ChildrenExport & { fetches?: FetchCount }> {
-  checkKeys(inputObject(input), []);
+  checkKeys(inputObject(input), INPUT_KEYS["./children"]);
   const config = await deps.storage.loadConfig(deps.familyId);
   return withFetches(deps, { children: config.children.map(({ id, name, calendar_id }) => ({ id, name, calendar_id })) });
 }
@@ -171,7 +172,7 @@ export interface EventsExport {
  */
 export async function eventsExport(deps: ExportDeps, input: unknown = {}): Promise<EventsExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
-  checkKeys(object, ["childId", "from", "to", "since"]);
+  checkKeys(object, INPUT_KEYS["./events"]);
   const childId = checkChildId(object.childId);
   const from = checkDay("from", object.from);
   const to = checkDay("to", object.to);

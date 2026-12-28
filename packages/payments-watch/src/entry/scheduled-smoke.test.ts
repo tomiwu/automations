@@ -34,7 +34,7 @@ describe("scheduled-smoke entry", () => {
   });
 
   it("rejects input", async () => {
-    await expect(scheduledSmoke({ month: "2026-12" })).rejects.toThrow("This export takes no input.");
+    await expect(scheduledSmoke({ month: "2026-12" } as never)).rejects.toThrow("Unknown input key(s): month. Permitted keys: none.");
   });
 
   it("rejects when two scheduled-check runs failed in a row", async () => {

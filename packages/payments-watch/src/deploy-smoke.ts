@@ -1,6 +1,7 @@
 import type { Fee } from "@automations/librus-data";
 import { localDate } from "@automations/shared";
 import { checkKeys, inputObject, withFetches, type ExportDeps } from "@tomiwu/librus-watch";
+import { INPUT_KEYS } from "./input-contracts.ts";
 import { consecutiveScheduledFailures, readScheduledOutcomes } from "./scheduled-outcomes.ts";
 import { storedPaymentsExport } from "./stored-payments.ts";
 import type { CounterStore } from "./organizer-cancel.ts";
@@ -85,7 +86,7 @@ export async function deploySmokeExport(
   input: unknown = {},
 ): Promise<DeploySmokeExport & { fetches?: { total: number; hosts: Record<string, number> } }> {
   const object = inputObject(input);
-  checkKeys(object, ["month"]);
+  checkKeys(object, INPUT_KEYS["./deploy-smoke"]);
   const fees = await deps.storage.listFees(deps.familyId);
   const enabled = fees.filter((fee) => fee.enabled);
   const enabledChildIds = childrenWithEnabledFees(fees);
