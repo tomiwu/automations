@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <h1>Rozliczenia</h1>
+  <div data-controller="client-panel-page-settlements">
+    <div class="group flex items-center gap-4 border border-grey-200 [&.danger]:border-red rounded-xl p-4 danger">
+      <h3 class="font-semibold">Zaległość 150 zł</h3>
+    </div>
+    <div data-client-panel-page-settlements-target="table">
+      <div class="flex flex-col">
+        <div class="hidden desktop:flex w-full pb-2 label">
+          <div>Data</div><div>Tytuł</div><div>Kwota</div>
+        </div>
+        <div class="hidden desktop:flex items-start">
+          <div class="w-24 flex-none">1 grudnia 2026</div>
+          <div class="flex-1">Example Dance December</div>
+          <div class="w-24 flex-none"><div class="group w-fit rounded-full px-3 py-1 [&.red]:bg-red-light [&.green]:bg-green-light red "><div><p>-150 zł</p></div></div></div>
+        </div>
+        <div class="desktop:hidden border rounded-xl p-3">
+          <div>Example Dance December</div>
+          <div class="whitespace-nowrap font-semibold text-red-dark">-150 zł</div>
+          <div>1 grudnia 2026</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
