@@ -1,6 +1,16 @@
-import { createMemoryStorage } from "@automations/librus-data";
-import type { Config } from "@automations/shared";
+import { readFileSync } from "node:fs";
+import { createMemoryStorage, type JournalEvent } from "@automations/librus-data";
+import { fakeRuntime, type Account, type Config } from "@automations/shared";
+import { handleTelegramWebhook } from "@tomiwu/librus-watch";
 import { describe, expect, it } from "vitest";
+import { loadDashboardPayments } from "./dashboard-source.ts";
+import { listEffectiveFees } from "./effective-fees.ts";
+import { createConfigFeeSource } from "./fee-source.ts";
+import { prepareLedgerPass } from "./ledger-pass.ts";
+import { LEDGER_SERVICES } from "./ledger-view.ts";
+import { runPaymentsWatch } from "./run.ts";
+import { account, config as ledgerConfig, NOW, seedLedger } from "./test-fixtures/ledger.ts";
+import { UNPAID_LEDGER_FIXTURES } from "./test-fixtures/dashboard-derived.ts";
 import { handleTelegramUpdate, type UpdateDeps } from "./telegram-update.ts";
 import type { TelegramParams } from "./notifier.ts";
 
@@ -117,5 +127,84 @@ describe("handleTelegramUpdate", () => {
     const { deps, calls, paymentId } = await setup();
     await handleTelegramUpdate(deps, press(`pay:${paymentId}:paid`, { message: { message_id: 7, chat: { id: 1000001 } } }));
     expect(calls[1]?.params.caption).toBeTypeOf("string");
+  });
+});
+
+// The whole loop of #348: the librus-watch webhook router forwards the press to this handler. The Payment is
+// derived from a saved ledger: there is no Fee row, and reminders are off.
+const DECISIONS = [["paid", "paid"], ["skip", "skipped"]] as const;
+const OTHER_RECIPIENT = "1000002";
+const STRANGER = "2000009";
+
+async function derivedSetup(service: string) {
+  const fixture = UNPAID_LEDGER_FIXTURES[service]!;
+  const base = ledgerConfig([account(fixture.accountId, fixture.snapshot.service as Account["service"])]);
+  const withOther: Config = {
+    ...base,
+    recipients: [...base.recipients, { id: "r2", family_id: FAMILY_ID, telegram_chat_id: OTHER_RECIPIENT, language: "en", child_ids: [] }],
+  };
+  const storage = createMemoryStorage({ configs: [withOther], now: () => NOW });
+  await seedLedger(storage, { accountId: fixture.accountId, snapshot: fixture.snapshot });
+  const runtime = fakeRuntime({ now: NOW });
+  const ledger = await prepareLedgerPass({ runtime, storage, familyId: FAMILY_ID, remindersEnabled: false, journalPrimary: true, fallback: createConfigFeeSource() });
+  const messenger = { send: async () => Promise.reject(new Error("send with reminders off")) };
+  const failures = await runPaymentsWatch({
+    runtime, storage, messenger, familyId: FAMILY_ID, source: ledger.source, derivedFees: ledger.derivedFees, journalPrimary: true, remindersEnabled: false,
+  });
+  expect(failures).toEqual([]);
+  const fees = await listEffectiveFees(storage, FAMILY_ID, { journalPrimary: true, now: NOW });
+  const paymentId = (await loadDashboardPayments(storage, FAMILY_ID, fees, true)).find((payment) => payment.amount === fixture.amount)!.id;
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const deps: UpdateDeps = {
+    callback: { familyId: FAMILY_ID, storage, journalPrimary: true, client: { call: async (method) => void calls.push(method) } },
+    log: (message) => logs.push(message),
+  };
+  const webhook = { forwardPayment: (update: unknown) => handleTelegramUpdate(deps, update), log: (message: string) => logs.push(message) };
+  const send = (update: unknown) => handleTelegramWebhook(webhook, { webhook: { name: "telegram" }, request: { json: update } });
+  const heads = (): Promise<JournalEvent[]> => storage.listHeads(FAMILY_ID, { kinds: ["payment"] });
+  const events = (): Promise<JournalEvent[]> => storage.listEvents(FAMILY_ID, { kinds: ["payment"] });
+  return { send, heads, events, calls, logs, paymentId, fixture };
+}
+
+describe("the actions of the payment buttons", () => {
+  it("are exactly the actions that this test presses with an unauthorized chat", () => {
+    const source = readFileSync(new URL("./notifier.ts", import.meta.url), "utf8");
+    const actions = [...source.matchAll(/callback_data: `pay:\$\{payment\.id\}:(\w+)`/g)].map((match) => match[1]);
+    expect(actions.sort()).toEqual(DECISIONS.map(([action]) => action).sort());
+  });
+});
+
+const buttonPress = (paymentId: string, action: string, chatId: number) =>
+  press(`pay:${paymentId}:${action}`, { message: { message_id: 7, caption: "Example caption", chat: { id: chatId } } });
+
+describe.each(LEDGER_SERVICES.map((service) => [service]))("%s payment with no Fee row, through the librus-watch webhook", (service) => {
+  it.each(DECISIONS)("stores %s once, and a second press changes nothing", async (action, status) => {
+    const { send, heads, events, calls, paymentId } = await derivedSetup(service);
+    expect((await heads()).map((head) => head.payload.status)).toEqual(["pending"]);
+    await send(buttonPress(paymentId, action, 1000001));
+    expect((await heads()).map((head) => head.payload)).toEqual([expect.objectContaining({ status, decidedBy: "1000001", confirmationSource: "parent_telegram" })]);
+    const stored = await events();
+    await send(buttonPress(paymentId, action, 1000001));
+    await send(buttonPress(paymentId, action === "paid" ? "skip" : "paid", 1000001));
+    expect(await events()).toEqual(stored);
+    expect(calls.slice(0, 2)).toEqual(["answerCallbackQuery", "editMessageCaption"]);
+  });
+
+  it.each(DECISIONS)("rejects %s from a chat that is not a Recipient of the Child", async (action) => {
+    const { send, events, calls, paymentId } = await derivedSetup(service);
+    const before = await events();
+    for (const chat of [Number(OTHER_RECIPIENT), Number(STRANGER)]) await send(buttonPress(paymentId, action, chat));
+    expect(await events()).toEqual(before);
+    expect(calls).toEqual(["answerCallbackQuery", "answerCallbackQuery"]);
+  });
+
+  it("leaves a non-payment update in librus-watch: no decision, no Telegram call", async () => {
+    const { send, events, calls, logs } = await derivedSetup(service);
+    const before = await events();
+    await send({ update_id: 9, message: { text: "hello", chat: { id: 1000001 } } });
+    expect(await events()).toEqual(before);
+    expect(calls).toEqual([]);
+    expect(logs).toEqual(["Update ignored: it is not a payment callback."]);
   });
 });

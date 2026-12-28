@@ -123,7 +123,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 - The Kody webhook `telegram-update` (`./telegram-update`, `src/entry/telegram-update.ts`) receives the Telegram updates. It uses `responseMode` `ack` and `url-secret` verification.
 - `routeTelegramUpdate` sends a `pay:` callback to `handlePaymentCallback`. The `callback_query` gives the id, the data, the chat ID, the message ID and the caption. A callback without a message changes nothing. Any other update is ignored and logged.
 - The reply goes through `@tomiwu/telegram` with the secret `TELEGRAM_BOT_TOKEN`.
-- The code does not register the webhook with Telegram. The owner calls `setWebhook` by hand with the webhook URL.
+- The code does not register the webhook with Telegram. The bot has one webhook: the `librus-watch` webhook `telegram` (#348) forwards each `pay:` update unchanged to `./telegram-update`. Do not mint or register the `telegram-update` webhook of this package. This package stays the only writer of Payment decisions. Activation steps: see the README of `librus-watch`.
 
 ## Saved ledgers (#309)
 

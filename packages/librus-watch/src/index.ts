@@ -3,6 +3,8 @@ export type { RunDeps, LibrusTarget } from "./run.ts";
 export { createLibrusSource } from "./source.ts";
 export type { LibrusSourceOptions } from "./source.ts";
 export { routeTelegramUpdate } from "./telegram-update.ts";
+export { handleTelegramWebhook } from "./telegram-router.ts";
+export type { WebhookDeps } from "./telegram-router.ts";
 export type { TelegramUpdate, UpdateHandlers } from "./telegram-update.ts";
 export { deliverPending, splitForTelegram } from "./deliver.ts";
 export type { Messenger } from "./deliver.ts";

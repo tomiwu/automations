@@ -62,7 +62,7 @@ A database leak alone gives only ciphertext. A package config leak alone gives a
 | librus-watch `scheduled-check` | `30 4,12 * * *` | New Librus items to Telegram |
 | activities-watch `scheduled-check` | `30 4,12 * * *` | Cancelled or moved after-school classes to Telegram |
 | payments-watch `scheduled-check` | `0 8 * * *` | Due fees to Telegram with a ZBP QR code |
-| payments-watch webhook `telegram-update` | Owner taps Paid / Skip | Marks the fee in Supabase |
+| librus-watch webhook `telegram` | Owner taps Paid / Skip | Forwards the `pay:` press to payments-watch, which marks the fee in Supabase |
 | payments-watch app (dashboard) | Owner opens it and logs in | Shows fees and payments |
 
 Kody reads the cron expressions in UTC. The jobs set no cron time zone. The table shows the local time in Warsaw:
@@ -131,6 +131,6 @@ Routines only read from Kody. The Owner hears only about changes or failures. Th
 
 | Item | Status |
 | --- | --- |
-| Telegram webhook for payments buttons (mint `telegram-update` and `setWebhook`) | **to confirm** |
+| Telegram webhook for payments buttons (use the `librus-watch` webhook `telegram`; see its README) | **to confirm** |
 | Allow `SUPABASE_KEY` for payments-watch (dashboard) | **to confirm** |
 | Legacy Kody secrets to delete (Owner) | open |

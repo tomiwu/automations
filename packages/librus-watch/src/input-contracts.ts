@@ -48,6 +48,9 @@ export interface StreamHistoryInput {
 /** `./configure`. The deployment config of the package. */
 export type ConfigureInput = DeploymentConfig;
 
+/** `./telegram`. A Telegram update object or the webhook envelope. The code reads it as a record and checks no key list. */
+export type TelegramWebhookInput = Record<string, unknown>;
+
 /** The keys that each export accepts. An empty list means: no input. */
 export const INPUT_KEYS = {
   "./scheduled": [],
@@ -60,3 +63,6 @@ export const INPUT_KEYS = {
   "./stream-history": ["stream"],
   "./configure": DEPLOYMENT_CONFIG_KEYS,
 } as const satisfies Record<string, readonly string[]>;
+
+/** The exports that take no key list: a Telegram update (`./telegram`). */
+export const OPEN_INPUT = ["./telegram"] as const;

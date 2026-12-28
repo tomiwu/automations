@@ -16,4 +16,12 @@ describe("Kody manifest of librus-watch", () => {
       "telegram-bot": ["telegram-bot", "url", "publisher"],
     });
   });
+
+  it("declares the webhook telegram (ack, url-secret) and the Kody dependency on payments-watch, which the entry imports", () => {
+    const manifest = staged.manifest as { dependencies?: Record<string, string>; kody: { webhooks?: unknown; dependencies?: Record<string, string> } };
+    const { kody } = manifest;
+    expect(kody.webhooks).toEqual([{ name: "telegram", export: "./telegram", responseMode: "ack", verification: { type: "url-secret" } }]);
+    expect(kody.dependencies?.["@tomiwu/payments-watch"]).toBe("*");
+    expect(Object.keys(manifest.dependencies ?? {})).not.toContain("@tomiwu/payments-watch");
+  });
 });
