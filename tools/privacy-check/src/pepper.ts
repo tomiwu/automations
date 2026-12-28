@@ -1,7 +1,7 @@
 // Finds the pepper of the private word hashes (PRIVACY_PEPPER). It never prints the value.
 // Order: the environment, the file of PRIVACY_PEPPER_FILE, then for each checkout (the checked repository,
 // then the extra directories, for example the current directory) the `.env` of the checkout and the `.env` of
-// the main checkout of its clone (a worktree, the pre-push checkout and scripts/ci-local.sh have no `.env`).
+// the main checkout of its clone (a worktree, the temporary checkout of the pre-push hook and scripts/ci-local.sh have no `.env`).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

@@ -3,6 +3,8 @@
 #
 # Usage:
 #   scripts/ci-local.sh [--out FILE.md] [--host-node]   run all local steps (from the repository root of a checkout)
+#   scripts/ci-local.sh --light [--out FILE.md] [--host-node]
+#                                                       run only the light steps of the pre-push hook (see below)
 #   scripts/ci-local.sh --check-parity                  only check that every workflow step has a local step
 #
 # Jobs and their local steps:
@@ -17,6 +19,15 @@
 #   deploy-kody.yml    tools/kody-stage/stage.mjs for each package of the matrix (the Kody API steps are SKIP)
 #   sandbox-image.yml  podman build of the sandbox Containerfile and the smoke test, only when the branch changes a
 #                      file of its `paths` filter (like the pull_request trigger), or with CI_LOCAL_SANDBOX_IMAGE=1
+#
+# Light mode (--light, used by scripts/hooks/pre-push): only four groups of checks, with the same step functions as the
+# full run. Preparation (Node, npm ci) comes first. It needs no Podman and it does not run CRAP, coverage, SQL tests,
+# migrations, kody-stage, the sandbox image, the parity check or actionlint. A light run is not a full run: its
+# report says `--light`, and no script may use it for the merge gate (ci-local-record.sh runs the full mode).
+#   Types          npm run typecheck
+#   Tests          npm run check:ledger-fixtures, npm test
+#   Secrets        gitleaks (full history of the checkout), deny-list
+#   Personal data  tools/privacy-check on the tree and on the diff
 #
 # Environment:
 #   CI_LOCAL_MIN_FREE_GB  stop when less disk is free (default 6)
@@ -84,11 +95,12 @@ check_parity() {
 
 if [ "${1:-}" = "--check-parity" ]; then check_parity; exit $?; fi
 
-OUT=""; HOST_NODE=0
+OUT=""; HOST_NODE=0; LIGHT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
     --host-node) HOST_NODE=1; shift ;;
+    --light) LIGHT=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -100,7 +112,7 @@ cleanup() { [ -n "$PG" ] && podman rm -f "$PG" >/dev/null 2>&1; rm -rf "$LOG" "$
 trap cleanup EXIT
 
 free_gb() { df -Pk "$ROOT" | awk 'NR==2 {print int($4/1048576)}'; }
-MIN_FREE="${CI_LOCAL_MIN_FREE_GB:-6}"
+MIN_FREE="${CI_LOCAL_MIN_FREE_GB:-$([ "$LIGHT" = 1 ] && echo 2 || echo 6)}"
 if [ "$(free_gb)" -lt "$MIN_FREE" ]; then echo "DISK FAIL: $(free_gb) GB free, need $MIN_FREE GB. Nothing was run."; exit 3; fi
 
 # Node of the CI version: a cached official tarball, checked with its SHASUMS256.
@@ -213,28 +225,42 @@ sandbox_image() {
   echo "built sandcastle-ci:check and the smoke test passed (changed: $(printf '%s' "$changed" | paste -sd ' '))"
 }
 
-step "workflow parity" parity check_parity
-step "node ${CI_LOCAL_NODE:-22}" node use_node
-step "npm ci" npm-ci npm ci --no-audit --no-fund
-step "npm run typecheck" typecheck npm run typecheck
-step "npm run check:ledger-fixtures" ledger-fixtures npm run --silent check:ledger-fixtures
-step "npm test" test npm test
-step "npm run crap" crap npm run crap
-step "postgres:17 (podman)" pg start_pg
-step "npm test -w @automations/sql-tests" sql sql_tests
-step "migrate.yml: apply.sh x2 (scratch db)" migrate migrate
-step "migrate.yml: apply.test.sh (skip list, fake psql)" migrate-skip bash tools/migrate/apply.test.sh
-step "gitleaks (full history)" gitleaks gitleaks_scan
-step "deny-list" deny deny
-step "privacy: hashed private words + heuristics (tree, diff)" privacy privacy
-step "deploy-kody.yml: kody-stage" kody-stage kody_stage
-step "sandbox-image.yml: build + smoke" sandbox-image sandbox_image
-skip "deploy-kody.yml: Kody check, push, publish" "needs the Kody API and the deploy secret (not run locally)"
-if command -v actionlint >/dev/null; then step "actionlint (extra)" actionlint actionlint "$WORKFLOWS"/*.yml; fi
+# The step groups. The full run and the light run use the same groups, so a step has one definition.
+group_prepare() {
+  step "node ${CI_LOCAL_NODE:-22}" node use_node
+  step "npm ci" npm-ci npm ci --no-audit --no-fund
+}
+group_types() { step "npm run typecheck" typecheck npm run typecheck; }
+group_tests() {
+  step "npm run check:ledger-fixtures" ledger-fixtures npm run --silent check:ledger-fixtures
+  step "npm test" test npm test
+}
+group_secrets() {
+  step "gitleaks (full history)" gitleaks gitleaks_scan
+  step "deny-list" deny deny
+}
+group_privacy() { step "privacy: hashed private words + heuristics (tree, diff)" privacy privacy; }
+
+if [ "$LIGHT" = 1 ]; then
+  group_prepare; group_types; group_tests; group_secrets; group_privacy
+else
+  step "workflow parity" parity check_parity
+  group_prepare; group_types; group_tests
+  step "npm run crap" crap npm run crap
+  step "postgres:17 (podman)" pg start_pg
+  step "npm test -w @automations/sql-tests" sql sql_tests
+  step "migrate.yml: apply.sh x2 (scratch db)" migrate migrate
+  step "migrate.yml: apply.test.sh (skip list, fake psql)" migrate-skip bash tools/migrate/apply.test.sh
+  group_secrets; group_privacy
+  step "deploy-kody.yml: kody-stage" kody-stage kody_stage
+  step "sandbox-image.yml: build + smoke" sandbox-image sandbox_image
+  skip "deploy-kody.yml: Kody check, push, publish" "needs the Kody API and the deploy secret (not run locally)"
+  if command -v actionlint >/dev/null; then step "actionlint (extra)" actionlint actionlint "$WORKFLOWS"/*.yml; fi
+fi
 
 REPORT="$(mktemp)"
 {
-  echo "ci-local.sh on \`$(git rev-parse HEAD)\` ($(git rev-parse --abbrev-ref HEAD)), $(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M %Z') Europe/Warsaw, result: $([ "$FAILED" = 0 ] && echo GREEN || echo RED)"
+  echo "ci-local.sh$([ "$LIGHT" = 1 ] && echo ' --light (NOT a full run)') on \`$(git rev-parse HEAD)\` ($(git rev-parse --abbrev-ref HEAD)), $(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M %Z') Europe/Warsaw, result: $([ "$FAILED" = 0 ] && echo GREEN || echo RED)"
   echo
   echo "| Step | Result | Details | Time |"
   echo "|---|---|---|---|"

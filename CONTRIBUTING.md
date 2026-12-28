@@ -48,15 +48,15 @@ The script sets `git config core.hooksPath scripts/hooks` on the common reposito
 
 A finding stops the commit. The output shows places and categories, never a secret value. Correct the finding and commit again. Do not use `git commit --no-verify`: `--no-verify` is not allowed for this hook. The hook does not run the tests.
 
-`scripts/hooks/pre-push` runs on each push, also on a force push. It is the full gate before a branch reaches GitHub:
+`scripts/hooks/pre-push` runs on each push, also on a force push. It is a light gate before a branch reaches GitHub. The full CI runs in GitHub Actions (jobs `build`, `sql` and `secrets`):
 
-- It runs the full `scripts/ci-local.sh` (every job of the CI workflows) for each commit that the push sends. A red result stops the push.
-- ci-local runs in a temporary checkout of the commit (a detached worktree in `TMPDIR`, with its own `npm ci`). It checks the commit, not the files of your working directory. The hook removes the checkout after the run.
-- A branch delete sends no commit, so ci-local does not run.
-- Green cache: the hook writes one stamp file for each green commit SHA into `ci-local-green` in the common git directory. A second push of the same SHA does not run ci-local again. A new SHA runs ci-local. A red result is not cached.
-- The hook needs what `scripts/ci-local.sh` needs: podman, Node 22, gitleaks and about 6 GB of free disk.
-
-Time cost: a green full run takes about 2.5 minutes of wall time (the last full measurement on the loop host, with podman). In a sandbox without podman, the hook measured 90 to 101 seconds on 2026-11-11 (two runs) for all steps that do not use Postgres (first run: `npm ci` 1 s, typecheck 16 s, tests 37 s, crap 32 s, the other steps 5 s). The hook prints the wall time of each run. A push of a cached green SHA takes less than one second.
+- It runs `scripts/ci-local.sh --light` for each commit that the push sends. A red result stops the push.
+- The light check has four groups: types (`npm run typecheck`), tests (`npm run check:ledger-fixtures` and `npm test`), secrets (gitleaks with `--redact`, and the deny-list) and personal data (the privacy check on the tree and on the diff).
+- The hook does not run CRAP, coverage, SQL tests, migrations, kody-stage or the sandbox image. It needs no Podman. Run `npm run crap` or `npm run check` yourself before a push that changes code.
+- The check runs in a temporary checkout of the commit (a detached worktree in `TMPDIR`, with its own `npm ci`). It checks the commit, not the files of your working directory. The privacy check finds `PRIVACY_PEPPER` in the `.env` of the main checkout. The hook removes the checkout after the run.
+- A branch delete sends no commit, so no check runs.
+- Green cache: the hook writes one stamp file for each green commit SHA into `pre-push-light-green` in the common git directory. A second push of the same SHA does not run the check again. A new SHA runs the check. A red result is not cached. A light stamp is not a full `ci-local` result: the hook never writes `ci-local-green` or `ci-local-records`.
+- The hook needs Node 22, gitleaks and about 2 GB of free disk. The full `scripts/ci-local.sh` (with Podman and about 6 GB) stays the fallback when GitHub Actions does not run.
 
 Do not use `git push --no-verify`: `--no-verify` is not allowed for this hook. Correct the failures and push again. Run `npm run check` before a push to find most failures faster.
 

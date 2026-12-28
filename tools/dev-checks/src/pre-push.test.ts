@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 // Tests of scripts/hooks/pre-push. Each test uses a throwaway repository and a bare repository on the disk as its remote.
-// The scripts/ci-local.sh of the throwaway repository is a stub: the real suite does not run and nothing uses the network.
+// The scripts/ci-local.sh of the throwaway repository is a stub (it fails without --light), or the real script with fake commands.
+// The real suite does not run and nothing uses the network.
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -23,6 +24,7 @@ const baseEnv = {
 
 // The stub records the commit and the number of changed files of its checkout. Its exit code comes from a file.
 const STUB = `#!/usr/bin/env bash
+[ "\${1:-}" = "--light" ] || { echo "stub ci-local: the hook must run the light mode" >&2; exit 64; }
 echo "$(git rev-parse HEAD) $(git status --porcelain | wc -l)" >> "$STUB_CALLS"
 echo "stub ci-local report"
 exit "$(cat "$STUB_RESULT")"
@@ -106,7 +108,7 @@ describe("scripts/hooks/pre-push", () => {
     const result = f.push("origin", "feature");
     expect(result.status).not.toBe(0);
     expect(result.out).toContain("stub ci-local report");
-    expect(result.out).toContain(`pre-push: FAILED ci-local is red on ${sha}`);
+    expect(result.out).toContain(`pre-push: FAILED the light check is red on ${sha}`);
     expect(result.out).toContain("--no-verify is not allowed");
     expect(f.calls()).toEqual([`${sha} 0`]);
     expect(f.remoteSha("feature")).toBe("");
@@ -117,7 +119,7 @@ describe("scripts/hooks/pre-push", () => {
     const sha = f.head();
 
     const result = f.push("origin", "feature");
-    expect(result.out).toContain(`pre-push: ci-local is green on ${sha}`);
+    expect(result.out).toContain(`pre-push: the light check is green on ${sha}`);
     expect(result.status).toBe(0);
     expect(f.calls()).toEqual([`${sha} 0`]);
     expect(f.remoteSha("feature")).toBe(sha);
@@ -145,7 +147,7 @@ describe("scripts/hooks/pre-push", () => {
     f.setResult(1);
     const again = f.push("origin", "feature:copy");
     expect(again.status).toBe(0);
-    expect(again.out).toContain(`pre-push: ${first} is in the green cache`);
+    expect(again.out).toContain(`pre-push: ${first} is in the light green cache`);
     expect(f.calls()).toEqual([`${first} 0`]);
     expect(f.remoteSha("copy")).toBe(first);
 
@@ -190,7 +192,7 @@ describe("scripts/hooks/pre-push", () => {
     f.setResult(1);
     const red = f.push("-f", "origin", "feature");
     expect(red.status).not.toBe(0);
-    expect(red.out).toContain(`pre-push: FAILED ci-local is red on ${rewritten}`);
+    expect(red.out).toContain(`pre-push: FAILED the light check is red on ${rewritten}`);
     expect(f.remoteSha("feature")).toBe(first);
 
     f.setResult(0);
@@ -234,6 +236,191 @@ describe("scripts/hooks/pre-push", () => {
   });
 });
 
+// Fake commands for the real scripts/ci-local.sh. Each call goes to the log with the commit of its checkout.
+// A command fails when its line starts with FAIL_ON. podman fails always, so a call of it is visible twice.
+const FAKE = `#!/usr/bin/env bash
+name="$(basename "$0")"
+line="$name $*"
+echo "$line @$(git rev-parse HEAD 2>/dev/null)" >> "$STUB_CALLS"
+if [ "$name" = podman ]; then echo "fake podman: the light check must not call podman" >&2; exit 99; fi
+if [ "$name" = npx ] && [[ "$*" == *privacy-check/src/cli.ts* ]]; then
+  echo "probe $("$PROBE_TSX" "$PROBE_FILE" "$PWD")" >> "$STUB_CALLS"
+fi
+if [ -n "\${FAIL_ON:-}" ]; then case "$line" in "$FAIL_ON"*) echo "fake $name: red"; exit 1 ;; esac; fi
+exit 0
+`;
+
+// The probe asks the pepper.ts of the temporary checkout for the pepper. It prints only found or missing.
+const PROBE = `const dir = process.argv[2] ?? "";
+const { resolvePepper } = await import(dir + "/tools/privacy-check/src/pepper.ts");
+console.log(resolvePepper({}, dir) === "" ? "pepper-missing" : "pepper-found");
+`;
+
+interface Light extends Fixture {
+  /** The calls of the fake commands without the commit marker. */
+  commands: () => string[];
+  /** The commits that the fake commands saw. */
+  commits: () => string[];
+}
+
+const LIGHT_COMMANDS = [
+  "npm ci --no-audit --no-fund",
+  "npm run typecheck",
+  "npm run --silent check:ledger-fixtures",
+  "npm test",
+  "gitleaks git --redact --verbose --exit-code 1 .",
+  "npx --no-install tsx tools/privacy-check/src/cli.ts --tree",
+  "probe pepper-found",
+];
+
+/** A repository with the real scripts/ci-local.sh, the real pepper.ts and fake commands. The main checkout has a .env with a fake pepper. */
+function light(): Light {
+  const f = fixture();
+  const dir = dirname(f.repo);
+  const bin = join(dir, "bin");
+  for (const name of ["npm", "npx", "gitleaks", "podman"]) write(dir, `bin/${name}`, FAKE, 0o755);
+  write(dir, "probe.mts", PROBE);
+  Object.assign(f.env, {
+    PATH: `${bin}:${process.env.PATH ?? ""}`,
+    HOME: dir,
+    XDG_CACHE_HOME: join(dir, "cache"),
+    GITLEAKS: join(bin, "gitleaks"),
+    CI_LOCAL_NODE: process.versions.node.split(".")[0] ?? "22",
+    PROBE_TSX: join(root, "node_modules", ".bin", "tsx"),
+    PROBE_FILE: join(dir, "probe.mts"),
+  });
+  write(f.repo, "scripts/ci-local.sh", readFileSync(join(root, "scripts", "ci-local.sh"), "utf8"), 0o755);
+  write(f.repo, "tools/privacy-check/src/pepper.ts", readFileSync(join(root, "tools", "privacy-check", "src", "pepper.ts"), "utf8"));
+  write(f.repo, ".gitignore", ".env\n");
+  f.git("add", "-A");
+  f.commitNoHooks("-m", "real ci-local and pepper.ts");
+  write(f.repo, ".env", "PRIVACY_PEPPER=fake-pepper-0123456789\n");
+  const log = join(dir, "calls.log");
+  const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  return {
+    ...f,
+    commands: () => lines().map((line) => line.replace(/ @[0-9a-f]*$/, "")),
+    commits: () => [...new Set(lines().flatMap((line) => / @([0-9a-f]+)$/.exec(line)?.[1] ?? []))],
+  };
+}
+
+describe("scripts/hooks/pre-push (the light check, with the real scripts/ci-local.sh)", () => {
+  it("runs only the four groups: types, tests, secrets and personal data. It never calls podman", () => {
+    const f = light();
+    const sha = f.head();
+
+    const result = f.push("origin", "feature");
+    expect(result.status).toBe(0);
+    expect(f.commands()).toEqual(LIGHT_COMMANDS);
+    expect(f.commands().filter((line) => /crap|coverage|sql|migrate|stage|podman|build/.test(line))).toEqual([]);
+    expect(result.out).toContain(`pre-push: the light check is green on ${sha}`);
+    for (const step of ["npm run typecheck", "npm test", "gitleaks", "deny-list", "privacy"]) expect(result.out).toContain(step);
+    for (const step of ["crap", "postgres", "sql-tests", "migrate", "kody-stage", "sandbox-image"]) expect(result.out).not.toContain(step);
+    expect(f.remoteSha("feature")).toBe(sha);
+  });
+
+  it.each([
+    ["types", "npm run typecheck"],
+    ["ledger fixtures (inside the test group)", "npm run --silent check:ledger-fixtures"],
+    ["tests", "npm test"],
+    ["secrets (gitleaks)", "gitleaks"],
+    ["personal data (privacy check)", "npx --no-install tsx tools/privacy-check"],
+  ])("stops the push when the group %s fails", (_group, failOn) => {
+    const f = light();
+    f.env.FAIL_ON = failOn;
+
+    const result = f.push("origin", "feature");
+    expect(result.status).not.toBe(0);
+    expect(result.out).toContain("pre-push: FAILED the light check is red on");
+    expect(f.remoteSha("feature")).toBe("");
+    expect(existsSync(join(f.repo, ".git", "pre-push-light-green"))).toBe(false);
+  });
+
+  it("stops the push when the deny-list finds a string in the pushed commit", () => {
+    const f = light();
+    f.env.DENYLIST = "Invented Private Word";
+    f.commit("notes.md", "the text has invented private word in it\n");
+
+    const result = f.push("origin", "feature");
+    expect(result.status).not.toBe(0);
+    expect(result.out).toContain("deny-list | FAIL");
+    expect(result.out).not.toContain("Invented Private Word");
+    expect(f.remoteSha("feature")).toBe("");
+  });
+
+  it("checks the exact pushed commit in a temporary checkout, not the working directory", () => {
+    const f = light();
+    const pushed = f.head();
+    f.git("branch", "other");
+    f.commit("a.md", "Child One\n");
+    write(f.repo, "not-committed.md", "draft\n");
+
+    expect(f.push("origin", "other").status).toBe(0);
+    expect(f.commits()).toEqual([pushed]);
+    expect(f.remoteSha("other")).toBe(pushed);
+  });
+
+  it("finds the PRIVACY_PEPPER of the main checkout from the temporary checkout", () => {
+    const f = light();
+    expect(f.push("origin", "feature").status).toBe(0);
+    expect(f.commands()).toContain("probe pepper-found");
+
+    const lone = light();
+    rmSync(join(lone.repo, ".env"));
+    expect(lone.push("origin", "feature").status).toBe(0);
+    expect(lone.commands()).toContain("probe pepper-missing");
+  });
+
+  it("gives the privacy diff the merge base with origin/main", () => {
+    const f = light();
+    const base = f.head();
+    f.git("update-ref", "refs/remotes/origin/main", base);
+    f.commit("a.md", "Child One\n");
+
+    expect(f.push("origin", "feature").status).toBe(0);
+    expect(f.commands()).toContain(`npx --no-install tsx tools/privacy-check/src/cli.ts --tree --diff ${base}`);
+  });
+
+  it("keeps the light cache apart from the full ci-local cache and records", () => {
+    const f = light();
+    const sha = f.head();
+    const common = join(f.repo, ".git");
+
+    expect(f.push("origin", "feature").status).toBe(0);
+    expect(existsSync(join(common, "pre-push-light-green", sha))).toBe(true);
+    expect(existsSync(join(common, "ci-local-green"))).toBe(false);
+    expect(existsSync(join(common, "ci-local-records"))).toBe(false);
+    expect(spawnSync("bash", [join(root, "scripts", "ci-local-merge-gate.sh"), sha], { cwd: f.repo, env: f.env, encoding: "utf8" }).status).toBe(1);
+
+    const calls = f.commands().length;
+    const again = f.push("origin", "feature:copy");
+    expect(again.out).toContain(`pre-push: ${sha} is in the light green cache`);
+    expect(f.commands()).toHaveLength(calls);
+  });
+
+  it("does not take a stamp of the full ci-local cache for the light check, and does not cache a red result", () => {
+    const f = light();
+    const sha = f.head();
+    mkdirSync(join(f.repo, ".git", "ci-local-green"), { recursive: true });
+    writeFileSync(join(f.repo, ".git", "ci-local-green", sha), "2026-01-01T00:00:00Z\n");
+    f.env.FAIL_ON = "npm test";
+
+    expect(f.push("origin", "feature").status).not.toBe(0);
+    expect(existsSync(join(f.repo, ".git", "pre-push-light-green", sha))).toBe(false);
+    f.env.FAIL_ON = "";
+    expect(f.push("origin", "feature").status).toBe(0);
+    expect(f.commands().filter((line) => line === "npm test")).toHaveLength(2);
+  });
+
+  it("is a hook that names no check outside the four groups and never writes the full ci-local cache", () => {
+    const hook = readFileSync(join(root, "scripts", "hooks", "pre-push"), "utf8");
+    const code = hook.split("\n").filter((line) => !line.trimStart().startsWith("#")).join("\n");
+    expect(code).toContain("scripts/ci-local.sh --light");
+    expect(code).toContain("pre-push-light-green");
+    expect(code).not.toMatch(/ci-local-green|ci-local-records|podman|crap|coverage|kody-stage|sandbox/);
+  });
+});
+
 describe("scripts/install-hooks.sh and the pre-push hook", () => {
   const installHooks = (cwd: string, env: Record<string, string>) => spawnSync("bash", [join(root, "scripts", "install-hooks.sh")], { cwd, env, encoding: "utf8" });
 
@@ -260,7 +447,7 @@ describe("scripts/install-hooks.sh and the pre-push hook", () => {
     expect(f.remoteSha("side")).toBe(sha);
 
     const fromMain = f.push("origin", "feature");
-    expect(fromMain.out).toContain(`pre-push: ${sha} is in the green cache`);
+    expect(fromMain.out).toContain(`pre-push: ${sha} is in the light green cache`);
     expect(fromMain.status).toBe(0);
     expect(f.calls()).toEqual([`${sha} 0`]);
   });
