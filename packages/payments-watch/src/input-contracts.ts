@@ -20,6 +20,11 @@ export interface StoredPaymentsInput {
   month?: string;
 }
 
+/** `./payment-qr`. `childIds` are UUIDs from `./children` of `@tomiwu/librus-watch`. Without `childIds`: every Child of the Family. */
+export interface PaymentQrInput {
+  childIds?: string[];
+}
+
 /** `./deploy-smoke`. `month` is `YYYY-MM`. */
 export interface DeploySmokeInput {
   month?: string;
@@ -49,6 +54,7 @@ export const INPUT_KEYS = {
   "./scheduled-smoke": [],
   "./configure": [...DEPLOYMENT_CONFIG_KEYS, "allowlist"],
   "./stored-payments": ["childId", "month"],
+  "./payment-qr": ["childIds"],
   "./preview-payments": [],
   "./deploy-smoke": ["month"],
   "./payments-consistency": ["month"],

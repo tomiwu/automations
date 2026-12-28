@@ -60,7 +60,8 @@ function paymentOf(head: JournalEvent): StoredPayment {
 
 const byDueDay = (a: StoredPayment, b: StoredPayment): number => (a.dueDay ?? 99) - (b.dueDay ?? 99) || a.stream.localeCompare(b.stream);
 
-function savedAt(childIds: readonly string[], checks: readonly JournalEvent[]): Record<string, string | null> {
+/** The time of the last saved check of each Child, or null. */
+export function savedAt(childIds: readonly string[], checks: readonly JournalEvent[]): Record<string, string | null> {
   return Object.fromEntries(
     childIds.map((id) => {
       const head = checks.find((check) => check.stream === `check:payments-watch:${id}`);
