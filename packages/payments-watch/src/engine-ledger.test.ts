@@ -33,7 +33,7 @@ async function pass(storage: ReturnType<typeof memoryWith>, options: { reminders
     journalPrimary: options.journalPrimary ?? true,
     fallback: createConfigFeeSource(),
   });
-  await runPayments({ familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
+  await runPayments({ remindersEnabled: options.reminders ?? true, familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
   return { runtime, ledger };
 }
 
@@ -55,11 +55,11 @@ describe("runPayments from a saved ledger", () => {
     expect((await outbox(storage)).filter((row) => row.startsWith("payment:"))).toHaveLength(1);
   });
 
-  it("makes nothing when reminders are off", async () => {
+  it("stores the Payment and queues nothing when reminders are off", async () => {
     const storage = memoryWith([activenow]);
     await seedLedger(storage, { accountId: ACCOUNT_ACTIVENOW, snapshot: snapshot(ACCOUNT_ACTIVENOW, { entries: [entry("2026-12-15", "Dance", 12000)] }) });
     await pass(storage, { reminders: false });
-    expect(await heads(storage)).toEqual([]);
+    expect((await heads(storage)).map((head) => head.payload.status)).toEqual(["pending"]);
     expect(await outbox(storage)).toEqual([]);
   });
 
@@ -191,7 +191,7 @@ describe("freshness of the saved ledger", () => {
     const fee: Fee = realFee({ accountId: ACCOUNT_ACTIVENOW, title: "Dance", amounts: { "2026-12": 9900 } });
     const storage = memoryWith([activenow], [fee]);
     await seedLedger(storage, { accountId: ACCOUNT_ACTIVENOW, snapshot: withEntries, readAt: hoursBefore(40) });
-    await pass(storage, { reminders: false });
+    await pass(storage);
     expect(await heads(storage)).toEqual([]);
     expect((await outbox(storage)).some((row) => row.startsWith("failure:ledger:"))).toBe(true);
   });
@@ -201,9 +201,9 @@ describe("no-login Fee rows", () => {
   it("queue a neutral scheduled reminder that never says unpaid", async () => {
     const fee = realFee({ amounts: { "2026-12": 9900 }, notifyDay: 1, reminderDay: 5 });
     const storage = memoryWith([], [fee]);
-    await pass(storage, { reminders: false });
+    await pass(storage);
     const texts = (await outbox(storage)).filter((row) => row.startsWith("payment:"));
-    expect(texts).toHaveLength(2);
+    expect(texts).toHaveLength(1);
     for (const text of texts) {
       expect(text).toContain("Check if already paid");
       expect(text.toLowerCase()).not.toMatch(/not paid|unpaid|overdue/);

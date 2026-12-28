@@ -138,6 +138,8 @@ export interface Fee {
 /** `cancelled` comes from `PaymentCancelled` (payments contract v0.2): never from a human decision. */
 export type PaymentStatus = "pending" | "paid" | "skipped" | "cancelled";
 export type AmountSource = "page" | "config";
+/** The two notification stages of a Payment: the first notification and the reminder. */
+export type PaymentStage = "notified" | "reminded";
 
 /** The data to make one Payment. The status is `pending`. */
 export interface NewPayment {
@@ -159,6 +161,8 @@ export interface Payment extends NewPayment {
   decidedBy: string | null;
   /** When payments-watch saw that the Organizer no longer lists this `paid` charge. Null when not flagged. */
   refundCheckAt: Date | null;
+  /** Stages that became due while reminders were off, or that a later stage replaced. They are never sent. Journal only. */
+  suppressed?: readonly PaymentStage[];
   createdAt: Date;
 }
 

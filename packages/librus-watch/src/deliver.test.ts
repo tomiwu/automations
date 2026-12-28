@@ -31,6 +31,17 @@ describe("deliverPending", () => {
     expect(await storage.pendingNotifications(FAMILY_ID)).toEqual([]);
   });
 
+  it("leaves the payment entries of payments-watch in the Outbox, and delivers them only with entries all", async () => {
+    const storage = createMemoryStorage();
+    await storage.enqueueNotifications([entry("payment:p1:1000001", "1000001", "pay"), entry("payments-notice:fetch-cap:d:1000001", "1000001", "cap"), entry("report:c1:d:1000001", "1000001", "report")]);
+    const { m, sent } = messenger();
+    await deliverPending({ storage, familyId: FAMILY_ID, messenger: m, chatIds: ["1000001"] });
+    expect(sent).toEqual(["1000001|report"]);
+    expect((await storage.pendingNotifications(FAMILY_ID)).map((row) => row.key)).toEqual(["payment:p1:1000001", "payments-notice:fetch-cap:d:1000001"]);
+    await deliverPending({ storage, familyId: FAMILY_ID, messenger: m, chatIds: ["1000001"], entries: "all" });
+    expect(sent).toEqual(["1000001|report", "1000001|pay", "1000001|cap"]);
+  });
+
   it("marks all sent entries in one write, also when a send failed", async () => {
     const storage = createMemoryStorage();
     const batches: (readonly string[])[] = [];

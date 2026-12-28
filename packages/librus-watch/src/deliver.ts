@@ -1,4 +1,4 @@
-import type { OutboxEntry, StorageAdapter } from "@automations/librus-data";
+import { pendingFor, type OutboxEntry, type StorageAdapter } from "@automations/librus-data";
 
 /** Sends text or a document to one Telegram chat. It rejects when the delivery failed. */
 export interface Messenger {
@@ -61,6 +61,11 @@ export interface DeliveryOptions {
   /** Telegram chat IDs of the Recipients. Entries for other chats stay in the Outbox. */
   chatIds: readonly string[];
   log?: (message: string) => void;
+  /**
+   * Which queued entries to deliver. Default `others`: payments-watch is the only owner of its payment entries, so every other
+   * watcher leaves them in the Outbox. payments-watch passes `all`, with a storage that has the entries it delivers by itself.
+   */
+  entries?: "others" | "all";
   /** Returns the time in ms. The tests replace it. */
   clock?: () => number;
   budgetMs?: number;
@@ -119,15 +124,21 @@ async function tryEntry(options: DeliveryOptions, entry: OutboxEntry, run: Deliv
   }
 }
 
+/** The queued entries that this run delivers, in send order: the entries for its chats, of the owner that `entries` names. */
+async function queueOf({ storage, familyId, chatIds, entries }: DeliveryOptions): Promise<OutboxEntry[]> {
+  const pending = entries === "all" ? await storage.pendingNotifications(familyId) : await pendingFor(storage, familyId, "other");
+  return inSendOrder(pending.filter((entry) => chatIds.includes(entry.chatId)));
+}
+
 /**
  * The Notifier of this package. It delivers the Outbox in order. An entry is marked delivered only after
  * its send succeeded. The sent entries are marked in one write at the end. A failed send holds back only
  * its own chat. When all chats are tried, it rejects with the first failure. The log gets counts only, never texts.
  */
 export async function deliverPending(options: DeliveryOptions): Promise<void> {
-  const { storage, familyId, chatIds, log = () => {}, clock = Date.now, budgetMs = DELIVERY_BUDGET_MS } = options;
+  const { storage, familyId, log = () => {}, clock = Date.now, budgetMs = DELIVERY_BUDGET_MS } = options;
   const start = clock();
-  const queue = inSendOrder((await storage.pendingNotifications(familyId)).filter((entry) => chatIds.includes(entry.chatId)));
+  const queue = await queueOf(options);
   const run: DeliveryRun = { sentKeys: [], failures: [], blocked: new Set() };
   try {
     for (const entry of queue) {

@@ -5,7 +5,7 @@
  * amount of the Payment. It is never read from the Journal or from `./stored-payments`.
  */
 import { paymentsFromJournalHeads, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
-import type { Child, Config, Recipient } from "@automations/shared";
+import { localDate, type Child, type Config, type Recipient } from "@automations/shared";
 import { listEffectiveFees } from "./effective-fees.ts";
 import { loadLedgerStates, DEFAULT_MAX_LEDGER_AGE_HOURS } from "./ledger-view.ts";
 import type { Notifier } from "./notifier.ts";
@@ -41,6 +41,8 @@ interface Target {
 
 interface Lookup {
   config: Config;
+  /** The current month (`YYYY-MM`) in the Family time zone. */
+  month: string;
   payments: Map<string, Payment>;
   fees: Map<string, Fee>;
   /** Accounts of a saved ledger that is not fresh and valid. A Fee of such an Account never gets a QR. */
@@ -67,10 +69,16 @@ function sentAlready(target: Required<Target>): string | undefined {
   return target.reminder ? "reminder sent already" : "notification sent already";
 }
 
-function dropReason(target: Target): string | undefined {
+/** Why a Payment gets no message now: decided, of an earlier month, or the stage is suppressed. */
+function staleReason({ payment, reminder }: Required<Target>, month: string): string | undefined {
+  if (payment.status !== "pending") return `payment is ${payment.status}`;
+  if (payment.month !== month) return "payment is of an earlier month";
+  return payment.suppressed?.includes(reminder ? "reminded" : "notified") ? "stage is suppressed" : undefined;
+}
+
+function dropReason(target: Target, month: string): string | undefined {
   if (!isComplete(target)) return "unknown payment, fee, child or recipient";
-  if (target.payment.status !== "pending") return `payment is ${target.payment.status}`;
-  return sentAlready(target);
+  return staleReason(target, month) ?? sentAlready(target);
 }
 
 /**
@@ -117,7 +125,7 @@ interface PhotoRun {
 }
 
 async function tryTarget(deps: PaymentDeliveryDeps, lookup: Lookup, target: Target, run: PhotoRun): Promise<void> {
-  const reason = dropReason(target);
+  const reason = dropReason(target, lookup.month);
   if (reason) {
     deps.log?.(`payment photo: skip ${target.entry.key.split(":")[1]} (${reason})`);
     run.dropped.push(target.entry.key);
@@ -152,22 +160,34 @@ async function lookupOf(deps: PaymentDeliveryDeps): Promise<Lookup> {
   const payments = journalPrimary ? paymentsFromJournalHeads(heads, fees, deps.familyId, table) : table;
   return {
     config,
+    month: localDate(deps.now?.() ?? new Date(), config.family.timezone).slice(0, 7),
     payments: new Map(payments.map((p) => [p.id, p])),
     fees: new Map(fees.map((f) => [f.id, f])),
     unchecked: await uncheckedAccounts(deps, config, fees),
   };
 }
 
+const slotOf = (entry: OutboxEntry): string => `${PAYMENT_KEY.exec(entry.key)?.[1]}:${entry.chatId}`;
+
+/** One message for one Payment and Recipient in one run: the reminder, else the first Notification. The other entries retire. */
+export function latestOnly(queue: readonly OutboxEntry[]): { send: OutboxEntry[]; retire: OutboxEntry[] } {
+  const reminders = new Set(queue.filter((entry) => PAYMENT_KEY.exec(entry.key)?.[2]).map(slotOf));
+  const retired = (entry: OutboxEntry): boolean => !PAYMENT_KEY.exec(entry.key)?.[2] && reminders.has(slotOf(entry));
+  return { send: queue.filter((entry) => !retired(entry)), retire: queue.filter(retired) };
+}
+
 /**
- * Sends each queued Payment Notification as a QR photo. A decided Payment, or a Notification whose time is set
- * already, is not sent: its entry is marked delivered. A failed send holds back its chat and keeps the entry.
+ * Sends each queued Payment Notification as a QR photo. A decided Payment, a Payment of an earlier month, a suppressed stage,
+ * or a Notification whose time is set already, is not sent: its entry is marked delivered (retired).
+ * A Notification that a later reminder of the same Payment and Recipient replaces is retired too. A failed send holds back its chat and keeps the entry.
  * Returns the keys that were sent (for `recordSent`) and the first failure, after all chats are tried.
  */
 export async function deliverPaymentPhotos(deps: PaymentDeliveryDeps): Promise<{ sent: string[]; failure?: unknown }> {
-  const queue = (await deps.storage.pendingNotifications(deps.familyId)).filter((entry) => isPaymentKey(entry.key));
-  if (queue.length === 0) return { sent: [] };
+  const all = (await deps.storage.pendingNotifications(deps.familyId)).filter((entry) => isPaymentKey(entry.key));
+  if (all.length === 0) return { sent: [] };
   const lookup = await lookupOf(deps);
-  const run: PhotoRun = { sent: [], dropped: [], failures: [], blocked: new Set() };
+  const { send: queue, retire } = latestOnly(all);
+  const run: PhotoRun = { sent: [], dropped: retire.map((entry) => entry.key), failures: [], blocked: new Set() };
   try {
     for (const entry of queue) {
       if (!run.blocked.has(entry.chatId)) await tryTarget(deps, lookup, targetOf(entry, lookup), run);
@@ -175,7 +195,7 @@ export async function deliverPaymentPhotos(deps: PaymentDeliveryDeps): Promise<{
   } finally {
     await deps.storage.markDeliveredMany([...run.sent, ...run.dropped]);
   }
-  deps.log?.(`payment photos: queued=${queue.length} sent=${run.sent.length} skipped=${run.dropped.length} failed=${run.failures.length}`);
+  deps.log?.(`payment photos: queued=${all.length} sent=${run.sent.length} skipped=${run.dropped.length} failed=${run.failures.length}`);
   return run.failures.length > 0 ? { sent: run.sent, failure: run.failures[0] } : { sent: run.sent };
 }
 

@@ -36,10 +36,10 @@ const fee: Fee = {
   enabled: true,
 };
 
-function setup(respond: () => Response | Promise<Response>) {
+function setup(respond: () => Response | Promise<Response>, remindersEnabled = true) {
   const storage = createMemoryStorage({ configs: [config] });
   const runtime = fakeRuntime({ now: new Date("2025-01-12T08:00:00Z"), respond });
-  const source = createWebFeeSource({ runtime, storage, familyId: FAMILY_ID });
+  const source = createWebFeeSource({ remindersEnabled, runtime, storage, familyId: FAMILY_ID });
   return { storage, runtime, source };
 }
 
@@ -102,9 +102,15 @@ describe("createWebFeeSource", () => {
     await source.amountFor(fee, "2025-02");
     const pending = await storage.pendingNotifications(FAMILY_ID);
     expect(pending).toHaveLength(1);
-    expect(pending[0]).toMatchObject({ key: `failure:${fee.id}:2025-01-12:1000001`, chatId: "1000001" });
+    expect(pending[0]).toMatchObject({ key: `payments-notice:failure:${fee.id}:2025-01-12:1000001`, chatId: "1000001" });
     expect(pending[0]?.text).toContain("Child One");
     expect(pending[0]?.text).toContain("HTTP 503");
+  });
+
+  it("queues no failure Notification when reminders are off", async () => {
+    const { source, storage } = setup(() => new Response("error", { status: 503 }), false);
+    expect(await source.amountFor(fee, "2025-01")).toMatchObject({ amount: 15000, source: "config" });
+    expect(await storage.pendingNotifications(FAMILY_ID)).toEqual([]);
   });
 
   it("treats a page without a fee table as a failure", async () => {

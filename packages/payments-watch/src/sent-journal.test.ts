@@ -43,6 +43,7 @@ function setup() {
   const messenger = { send: async (chatId: string, text: string) => void sent.push(`${chatId}|${text}`) };
   const pass = (now: string, store: StorageAdapter = storage) =>
     runPaymentsWatch({
+      remindersEnabled: true,
       runtime: fakeRuntime({ now: new Date(now) }),
       storage: store,
       messenger,

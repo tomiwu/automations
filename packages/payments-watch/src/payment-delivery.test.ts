@@ -82,7 +82,7 @@ function setup(now: string, failChat?: string) {
   const messenger = { send: async (chatId: string, text: string) => void texts.push(`${chatId}|${text}`) };
   const runtime = fakeRuntime({ now: new Date(now) });
   const telegram = fakeTelegram(failChat);
-  const deps = { runtime, storage, messenger, familyId: FAMILY_ID, source: pageSource, notifier: telegram.notifier };
+  const deps = { remindersEnabled: true, runtime, storage, messenger, familyId: FAMILY_ID, source: pageSource, notifier: telegram.notifier };
   return { deps, storage, texts, telegram };
 }
 
@@ -102,31 +102,31 @@ describe("Payment photos (reminder = QR photo again)", () => {
     expect(en.buttons).toEqual([`pay:${payment!.id}:paid`, `pay:${payment!.id}:skip`]);
     expect(en.qr).toBe("|PL|61109010140000071219812874|016000|Example Recipient|Example fee 01/2026|||");
     const first = telegram.photos.filter((p) => !/Reminder|Przypomnienie/.test(p.caption));
-    expect(first).toHaveLength(2);
+    expect(first).toHaveLength(0);
     expect(payment!.remindedAt).not.toBeNull();
-    expect(payment!.notifiedAt).not.toBeNull();
+    expect(payment!.notifiedAt).toBeNull();
   });
 
-  it("puts <payer ID> <child first name> <MM/YYYY> in the QR title of the first Notification and of the reminder", async () => {
+  it("puts <payer ID> <child first name> <MM/YYYY> in the QR title of the reminder", async () => {
     const { deps, telegram, storage } = setup("2026-01-15T08:00:00Z");
     storage.setFee({ ...fee, payerId: "AB12CD34/2026" });
     expect(await runPaymentsWatch(deps)).toEqual([]);
-    expect(telegram.photos).toHaveLength(4);
+    expect(telegram.photos).toHaveLength(2);
     const titles = telegram.photos.map((p) => p.qr.split("|")[5]);
-    expect(titles).toEqual(Array(4).fill("AB12CD34/2026 Child 01/2026"));
+    expect(titles).toEqual(Array(2).fill("AB12CD34/2026 Child 01/2026"));
   });
 
   it("keeps the exact Fee title in the QR title when the Fee has exactTitle", async () => {
     const { deps, telegram, storage } = setup("2026-01-15T08:00:00Z");
     storage.setFee({ ...fee, title: "Example class Child One 2026", exactTitle: true });
     expect(await runPaymentsWatch(deps)).toEqual([]);
-    expect(telegram.photos.map((p) => p.qr.split("|")[5])).toEqual(Array(4).fill("Example class Child One 2026"));
+    expect(telegram.photos.map((p) => p.qr.split("|")[5])).toEqual(Array(2).fill("Example class Child One 2026"));
   });
 
   it("uses the Fee title and the month in the QR title when the payer ID is missing", async () => {
     const { deps, telegram } = setup("2026-01-15T08:00:00Z");
     expect(await runPaymentsWatch(deps)).toEqual([]);
-    expect(telegram.photos.map((p) => p.qr.split("|")[5])).toEqual(Array(4).fill("Example fee 01/2026"));
+    expect(telegram.photos.map((p) => p.qr.split("|")[5])).toEqual(Array(2).fill("Example fee 01/2026"));
   });
 
   it("does not send when the Payment is paid or skipped", async () => {
@@ -134,7 +134,7 @@ describe("Payment photos (reminder = QR photo again)", () => {
     await runPaymentsWatch({ ...deps, notifier: undefined, messenger: { send: async () => Promise.reject(new Error("offline")) } });
     const [payment] = await storage.listPayments(FAMILY_ID);
     await storage.setPaymentStatus(payment!.id, "paid", "1000001");
-    const result = await deliverPaymentPhotos({ storage, familyId: FAMILY_ID, notifier: telegram.notifier });
+    const result = await deliverPaymentPhotos({ now: () => new Date("2026-01-15T08:00:00Z"), storage, familyId: FAMILY_ID, notifier: telegram.notifier });
     expect(result).toEqual({ sent: [] });
     expect(telegram.photos).toEqual([]);
     expect(await storage.pendingNotifications(FAMILY_ID)).toEqual([]);
@@ -146,7 +146,7 @@ describe("Payment photos (reminder = QR photo again)", () => {
     const [payment] = await storage.listPayments(FAMILY_ID);
     await storage.markPaymentSent(payment!.id, "reminded", new Date("2026-01-15T07:00:00Z"));
     const logs: string[] = [];
-    const result = await deliverPaymentPhotos({ storage, familyId: FAMILY_ID, notifier: telegram.notifier, log: (m) => logs.push(m) });
+    const result = await deliverPaymentPhotos({ now: () => new Date("2026-01-15T08:00:00Z"), storage, familyId: FAMILY_ID, notifier: telegram.notifier, log: (m) => logs.push(m) });
     expect(result.sent.every((key) => !key.endsWith(":reminder"))).toBe(true);
     expect(telegram.photos.some((p) => p.caption.startsWith("Reminder"))).toBe(false);
     expect(logs.some((line) => line.includes("reminder sent already"))).toBe(true);
@@ -184,7 +184,7 @@ describe("payment keys", () => {
     const storage = createMemoryStorage({ configs: [config] });
     await storage.enqueueNotification({ key: "payment:missing:1000001", familyId: FAMILY_ID, chatId: "1000001", text: "x" });
     const { notifier, photos } = fakeTelegram();
-    expect(await deliverPaymentPhotos({ storage, familyId: FAMILY_ID, notifier })).toEqual({ sent: [] });
+    expect(await deliverPaymentPhotos({ now: () => new Date("2026-01-15T08:00:00Z"), storage, familyId: FAMILY_ID, notifier })).toEqual({ sent: [] });
     expect(photos).toEqual([]);
     expect(await storage.pendingNotifications(FAMILY_ID)).toEqual([]);
   });

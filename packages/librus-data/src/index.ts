@@ -14,11 +14,14 @@ export type {
   OutboxEntry,
   OutboxKind,
   Payment,
+  PaymentStage,
   PaymentStatus,
   StorageAdapter,
   StoredItem,
 } from "./storage.ts";
 export { attachmentObjectPath, sha256Hex } from "./attachment-path.ts";
+export { OUTBOX_PRODUCERS, PAYMENT_NOTICE_TYPES, TELEGRAM_SENDERS, classifyOutboxKey, paymentNoticeKey, pendingFor, splitOutbox } from "./outbox-keys.ts";
+export type { OutboxClass, OutboxProducer, OutboxProducerOwner, PaymentNoticeType, SplitOutbox } from "./outbox-keys.ts";
 export { detailHash } from "./details.ts";
 export { createMemoryStorage } from "./memory.ts";
 export type { MemoryStorage, MemoryStorageOptions } from "./memory.ts";
@@ -31,7 +34,7 @@ export { checkCompletedForPayments, paymentPayload, paymentStream, planPaymentCa
 export type { PaymentCancelReason, PaymentDecision, PaymentInput, PaymentSent } from "./payment-journal.ts";
 export { COMPARED_FIELDS, comparePaymentsForMonth, comparePaymentsProjection, projectionRows } from "./payments-consistency.ts";
 export type { PaymentDifference, PaymentHead, ProjectionRow } from "./payments-consistency.ts";
-export { paymentIdForStream, paymentsFromJournalHeads } from "./journal-payments.ts";
+export { paymentIdForStream, paymentsFromJournalHeads, suppressedStages } from "./journal-payments.ts";
 export type { Classifier, Observed, PlanInput, StreamState } from "./journal.ts";
 export { ledgerCheckStream, ledgerEntryKeys, ledgerStream, shortHash } from "./ledger.ts";
 export type {
