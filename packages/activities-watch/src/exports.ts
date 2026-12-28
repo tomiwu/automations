@@ -3,8 +3,6 @@ import { createAfterSchool } from "./after-school.ts";
 import { collectSessions, type CollectDeps, type SessionsResult } from "./collect-sessions.ts";
 import { INPUT_KEYS, type AfterSchoolInput } from "./input-contracts.ts";
 
-export type { AfterSchoolInput } from "./input-contracts.ts";
-
 export const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function inputObject(input: unknown): Record<string, unknown> {

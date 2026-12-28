@@ -1,6 +1,5 @@
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
-import { INPUT_KEYS } from "../input-contracts.ts";
-import type { NoInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
 import { createTelegramNotifier } from "../notifier.ts";
 import { prepareLedgerPass } from "../ledger-pass.ts";
 import { createWebFeeSource } from "../page-source.ts";

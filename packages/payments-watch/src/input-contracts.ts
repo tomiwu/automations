@@ -1,3 +1,4 @@
+import type { DeploymentConfig } from "@automations/shared/kody";
 import { DEPLOYMENT_CONFIG_KEYS } from "@automations/shared";
 
 // The input contract of every export of this package (#330). Kody `search` shows only the JSDoc of the default
@@ -29,15 +30,7 @@ export interface SetDashboardReadJournalInput {
 }
 
 /** `./configure`. The deployment config of the package, and the Dashboard allowlist. */
-export interface ConfigureInput {
-  supabaseUrl: string;
-  familyId: string;
-  credentialKey: string;
-  activenowCacheHours?: number;
-  fetchReserve?: number;
-  paymentPhotos?: boolean;
-  dashboardReadJournal?: boolean;
-  remindersEnabled?: boolean;
+export interface ConfigureInput extends DeploymentConfig {
   allowlist?: { user: string; tokenDigest: string }[];
 }
 

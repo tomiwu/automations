@@ -1,7 +1,6 @@
-import type { NoInput } from "../input-contracts.ts";
 import type { FetchCount } from "@automations/shared";
 import { checkKeys, inputObject } from "../exports.ts";
-import { INPUT_KEYS } from "../input-contracts.ts";
+import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
 import { runLibrusWatch } from "../run.ts";
 import { entryDeps, telegramMessenger } from "./common.ts";
 

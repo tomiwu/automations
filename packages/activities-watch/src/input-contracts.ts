@@ -1,3 +1,4 @@
+import type { DeploymentConfig } from "@automations/shared/kody";
 import { DEPLOYMENT_CONFIG_KEYS, type Language } from "@automations/shared";
 
 // The input contract of every export of this package (#330). Kody `search` shows only the JSDoc of the default
@@ -27,16 +28,7 @@ export interface ActivenowLedgerInput {
 }
 
 /** `./configure`. The deployment config of the package. */
-export interface ConfigureInput {
-  supabaseUrl: string;
-  familyId: string;
-  credentialKey: string;
-  activenowCacheHours?: number;
-  fetchReserve?: number;
-  paymentPhotos?: boolean;
-  dashboardReadJournal?: boolean;
-  remindersEnabled?: boolean;
-}
+export type ConfigureInput = DeploymentConfig;
 
 /** The keys that each export accepts. An empty list means: no input. */
 export const INPUT_KEYS = {

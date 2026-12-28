@@ -1,8 +1,7 @@
 import { checkMonth, formatConsistencyReport, paymentsConsistencyForMonth } from "../payments-consistency-check.ts";
 import { entryDeps } from "./common.ts";
 import { inputObject, checkKeys } from "@tomiwu/librus-watch";
-import { INPUT_KEYS } from "../input-contracts.ts";
-import type { PaymentsConsistencyInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type PaymentsConsistencyInput } from "../input-contracts.ts";
 
 /**
  * Read-only. Compares Journal payment heads with the `payments` table for one month.

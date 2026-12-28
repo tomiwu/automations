@@ -1,6 +1,5 @@
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
-import { INPUT_KEYS } from "../input-contracts.ts";
-import type { NoInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
 import { deploySmokeExport } from "../deploy-smoke.ts";
 import { entryDeps } from "./common.ts";
 

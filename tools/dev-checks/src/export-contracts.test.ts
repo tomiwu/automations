@@ -90,22 +90,22 @@ async function contractsOf(pkg: string): Promise<Contracts> {
 
 describe.each(watchPackages)("export contracts of %s", (pkg) => {
   const entries = entriesOf(pkg);
-  const source = (entry: Entry) => readFileSync(join(packagesDir, pkg, entry.file), "utf8");
+  const rows = entries.map((entry) => {
+    const found = defaultFunctionOf(readFileSync(join(packagesDir, pkg, entry.file), "utf8"));
+    return [entry.name, found, documentedInput(found?.jsdoc ?? "")] as const;
+  });
 
   it("has an input-contracts.ts that lists every entry once", async () => {
     const { INPUT_KEYS, OPEN_INPUT = [] } = await contractsOf(pkg);
     expect(sorted([...Object.keys(INPUT_KEYS), ...OPEN_INPUT])).toEqual(sorted(entries.map((entry) => entry.name)));
   });
 
-  it.each(entries.map((entry) => [entry.name, entry] as const))("%s: the JSDoc states the input contract", (_name, entry) => {
-    const found = defaultFunctionOf(source(entry));
+  it.each(rows)("%s: the JSDoc states the input contract", (_name, found, contract) => {
     expect(found, "the entry has a default function with a JSDoc").toBeDefined();
-    const contract = documentedInput(found?.jsdoc ?? "");
     expect(contract, "the JSDoc has `Input: none` or `Input: { ... }`").toBeDefined();
   });
 
-  it.each(entries.map((entry) => [entry.name, entry] as const))("%s: the input has a named type, not `unknown`", async (name, entry) => {
-    const found = defaultFunctionOf(source(entry));
+  it.each(rows)("%s: the input has a named type, not `unknown`", (name, found) => {
     const type = /:\s*([^=]+?)\s*(?:=.*)?$/.exec(found?.parameter ?? "")?.[1] ?? "";
     expect(type, "the parameter has a type").not.toBe("");
     expect(type).not.toBe("unknown");
@@ -115,9 +115,8 @@ describe.each(watchPackages)("export contracts of %s", (pkg) => {
     }
   });
 
-  it.each(entries.map((entry) => [entry.name, entry] as const))("%s: the JSDoc keys equal the keys that the runtime checks", async (name, entry) => {
+  it.each(rows)("%s: the JSDoc keys equal the keys that the runtime checks", async (name, _found, contract) => {
     const { INPUT_KEYS, OPEN_INPUT = [] } = await contractsOf(pkg);
-    const contract = documentedInput(defaultFunctionOf(source(entry))?.jsdoc ?? "");
     if (OPEN_INPUT.includes(name)) return expect(contract?.kind).toBe("text");
     const runtime = INPUT_KEYS[name] ?? [];
     const documented = contract?.kind === "keys" ? contract.keys : [];
@@ -125,11 +124,9 @@ describe.each(watchPackages)("export contracts of %s", (pkg) => {
     expect(sorted(documented)).toEqual(sorted(runtime));
   });
 
-  it.each(entries.map((entry) => [entry.name, entry] as const))("%s: a documented childId says it is a UUID from ./children", async (_name, entry) => {
-    const jsdoc = plainJsdoc(defaultFunctionOf(source(entry))?.jsdoc ?? "");
-    const contract = documentedInput(defaultFunctionOf(source(entry))?.jsdoc ?? "");
+  it.each(rows)("%s: a documented childId says it is a UUID from ./children", (_name, found, contract) => {
     if (contract?.kind !== "keys" || !contract.keys.includes("childId")) return;
-    expect(jsdoc).toMatch(/childId[^.]*UUID[^.]*\.\/children[^.]*not a child name/i);
+    expect(plainJsdoc(found?.jsdoc ?? "")).toMatch(/childId[^.]*UUID[^.]*\.\/children[^.]*not a child name/i);
   });
 
   it("checks keys against the INPUT_KEYS lists, never against an inline list", () => {
