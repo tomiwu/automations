@@ -2,6 +2,7 @@ import { createMemoryStorage, ledgerCheckStream, ledgerStream } from "@automatio
 import { createFetchBudget, fakeRuntime, LEDGER_KEY, type Account, type Config } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { newActiveNowRun } from "./activenow-source.ts";
+import { eduskyForbiddenList, eduskyParentAuth } from "./fixtures/edusky-parent-ledger.ts";
 import { runLedgerStep } from "./ledger-step.ts";
 import { runActivitiesWatch } from "./run.ts";
 import { activityTargets } from "./targets.ts";
@@ -25,7 +26,9 @@ const picker = `<button><img src="/parent/photo-children/h-one"><span>Child One<
 const eduskyAnswers = (origin: string): Answers => ({
   [`GET ${origin}/core/web/external/baseconfig`]: json({ OAuth2: { clientId: "cid", accessTokenUri: `${origin}/core/web/oauth/v2/token` } }),
   [`GET ${origin}/core/web/oauth/v2/token`]: json({ access_token: "tok" }),
-  [`GET ${origin}/core/web/api/common/users/auth`]: json({ id_userdata: 7, agreements: [{ id: 1 }] }),
+  [`GET ${origin}/core/web/api/common/users/auth`]: json(eduskyParentAuth),
+  [`GET ${origin}/core/web/api/agreements`]: json(eduskyForbiddenList, 403),
+  [`GET ${origin}/core/web/api/ext/agreements`]: json({ data: [{ id: 1 }] }),
   [`GET ${origin}/core/web/api/ext/agreements/1`]: json({
     id: 1,
     number: "UM/1/2026",
@@ -183,7 +186,7 @@ describe("the ledger step with Edusky and Mondo", () => {
   it("gives each Account of a shared Edusky login only its agreements", async () => {
     const answers: Answers = {
       ...happy(),
-      [`GET ${EDUSKY}/core/web/api/common/users/auth`]: json({ id_userdata: 7, agreements: [{ id: 1 }, { id: 2 }] }),
+      [`GET ${EDUSKY}/core/web/api/ext/agreements`]: json({ data: [{ id: 1 }, { id: 2 }] }),
       [`GET ${EDUSKY}/core/web/api/ext/agreements/1`]: json({ id: 1, child: "Child Two", plan: [{ dateTo: "2026-10-10", value: 100 }] }),
       [`GET ${EDUSKY}/core/web/api/ext/agreements/2`]: json({ id: 2, child: "Child One", plan: [{ dateTo: "2026-10-11", value: 50 }] }),
     };

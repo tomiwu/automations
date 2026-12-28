@@ -1,5 +1,5 @@
 /**
- * The Edusky ledger reader. A parent login lists its agreements. Each agreement has a document and a balance
+ * The Edusky ledger reader. A parent login lists its agreements (`ext/agreements`). Each agreement has a document and a balance
  * document (plan rows, made payments, `debtValue`, bank transfer data). The reader reads each login once, even
  * when several Accounts share it, and gives each Account only the agreements that belong to it.
  * Every failure is a `LedgerReadFailure`: a failed read never gives an empty snapshot ("nothing to pay").
@@ -7,7 +7,7 @@
 import { ledgerEntryKeys } from "@automations/librus-data";
 import type { LedgerRowInput, LedgerSnapshot } from "@automations/librus-data";
 import type { Runtime } from "@automations/shared";
-import { authIds, listIds } from "./edusky-billing-shape.ts";
+import { listIds } from "./edusky-billing-shape.ts";
 import { parseAgreement, type ParsedAgreement } from "./edusky-agreement.ts";
 import { authHeaders, CLIENT_SECRET_NAME, login } from "./edusky-source.ts";
 import { createHttp, type Http } from "./http.ts";
@@ -40,10 +40,9 @@ async function getJson(http: Http, url: string, token: string, what: string): Pr
   }
 }
 
-/** The IDs of the agreements: from `users/auth`, or from the list when `users/auth` has none. */
+/** The IDs of the agreements: the list `ext/agreements` of the parent session. An empty list is a failure. */
 async function agreementIds(http: Http, api: string, token: string): Promise<number[]> {
-  const fromAuth = authIds(await getJson(http, `${api}common/users/auth`, token, "user"));
-  const ids = fromAuth.length > 0 ? fromAuth : listIds(await getJson(http, `${api}agreements?page=1&perPage=20`, token, "agreements"));
+  const ids = listIds(await getJson(http, `${api}ext/agreements?page=1&perPage=20`, token, "agreements"));
   if (ids.length === 0) throw new LedgerReadFailure("error", "Edusky: no agreement in the answer");
   return ids;
 }

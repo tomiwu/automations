@@ -2,6 +2,7 @@ import { fakeRuntime, isValidNip, isValidNrb } from "@automations/shared";
 import type { Account } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { createEduskyLedgerReader, parseAgreement } from "./edusky-ledger.ts";
+import { eduskyForbiddenList, eduskyParentAuth, eduskyParentList } from "./fixtures/edusky-parent-ledger.ts";
 import { newOrganizerRun } from "./organizer-run.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
 import { CHILD1, SECRETS, eduskyAccount, danceActivity, testConfig } from "./test-fixtures.ts";
@@ -39,7 +40,9 @@ const BALANCE_TWO = { due: 80, made: [], debtValue: 0 };
 const happy = (): Record<string, Answer> => ({
   [`GET ${ORIGIN}/core/web/external/baseconfig`]: json({ OAuth2: { clientId: "cid", accessTokenUri: `${ORIGIN}/core/web/oauth/v2/token` } }),
   [`GET ${ORIGIN}/core/web/oauth/v2/token`]: json({ access_token: "tok" }),
-  [`GET ${API}common/users/auth`]: json({ id_userdata: 7, agreements: [{ id: 90210 }, { id: 90211 }] }),
+  [`GET ${API}common/users/auth`]: json(eduskyParentAuth),
+  [`GET ${API}agreements?page=1&perPage=20`]: json(eduskyForbiddenList, 403),
+  [`GET ${API}ext/agreements?page=1&perPage=20`]: json(eduskyParentList),
   [`GET ${API}ext/agreements/90210`]: json(AGREEMENT_ONE),
   [`GET ${API}ext/agreementinvoicesbalance?idAgreement=90210`]: json(BALANCE_ONE),
   [`GET ${API}ext/agreements/90211`]: json(AGREEMENT_TWO),
@@ -116,7 +119,7 @@ describe("createEduskyLedgerReader", () => {
     const read = await createEduskyLedgerReader(runtime, targets(secondAccount)).read(targets(secondAccount)[1]!);
     expect(read).toMatchObject({ service: "edusky", banner: { debt: false, debtAmount: null }, transfer: null });
     expect(read.entries.map((entry) => [entry.date, entry.kind, entry.amount])).toEqual([["2026-10-12", "charge", 8000]]);
-    expect(paths().filter((path) => path.includes("agreement"))).toHaveLength(4);
+    expect(paths().filter((path) => path.includes("agreement"))).toHaveLength(5);
   });
 
   it("gives the debt banner and the transfer of the matched agreement, without data of the other Account", async () => {
@@ -136,7 +139,8 @@ describe("createEduskyLedgerReader", () => {
     await reader.read(all[0]!);
     await reader.read(all[1]!);
     expect(paths().filter((path) => path.endsWith("oauth/v2/token"))).toHaveLength(1);
-    expect(paths().filter((path) => path.includes("users/auth"))).toHaveLength(1);
+    expect(paths().filter((path) => path.includes("ext/agreements") && !path.includes("ext/agreements/"))).toHaveLength(1);
+    expect(paths().filter((path) => path.includes("users/auth"))).toEqual([]);
     expect(paths().filter((path) => path.includes("ext/agreements/"))).toHaveLength(2);
   });
 
@@ -200,7 +204,7 @@ describe("createEduskyLedgerReader", () => {
     const rejected = setup({ ...happy(), [`GET ${ORIGIN}/core/web/oauth/v2/token`]: json({ error: "invalid_grant" }, 400) });
     const all = targets();
     await expect(createEduskyLedgerReader(rejected.runtime, all).read(all[0]!)).rejects.toMatchObject({ outcome: "login_redirect" });
-    const expired = setup({ ...happy(), [`GET ${API}common/users/auth`]: { status: 401, body: "" } });
+    const expired = setup({ ...happy(), [`GET ${API}ext/agreements?page=1&perPage=20`]: { status: 401, body: "" } });
     await expect(createEduskyLedgerReader(expired.runtime, all).read(all[0]!)).rejects.toMatchObject({ outcome: "login_redirect" });
   });
 
@@ -208,7 +212,10 @@ describe("createEduskyLedgerReader", () => {
     const all = targets();
     const cases: Record<string, Answer>[] = [
       { [`GET ${API}ext/agreements/90210`]: { body: "<html>" } },
-      { [`GET ${API}common/users/auth`]: json({ id_userdata: 7, agreements: [] }), [`GET ${API}agreements?page=1&perPage=20`]: json({ data: [] }) },
+      { [`GET ${API}ext/agreements?page=1&perPage=20`]: json({ data: [] }) },
+      { [`GET ${API}ext/agreements?page=1&perPage=20`]: json({ other: [{ id: 90210 }] }) },
+      { [`GET ${API}ext/agreements?page=1&perPage=20`]: json({ data: [{ id: 90210 }, { name: "no id" }] }) },
+      { [`GET ${API}ext/agreements?page=1&perPage=20`]: json(eduskyForbiddenList, 403) },
       { [`GET ${API}ext/agreements/90210`]: { status: 500, body: "x" } },
       { [`GET ${API}ext/agreementinvoicesbalance?idAgreement=90210`]: json({ other: 1 }), [`GET ${API}ext/agreements/90210`]: json({ id: 90210 }) },
     ];
@@ -218,12 +225,15 @@ describe("createEduskyLedgerReader", () => {
     }
   });
 
-  it("reads the agreement list endpoint when users/auth has no agreements", async () => {
-    const answers = { ...happy(), [`GET ${API}common/users/auth`]: json({ id_userdata: 7 }), [`GET ${API}agreements?page=1&perPage=20`]: json({ data: [{ id: 90210 }] }) };
-    const { runtime } = setup(answers);
-    const all = targets();
-    expect((await createEduskyLedgerReader(runtime, all).read(all[0]!)).entries).toHaveLength(3);
-  });
+  it.each([[[{ id: 90210 }]], [{ items: [{ id: 90210 }] }], [{ rows: [{ id: 90210 }] }], [{ data: [{ id: 90210 }] }]])(
+    "reads the list of ext/agreements in the shape %j, without users/auth and without the old list",
+    async (list) => {
+      const { runtime, paths } = setup({ ...happy(), [`GET ${API}ext/agreements?page=1&perPage=20`]: json(list) });
+      const all = targets();
+      expect((await createEduskyLedgerReader(runtime, all).read(all[0]!)).entries).toHaveLength(3);
+      expect(paths().filter((path) => path.includes("users/auth") || path.endsWith("api/agreements"))).toEqual([]);
+    },
+  );
 
   it("gives the same failure to the second Account of a login without a new request", async () => {
     const { runtime, paths } = setup({ ...happy(), [`GET ${API}ext/agreements/90210`]: { body: "<html>" } });

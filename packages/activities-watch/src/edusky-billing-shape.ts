@@ -3,6 +3,7 @@ import { isBlockError, errorStatus, withFetches, type FetchDeps } from "./billin
 import { isObject, jsonShape } from "./billing-redact-json.ts";
 import { checkKeys, inputObject } from "./exports.ts";
 import { createHttp, type Http } from "./http.ts";
+import { LedgerReadFailure } from "./ledger-failure.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
 import type { FetchCount } from "@automations/shared";
 import type { StorageAdapter } from "@automations/librus-data";
@@ -16,7 +17,6 @@ export interface EduskyBillingDeps extends FetchDeps {
 export interface EduskyBillingRow {
   authStatus?: number;
   authShape?: string;
-  listSource?: "auth" | "list";
   listStatus?: number;
   listShape?: string;
   agreementCount?: number;
@@ -55,25 +55,20 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** The numeric `id` of every object in an array. */
-function idsOf(rows: unknown): number[] {
-  if (!Array.isArray(rows)) return [];
-  return rows.flatMap((row) => (isObject(row) && typeof row.id === "number" ? [row.id] : []));
+/** The numeric `id` of every row. A row without a numeric `id` is a failure: no agreement may be dropped silently. */
+function idsOf(rows: readonly unknown[]): number[] {
+  return rows.map((row) => {
+    if (isObject(row) && typeof row.id === "number") return row.id;
+    throw new LedgerReadFailure("error", "Edusky agreements: a row has no numeric id (site changed?)");
+  });
 }
 
-/** The agreements in the answer of `common/users/auth`: an array under a key with `agreement` in its name. */
-export function authIds(auth: unknown): number[] {
-  if (!isObject(auth)) return [];
-  const key = Object.keys(auth).find((name) => /agreement/i.test(name) && idsOf(auth[name]).length > 0);
-  return key ? idsOf(auth[key]) : [];
-}
-
-/** The agreements in the answer of the list endpoint: a top-level array, or under `data`, `items` or `rows`. */
+/** The agreements in the answer of the list endpoint: a top-level array, or an array under `data`, `items` or `rows`. */
 export function listIds(list: unknown): number[] {
   if (Array.isArray(list)) return idsOf(list);
   if (!isObject(list)) return [];
-  const key = LIST_KEYS.find((name) => idsOf(list[name]).length > 0);
-  return key ? idsOf(list[key]) : [];
+  const rows = LIST_KEYS.map((name) => list[name]).find(Array.isArray);
+  return rows ? idsOf(rows) : [];
 }
 
 async function get(http: Http, url: string, accessToken: string): Promise<Answer> {
@@ -84,14 +79,9 @@ async function get(http: Http, url: string, accessToken: string): Promise<Answer
   return response;
 }
 
-async function readAgreementIds(http: Http, api: string, token: string, auth: unknown, row: EduskyBillingRow): Promise<number[]> {
-  const fromAuth = authIds(auth);
-  if (fromAuth.length > 0) {
-    row.listSource = "auth";
-    return fromAuth;
-  }
-  const list = await get(http, `${api}agreements?page=1&perPage=20`, token);
-  row.listSource = "list";
+/** The agreement IDs from the list `ext/agreements` of the parent session. The auth answer gives none. */
+async function readAgreementIds(http: Http, api: string, token: string, row: EduskyBillingRow): Promise<number[]> {
+  const list = await get(http, `${api}ext/agreements?page=1&perPage=20`, token);
   row.listStatus = list.status;
   row.listShape = shapeOf(list);
   return list.status === 200 ? listIds(parseJson(list.text)) : [];
@@ -115,7 +105,7 @@ async function secretsOf(deps: FetchDeps, target: ActivityTarget): Promise<Login
   };
 }
 
-/** At most 6 requests: base config, token, users/auth, the list, the agreement and its balance. */
+/** At most 6 requests: base config, token, users/auth (shape only), the list, the agreement and its balance. */
 async function probeLogin(deps: FetchDeps, target: ActivityTarget): Promise<EduskyBillingRow> {
   const http = createHttp(deps.runtime);
   const { origin } = target.account;
@@ -123,7 +113,7 @@ async function probeLogin(deps: FetchDeps, target: ActivityTarget): Promise<Edus
   const api = `${origin}/core/web/api/`;
   const auth = await get(http, `${api}common/users/auth`, token);
   const row: EduskyBillingRow = { authStatus: auth.status, authShape: shapeOf(auth) };
-  const ids = await readAgreementIds(http, api, token, parseJson(auth.text), row);
+  const ids = await readAgreementIds(http, api, token, row);
   row.agreementCount = ids.length;
   if (ids[0] !== undefined) await readAgreement(http, api, token, ids[0], row);
   return row;
