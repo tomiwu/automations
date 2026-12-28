@@ -21,12 +21,12 @@ const LESSONS = month("2026-10", card({ date: "27 października, wtorek" }));
 const NOW = new Date("2026-10-20T08:00:00Z");
 const SECOND_ACCOUNT = "00000000-0000-4000-8000-0000000000a3";
 
-type Answers = Record<string, { status?: number; body: string }>;
+type Answers = Record<string, { status?: number; body?: string; location?: string }>;
 
 const happy = (): Answers => ({
   "GET /users/sign_in": { body: LOGIN_FORM },
   "POST /users/sign_in": { body: PICKER },
-  "POST /role_selector/change_role": { body: PANEL },
+  "POST /role_selector/change_role": { status: 302, location: "/client_panel/upcoming_classes" }, "GET /client_panel/upcoming_classes": { body: PANEL },
   "GET /client_panel/all_events/events": { body: LESSONS },
   "GET /client_panel/settlements/index": { body: SETTLEMENTS },
   "GET /client_panel/settlements/table": { body: FUTURE },
@@ -61,7 +61,7 @@ function setup(answers: Answers = happy(), config: Config = activeNowOnly()) {
       const key = `${init?.method ?? "GET"} ${new URL(input).pathname}`;
       paths.push(key);
       const answer = answers[key] ?? { status: 404, body: "missing" };
-      return new Response(answer.body, { status: answer.status ?? 200 });
+      return new Response(answer.body ?? "", { status: answer.status ?? 200, headers: answer.location ? { location: answer.location } : {} });
     },
   });
   const storage = createMemoryStorage({ configs: [config], now: () => NOW });
@@ -229,7 +229,8 @@ describe("the ledger step in the scheduled run", () => {
 
   it("reuses the login of the Sessions step: one sign-in for Sessions and ledger", async () => {
     const answers = happy();
-    answers["POST /role_selector/change_role"] = { body: PANEL };
+    answers["POST /role_selector/change_role"] = { status: 302, location: "/client_panel/upcoming_classes" };
+    answers["GET /client_panel/upcoming_classes"] = { body: PANEL };
     const { pass, requests, snapshots, sent } = runSetup(answers);
     const failures = await pass();
     expect(failures.filter((failure) => failure.includes("activenow"))).toEqual([]);

@@ -20,6 +20,16 @@ const SECRETS_AND_NAMES = [
   "7f3e9a2b1c4d5e6f",
 ];
 
+describe("bodySkeleton form method", () => {
+  it("keeps the safe form methods get and post, and masks the other values", () => {
+    const html = '<body><form method="POST" action="/a"></form><form method="get"></form><form method="Child One"></form></body>';
+    const skeleton = bodySkeleton(html);
+    expect(skeleton).toContain('<form method="post" action="/a">');
+    expect(skeleton).toContain('<form method="get">');
+    expect(skeleton).not.toContain("Child One");
+  });
+});
+
 describe("bodySkeleton edge cases", () => {
   it("returns an empty string when the page has no body", () => {
     expect(bodySkeleton("<html></html>")).toBe("");

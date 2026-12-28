@@ -1,7 +1,8 @@
 import * as cheerio from "cheerio";
 import type { FetchCount, FetchCounter, Runtime } from "@automations/shared";
 import { formatFetchCount } from "@automations/shared";
-import { ACTIVE_NOW_BLOCK, blockPage, checked, isActiveNowBlock, openActiveNowPanel } from "./activenow-source.ts";
+import { ActiveNowLandingError, type PageType } from "./activenow-landing.ts";
+import { ACTIVE_NOW_BLOCK, ActiveNowLoginRedirectError, blockPage, checked, isActiveNowBlock, openActiveNowLanding } from "./activenow-source.ts";
 import {
   bodySkeleton,
   headSummary,
@@ -42,8 +43,13 @@ export interface BillingShapeAccount {
   status?: string;
   billingLink: string | null;
   billingStatus?: number;
-  /** The redacted path of the billing page after the redirects. */
+  /**
+   * The redacted final path after the redirects: of the billing page, or of the last page before the error or before
+   * the missing billing link.
+   */
   finalPath?: string;
+  /** The type of the page after the login and the profile choice: `panel`, or the type of the page that stopped the probe. */
+  pageType?: PageType;
   head?: HeadSummary;
   skeleton: string;
   upcoming?: UpcomingProbe;
@@ -80,19 +86,6 @@ function billingHref(html: string, origin: string): string | null {
   const href = $(link).attr("href");
   if (!href) return null;
   return new URL(href, origin).toString();
-}
-
-/**
- * Gives a runtime that remembers the last address it fetched. The session follows redirects by hand, so the
- * last address is the final address of the last page.
- */
-function trackLastUrl(runtime: Runtime): { runtime: Runtime; lastUrl: () => string } {
-  let last = "";
-  const fetch: Runtime["fetch"] = (input, init) => {
-    last = String(input);
-    return runtime.fetch(input, init);
-  };
-  return { runtime: { ...runtime, fetch }, lastUrl: () => last };
 }
 
 function pathOnly(raw: string): string {
@@ -293,20 +286,22 @@ async function resolveUpcoming(http: Http, origin: string, html: string, shared:
   return fromJs;
 }
 
+type PageInfo = Pick<BillingShapeAccount, "finalPath" | "pageType">;
+
+/** `seen` gets the page type and the final path of the client panel, so that a later error can tell them. */
 async function probeAccount(
   target: ActivityTarget,
   runtime: Runtime,
   shared: SharedProbeState,
+  seen: PageInfo,
 ): Promise<BillingShapeAccount> {
-  const tracked = trackLastUrl(runtime);
-  const http = createHttp(tracked.runtime);
+  const http = createHttp(runtime);
   const { origin, group, login_secret, password_secret } = target.account;
   const secrets = { login: await runtime.secret(login_secret), password: await runtime.secret(password_secret) };
-  const panel = await openActiveNowPanel(http, origin, secrets, group);
+  const { panel, finalUrl } = await openActiveNowLanding(http, origin, secrets, group);
+  Object.assign(seen, { finalPath: redactUrl(finalUrl), pageType: "panel" });
   const billing = billingHref(panel, origin);
-  if (billing === null) {
-    return { account: "", billingLink: null, skeleton: bodySkeleton(panel) };
-  }
+  if (billing === null) return { account: "", billingLink: null, skeleton: bodySkeleton(panel), ...seen };
   const page = await checked(http, billing);
   const head = headSummary(page.text);
   const upcoming = await resolveUpcoming(http, origin, page.text, shared);
@@ -314,11 +309,18 @@ async function probeAccount(
     account: "",
     billingLink: redactUrl(billing),
     billingStatus: page.status,
-    finalPath: redactUrl(tracked.lastUrl()),
+    finalPath: redactUrl(page.finalUrl),
+    pageType: "panel",
     head,
     skeleton: bodySkeleton(page.text),
     upcoming,
   };
+}
+
+/** The page type and the redacted final path of the page that stopped the probe, when an error tells them. */
+function pageInfo(error: unknown): PageInfo {
+  if (error instanceof ActiveNowLandingError) return { finalPath: redactUrl(error.finalUrl), pageType: error.pageType };
+  return error instanceof ActiveNowLoginRedirectError ? { pageType: "login" } : {};
 }
 
 function withFetches(deps: BillingShapeDeps, result: BillingShapeExport): BillingShapeExport {
@@ -342,12 +344,13 @@ export async function activenowBillingShapeExport(deps: BillingShapeDeps, input:
   for (let index = 0; index < targets.length; index += 1) {
     const target = targets[index]!;
     const label = `account ${index + 1}`;
+    const seen: PageInfo = {};
     try {
-      const row = await probeAccount(target, deps.runtime, shared);
+      const row = await probeAccount(target, deps.runtime, shared, seen);
       accounts.push({ ...row, account: label });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      accounts.push({ account: label, status: redactPaths(message), billingLink: null, skeleton: "" });
+      accounts.push({ account: label, status: redactPaths(message), billingLink: null, skeleton: "", ...seen, ...pageInfo(error) });
       if (isActiveNowBlock(error)) break;
     }
   }

@@ -90,7 +90,7 @@ function setup(answers: Record<string, Answer>, config: Config = testConfig()) {
 const happy: Record<string, Answer> = {
   "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
   "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-  "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+  "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
   "GET /client_panel/billing": { body: BILLING_PAGE },
 };
 
@@ -113,6 +113,7 @@ describe("activenowBillingShapeExport", () => {
       "GET /users/sign_in",
       "POST /users/sign_in",
       "POST /role_selector/change_role",
+      "GET /client_panel/start",
       "GET /client_panel/billing",
     ]);
   });
@@ -127,18 +128,47 @@ describe("activenowBillingShapeExport", () => {
       billingStatus: 200,
     });
     expect(result.accounts[0]?.skeleton).toContain("Rozliczenia");
-    expect(result.fetches?.total).toBe(4);
+    expect(result.fetches?.total).toBe(5);
   });
 
   it("sends no billing request when Rozliczenia is missing", async () => {
     const { deps, runtime } = setup({
       ...happy,
-      "POST /role_selector/change_role": { body: "<nav><a href='/events'>Zajęcia</a></nav>" },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: "<nav><a href='/events'>Zajęcia</a></nav>" },
     });
     const result = await activenowBillingShapeExport(deps, {});
     expect(result.accounts[0]?.billingLink).toBeNull();
     expect(result.accounts[0]?.skeleton).toContain("/events");
+    expect(result.accounts[0]).toMatchObject({ finalPath: "/client_panel/start", pageType: "panel" });
     expect(runtime.requests.some((r) => r.input.includes("/client_panel/billing"))).toBe(false);
+  });
+
+  it("gives the page type and the final path of the picker that stopped the probe, with no extra request", async () => {
+    const forms = billingFixture("activenow-role-picker-forms.html").replaceAll("Child One", "Other");
+    const { deps, runtime } = setup({ ...happy, "POST /users/sign_in": { status: 302, location: "/role_selector/choose_user_role" }, "GET /role_selector/choose_user_role": { body: forms } });
+    const result = await activenowBillingShapeExport(deps, {});
+    expect(result.accounts[0]).toMatchObject({ pageType: "picker", finalPath: "/role_selector/choose_user_role", billingLink: null });
+    expect(result.accounts[0]?.status).toMatch(/profile selection: profile of the Child not found/);
+    expect(runtime.requests.map((r) => `${r.init?.method ?? "GET"} ${new URL(r.input).pathname}`)).toEqual([
+      "GET /users/sign_in",
+      "POST /users/sign_in",
+      "GET /role_selector/choose_user_role",
+    ]);
+  });
+
+  it("gives the page type of an unknown page and of a login page", async () => {
+    const unknown = setup({ ...happy, "POST /users/sign_in": { status: 302, location: "/welcome" }, "GET /welcome": { body: "<p>hi</p>" } });
+    expect((await activenowBillingShapeExport(unknown.deps, {})).accounts[0]).toMatchObject({ pageType: "unknown", finalPath: "/welcome" });
+    const login = setup({ ...happy, "POST /users/sign_in": { body: LOGIN_FORM } });
+    const row = (await activenowBillingShapeExport(login.deps, {})).accounts[0];
+    expect(row).toMatchObject({ pageType: "login" });
+    expect(row?.finalPath).toBeUndefined();
+  });
+
+  it("keeps the safe form methods in the skeleton of a page that has a form", async () => {
+    const form = '<nav><a href="/events">Zajęcia</a></nav><form method="post" action="/x"></form>';
+    const { deps } = setup({ ...happy, "GET /client_panel/start": { body: form } });
+    expect((await activenowBillingShapeExport(deps, {})).accounts[0]?.skeleton).toContain('<form method="post"');
   });
 
   it("stops the probe on a block page and asks for no second Account", async () => {
@@ -162,7 +192,7 @@ describe("activenowBillingShapeExport", () => {
           key === "POST /users/sign_in"
             ? loginPosts++ === 0
               ? { body: LOGIN_FORM }
-              : { body: PANEL_WITH_BILLING }
+              : { status: 302, location: "/client_panel/start" }
             : (answers[key] ?? { status: 404, body: "missing" });
         const headers = new Headers();
         if (answer.location) headers.set("location", answer.location);
@@ -192,7 +222,7 @@ describe("activenowBillingShapeExport", () => {
     const result = await activenowBillingShapeExport(deps, {});
     expect(result.accounts[0]?.finalPath).toBe("/client_panel/billing/accounts/<n>/payments");
     expect(JSON.stringify(result)).not.toContain("998877");
-    expect(runtime.requests).toHaveLength(5);
+    expect(runtime.requests).toHaveLength(6);
   });
 
   it("GETs upcoming from markup when exactly one upcoming-url-value is present", async () => {
@@ -212,11 +242,12 @@ describe("activenowBillingShapeExport", () => {
       "GET /users/sign_in",
       "POST /users/sign_in",
       "POST /role_selector/change_role",
+      "GET /client_panel/start",
       "GET /client_panel/billing",
       "GET /client_panel/settlements/index",
       "GET /client_panel/settlements/upcoming",
     ]);
-    expect(result.fetches?.total).toBe(6);
+    expect(result.fetches?.total).toBe(7);
   });
 
   it("finds upcoming from the settlements JS module when markup has no path", async () => {
@@ -226,7 +257,7 @@ describe("activenowBillingShapeExport", () => {
     const answers: Record<string, Answer> = {
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
       "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
       "GET /assets/settlements-fake.js": { body: jsModule },
@@ -271,7 +302,7 @@ describe("activenowBillingShapeExport", () => {
     const { deps, runtime } = setup({
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
       "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
       "GET /assets/settlements-fake.js": { body: jsModule },
@@ -288,7 +319,7 @@ describe("activenowBillingShapeExport", () => {
     const { deps, runtime } = setup({
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
       "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
       "GET /assets/settlements-fake.js": { body: jsModule },
@@ -306,7 +337,7 @@ describe("activenowBillingShapeExport", () => {
     const { deps, runtime } = setup({
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
       "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
       "GET /assets/settlements-fake.js": { body: jsModule },
@@ -355,7 +386,7 @@ describe("activenowBillingShapeExport", () => {
         const answers: Record<string, Answer> = {
           "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
           "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-          "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+          "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
           "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
           "GET /client_panel/settlements/index": { body: twoPaths },
           "GET /assets/settlements-fake.js": { body: jsModule },
@@ -408,7 +439,7 @@ describe("activenowBillingShapeExport", () => {
         const answers: Record<string, Answer> = {
           "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
           "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-          "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+          "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
           "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
           "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
         };
@@ -448,7 +479,7 @@ describe("activenowBillingShapeExport", () => {
         const answers: Record<string, Answer> = {
           "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
           "POST /users/sign_in": { body: twoChildPicker, cookie: "sess=abc" },
-          "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+          "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
           "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
           "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
         };
@@ -488,11 +519,17 @@ describe("activenowBillingShapeExport", () => {
   it("masks the numbers of a path in an error message", async () => {
     const { deps } = setup({
       ...happy,
-      "POST /role_selector/change_role": { body: '<nav><a href="/client_panel/billing/accounts/55">Rozliczenia</a></nav>' },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: '<nav><a href="/client_panel/billing/accounts/55">Rozliczenia</a></nav>' },
     });
     const result = await activenowBillingShapeExport(deps, {});
     expect(result.accounts[0]?.status).toBe("ActiveNow: HTTP 404 from /client_panel/billing/accounts/<n>");
     expect(JSON.stringify(result)).not.toContain("55");
+  });
+
+  it("gives the page type and the final path of the client panel when the billing request fails", async () => {
+    const { deps } = setup({ ...happy, "GET /client_panel/billing": { status: 500, body: "error" } });
+    const row = (await activenowBillingShapeExport(deps, {})).accounts[0];
+    expect(row).toMatchObject({ status: "ActiveNow: HTTP 500 from /client_panel/billing", pageType: "panel", finalPath: "/client_panel/start" });
   });
 
   it("does not fetch a JS module from another origin", async () => {
@@ -503,7 +540,7 @@ describe("activenowBillingShapeExport", () => {
     const { deps, runtime } = setup({
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
       "GET /client_panel/settlements/index": { body: crossOrigin },
     });
@@ -518,7 +555,7 @@ describe("activenowBillingShapeExport", () => {
       {
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
         "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
         "GET /assets/settlements-fake.js": { status: 403, body: BLOCKED },
@@ -539,7 +576,7 @@ describe("activenowBillingShapeExport", () => {
     const { deps } = setup({
       "GET /users/sign_in": { body: LOGIN_FORM, cookie: "pre=1" },
       "POST /users/sign_in": { body: PICKER, cookie: "sess=abc" },
-      "POST /role_selector/change_role": { body: PANEL_WITH_BILLING },
+      "POST /role_selector/change_role": { status: 302, location: "/client_panel/start" }, "GET /client_panel/start": { body: PANEL_WITH_BILLING },
       "GET /client_panel/billing": { status: 302, location: SETTLEMENTS_INDEX },
       "GET /client_panel/settlements/index": { body: settlementsNoMarkup },
       "GET /assets/settlements-fake.js": { body: jsModule },

@@ -8,6 +8,7 @@ import {
   parseLedgerDate,
   readActiveNowLedger,
 } from "./activenow-ledger.ts";
+import { asPanel } from "./activenow-landing.ts";
 import { ACTIVE_NOW_BLOCK, ActiveNowLoginRedirectError } from "./activenow-source.ts";
 import { createHttp } from "./http.ts";
 
@@ -148,13 +149,13 @@ const PICKER = '<meta name="csrf-token" content="csrf1"><a href="/role_selector/
 const PANEL = `<nav><a href="/client_panel/settlements/index">Rozliczenia</a></nav>`;
 const SECRETS = { login: "u", password: "p" };
 
-type Answers = Record<string, { status: number; body: string }>;
+type Answers = Record<string, { status?: number; body?: string; location?: string }>;
 
 function setup(overrides: Answers = {}) {
   const answers: Answers = {
     "GET /users/sign_in": { status: 200, body: LOGIN_FORM },
     "POST /users/sign_in": { status: 200, body: PICKER },
-    "POST /role_selector/change_role": { status: 200, body: PANEL },
+    "POST /role_selector/change_role": { status: 302, location: "/client_panel/upcoming_classes" }, "GET /client_panel/upcoming_classes": { body: PANEL },
     "GET /client_panel/settlements/index": { status: 200, body: settlements },
     "GET /client_panel/settlements/table": { status: 200, body: future },
     ...overrides,
@@ -166,7 +167,7 @@ function setup(overrides: Answers = {}) {
       const key = `${init?.method ?? "GET"} ${new URL(input).pathname}`;
       paths.push(key);
       const answer = answers[key] ?? { status: 404, body: "missing" };
-      return new Response(answer.body, { status: answer.status });
+      return new Response(answer.body ?? "", { status: answer.status ?? 200, headers: answer.location ? { location: answer.location } : {} });
     },
   });
   const counter = countFetches(runtime.fetch);
@@ -174,10 +175,10 @@ function setup(overrides: Answers = {}) {
 }
 
 describe("readActiveNowLedger", () => {
-  it("sends the five ActiveNow requests on one session and gives the neutral snapshot", async () => {
+  it("sends the six ActiveNow requests (the profile choice redirects to the panel) on one session and gives the neutral snapshot", async () => {
     const { http, counter } = setup();
     const read = await readActiveNowLedger(http, ORIGIN, SECRETS, "Child One");
-    expect(counter.count().total).toBe(5);
+    expect(counter.count().total).toBe(6);
     expect(read.service).toBe("activenow");
     expect(read.banner).toEqual({ debt: false, debtAmount: null });
     expect(read.entries.map((entry) => entry.date)).toEqual(["2026-04-01", "2026-04-10", "2026-05-01", "2026-06-01"]);
@@ -204,7 +205,7 @@ describe("readActiveNowLedger", () => {
 
   it("uses the open session and sends no login request", async () => {
     const { http, paths } = setup();
-    await readActiveNowLedger(http, ORIGIN, null, "Child One", { panel: PANEL });
+    await readActiveNowLedger(http, ORIGIN, null, "Child One", { panel: asPanel({ html: PANEL, finalUrl: `${ORIGIN}/client_panel/upcoming_classes` })! });
     expect(paths).toEqual(["GET /client_panel/settlements/index", "GET /client_panel/settlements/table"]);
   });
 
@@ -230,11 +231,5 @@ describe("readActiveNowLedger", () => {
   it("throws the redirect error when the page after the login is the login form", async () => {
     const { http } = setup({ "POST /users/sign_in": { status: 200, body: LOGIN_FORM } });
     await expect(readActiveNowLedger(http, ORIGIN, SECRETS, "Child One")).rejects.toBeInstanceOf(ActiveNowLoginRedirectError);
-  });
-
-  it("throws the redirect error when the panel of the open session is the login form", async () => {
-    await expect(readActiveNowLedger(setup().http, ORIGIN, null, null, { panel: LOGIN_FORM })).rejects.toBeInstanceOf(
-      ActiveNowLoginRedirectError,
-    );
   });
 });

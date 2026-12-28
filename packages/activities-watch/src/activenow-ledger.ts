@@ -9,6 +9,7 @@ import {
   openActiveNowPanel,
   type Login,
 } from "./activenow-source.ts";
+import type { ActiveNowPanel } from "./activenow-landing.ts";
 import type { Http } from "./http.ts";
 
 const AMOUNT = /(\d[\d\s ]*)(?:[,.](\d{1,2}))?/;
@@ -232,8 +233,8 @@ function settlementsHref(html: string, origin: string): string {
 }
 
 export interface ActiveNowLedgerOptions {
-  /** The page of the panel of a session that is open already. Without it the reader logs in. */
-  panel?: string;
+  /** The client panel of a session that is open already. Without it the reader logs in. */
+  panel?: ActiveNowPanel;
 }
 
 /** The snapshot of the ledger without the fields of the Account. */
@@ -254,11 +255,10 @@ async function checkedPage(http: Http, url: string, init?: Parameters<typeof che
   return page.text;
 }
 
-async function panelOf(http: Http, origin: string, secrets: Login | null, profile: string | null, options: ActiveNowLedgerOptions): Promise<string> {
-  if (options.panel === undefined && secrets === null) throw new Error("ActiveNow settlements: no login and no open session");
-  const panel = options.panel ?? (await openActiveNowPanel(http, origin, secrets!, profile));
-  if (loginRejected(panel)) throw new ActiveNowLoginRedirectError();
-  return panel;
+async function panelOf(http: Http, origin: string, secrets: Login | null, profile: string | null, options: ActiveNowLedgerOptions): Promise<ActiveNowPanel> {
+  if (options.panel !== undefined) return options.panel;
+  if (secrets === null) throw new Error("ActiveNow settlements: no login and no open session");
+  return openActiveNowPanel(http, origin, secrets, profile);
 }
 
 /**

@@ -71,6 +71,8 @@ const NUMBER_MARK = /^-?\d+(?:[,.]\d+)?$/;
 const URL_ATTRS = new Set(["href", "action", "src", "data-url"]);
 const JSON_SCRIPT = new Set(["application/json", "application/ld+json"]);
 const KEEP_ATTR_VALUE = new Set(["role", "type"]);
+/** The values `get` and `post` of a form `method` say nothing about a person. The skeleton keeps them. */
+const SAFE_FORM_METHOD = /^(get|post)$/i;
 /** These values are kept, but a record id in them (digits, a UUID, a long token) is masked. */
 const MASKED_ATTR_VALUE = new Set(["class", "id", "name", "for"]);
 const STIMULUS_CODE = new Set(["data-controller", "data-action"]);
@@ -215,10 +217,17 @@ function stimulusValueMark(value: string): string {
   return isPathOrUrl(value) ? redactUrl(value) : stringMark(value);
 }
 
+/** A value that the skeleton keeps: `role`, `type`, and the form method `get` or `post`. */
+function keptValue(name: string, value: string): string | null {
+  if (KEEP_ATTR_VALUE.has(name)) return value;
+  return name === "method" && SAFE_FORM_METHOD.test(value) ? value.toLowerCase() : null;
+}
+
 function maskedNameValue(name: string, value: string): string | null {
   if (isStimulusCode(name)) return maskIds(value);
   if (name.endsWith("-value")) return stimulusValueMark(value);
-  if (KEEP_ATTR_VALUE.has(name)) return value;
+  const kept = keptValue(name, value);
+  if (kept !== null) return kept;
   if (MASKED_ATTR_VALUE.has(name)) return maskIds(value);
   return null;
 }
