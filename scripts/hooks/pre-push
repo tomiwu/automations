@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# Pre-push hook: the light check of scripts/ci-local.sh (--light) for each commit that the push sends. A red result
-# stops the push. The full CI runs in GitHub Actions (jobs build, sql and secrets).
-#   - The light check has four groups: types (npm run typecheck), tests (npm test and the ledger-fixtures check),
-#     secrets (gitleaks and the deny-list) and personal data (the privacy check on the tree and on the diff). It
-#     needs no Podman. It does not run CRAP, coverage, SQL tests, migrations, kody-stage or the sandbox image.
-#   - It runs on a normal push and on a force push. A branch delete sends no commit, so no check runs.
-#   - The check runs in a temporary checkout of the commit (a detached worktree in TMPDIR). It checks the commit,
-#     not the files of the working directory. The checkout runs its own scripts/ci-local.sh. The hook installs the
-#     dependencies there (npm ci). The privacy check finds PRIVACY_PEPPER in the .env of the main checkout.
-#   - Green cache: one stamp file for each green commit SHA in <common git dir>/pre-push-light-green. All worktrees
-#     of the clone use it. A red result is not cached. A light stamp is not a full ci-local result: the hook never
-#     writes ci-local-green or ci-local-records. The full scripts/ci-local.sh, scripts/ci-local-record.sh and
-#     scripts/ci-local-merge-gate.sh stay the fallback when GitHub Actions does not run.
-# Install the hook with: scripts/install-hooks.sh. Do not use `git push --no-verify` for this hook.
+# Pre-push hook: scripts/ci-local.sh --light (types, tests, secrets, personal data) for each commit that the push
+# sends, in a temporary checkout of the commit. A red result stops the push. GitHub Actions runs the full CI.
+#   - A branch delete sends no commit, so no check runs.
+#   - Green cache: one stamp file for each green commit SHA in <common git dir>/pre-push-light-green. A red result is
+#     not cached. A light stamp is not a full ci-local result: the hook never writes ci-local-green or ci-local-records.
+# See CONTRIBUTING.md. Install the hook with: scripts/install-hooks.sh. Do not use `git push --no-verify` for this hook.
 set -u
 COMMON="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
 CACHE="$COMMON/pre-push-light-green"
@@ -30,11 +22,11 @@ pushed_commits() {
   local local_ref local_sha remote_ref remote_sha commit seen=" "
   while read -r local_ref local_sha remote_ref remote_sha; do
     if [[ "$local_sha" =~ ^0+$ ]]; then
-      echo "pre-push: $remote_ref is a delete. the light check does not run for it." >&2
+      echo "pre-push: $remote_ref is a delete. The light check does not run for it." >&2
       continue
     fi
     if ! commit="$(git rev-parse --verify --quiet "$local_sha^{commit}")"; then
-      echo "pre-push: $local_ref is not a commit. the light check does not run for it." >&2
+      echo "pre-push: $local_ref is not a commit. The light check does not run for it." >&2
       continue
     fi
     case "$seen" in *" $commit "*) continue ;; esac

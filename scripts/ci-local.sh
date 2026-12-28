@@ -30,7 +30,7 @@
 #   Personal data  tools/privacy-check on the tree and on the diff
 #
 # Environment:
-#   CI_LOCAL_MIN_FREE_GB  stop when less disk is free (default 6)
+#   CI_LOCAL_MIN_FREE_GB  stop when less disk is free (default 6, with --light 2)
 #   CI_LOCAL_WORKFLOWS    workflow directory (default .github/workflows; tests change it)
 #   CI_LOCAL_NODE         Node major version (default 22). --host-node uses the node in PATH.
 #   CI_LOCAL_PG_IMAGE     Postgres image (default docker.io/library/postgres:17)

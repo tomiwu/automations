@@ -237,7 +237,7 @@ describe("scripts/hooks/pre-push", () => {
 });
 
 // Fake commands for the real scripts/ci-local.sh. Each call goes to the log with the commit of its checkout.
-// A command fails when its line starts with FAIL_ON. podman fails always, so a call of it is visible twice.
+// A command fails when its line starts with FAIL_ON. podman always fails.
 const FAKE = `#!/usr/bin/env bash
 name="$(basename "$0")"
 line="$name $*"
@@ -295,12 +295,10 @@ function light(): Light {
   f.git("add", "-A");
   f.commitNoHooks("-m", "real ci-local and pepper.ts");
   write(f.repo, ".env", "PRIVACY_PEPPER=fake-pepper-0123456789\n");
-  const log = join(dir, "calls.log");
-  const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   return {
     ...f,
-    commands: () => lines().map((line) => line.replace(/ @[0-9a-f]*$/, "")),
-    commits: () => [...new Set(lines().flatMap((line) => / @([0-9a-f]+)$/.exec(line)?.[1] ?? []))],
+    commands: () => f.calls().map((line) => line.replace(/ @[0-9a-f]*$/, "")),
+    commits: () => [...new Set(f.calls().flatMap((line) => / @([0-9a-f]+)$/.exec(line)?.[1] ?? []))],
   };
 }
 
@@ -312,7 +310,6 @@ describe("scripts/hooks/pre-push (the light check, with the real scripts/ci-loca
     const result = f.push("origin", "feature");
     expect(result.status).toBe(0);
     expect(f.commands()).toEqual(LIGHT_COMMANDS);
-    expect(f.commands().filter((line) => /crap|coverage|sql|migrate|stage|podman|build/.test(line))).toEqual([]);
     expect(result.out).toContain(`pre-push: the light check is green on ${sha}`);
     for (const step of ["npm run typecheck", "npm test", "gitleaks", "deny-list", "privacy"]) expect(result.out).toContain(step);
     for (const step of ["crap", "postgres", "sql-tests", "migrate", "kody-stage", "sandbox-image"]) expect(result.out).not.toContain(step);
