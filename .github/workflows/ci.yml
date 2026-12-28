@@ -19,6 +19,8 @@ jobs:
         run: npm ci
       - name: Check the types
         run: npm run typecheck
+      - name: Ledger fixtures
+        run: npm run check:ledger-fixtures
       - name: Run the tests
         run: npm test
       - name: Check the CRAP score (fails if a function has CRAP >= 6)

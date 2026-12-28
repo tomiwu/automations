@@ -6,7 +6,7 @@
 #   scripts/ci-local.sh --check-parity                  only check that every workflow step has a local step
 #
 # Jobs and their local steps:
-#   ci.yml build       npm ci, npm run typecheck, npm test, npm run crap (Node 22, like actions/setup-node)
+#   ci.yml build       npm ci, npm run typecheck, npm run check:ledger-fixtures, npm test, npm run crap (Node 22, like actions/setup-node)
 #   ci.yml sql         npm test -w @automations/sql-tests against a throwaway postgres:17 container (podman)
 #   ci.yml secrets     gitleaks git --redact --verbose --exit-code 1 . ; deny-list check (DENYLIST or DENYLIST_FILE)
 #   privacy            gitleaks on the full history (it contains the tree and the diff of the branch), then
@@ -36,6 +36,7 @@ WORKFLOWS="${CI_LOCAL_WORKFLOWS:-.github/workflows}"
 STEP_MAP='
 ci.yml|Install the dependencies|npm-ci
 ci.yml|Check the types|typecheck
+ci.yml|Ledger fixtures|ledger-fixtures
 ci.yml|Run the tests|test
 ci.yml|Check the CRAP score (fails if a function has CRAP >= 6)|crap
 ci.yml|Run the SQL tests against Postgres|sql
@@ -216,6 +217,7 @@ step "workflow parity" parity check_parity
 step "node ${CI_LOCAL_NODE:-22}" node use_node
 step "npm ci" npm-ci npm ci --no-audit --no-fund
 step "npm run typecheck" typecheck npm run typecheck
+step "npm run check:ledger-fixtures" ledger-fixtures npm run --silent check:ledger-fixtures
 step "npm test" test npm test
 step "npm run crap" crap npm run crap
 step "postgres:17 (podman)" pg start_pg
