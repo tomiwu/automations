@@ -16,12 +16,21 @@ import type { ActivityTarget } from "./targets.ts";
 /** The snapshot of the ledger without the fields of the Account. */
 export type MondoLedgerRead = Omit<LedgerSnapshot, "accountId">;
 
-const AMOUNT = new RegExp(`${AMOUNT_PATTERN}\\s*zł`, "i");
+const CURRENCY = String.raw`\s*(?:zł|PLN)(?!\p{L})`;
+/** The amount right after the word `saldo`. The live page has `Twoje saldo -50,00 PLN Ostatnia płatność: 50,00 PLN`. */
+const SALDO_AMOUNT = new RegExp(String.raw`saldo[\s:]*${AMOUNT_PATTERN}${CURRENCY}`, "iu");
+/** Any amount with a currency. The reader uses it only when the page has no word `saldo`. */
+const ANY_AMOUNT = new RegExp(`${AMOUNT_PATTERN}${CURRENCY}`, "iu");
 const SALDO_MISSING = "Mondo: saldo not found (site changed?)";
 
-/** Reads the signed balance of the saldo page as integer grosze. It throws when there is no amount. */
+/**
+ * Reads the signed balance of the saldo page as integer grosze. The currency is `PLN` or `zł`.
+ * It throws when there is no amount. When the page has the word `saldo`, only the amount after it counts, so the
+ * amount of the last payment is never the balance.
+ */
 export function parseSaldo(html: string): number {
-  const match = AMOUNT.exec(cheerio.load(html).root().text());
+  const text = cheerio.load(html).root().text();
+  const match = (/saldo/i.test(text) ? SALDO_AMOUNT : ANY_AMOUNT).exec(text);
   if (!match) throw new LedgerReadFailure("error", SALDO_MISSING);
   return signedGrosze(match);
 }

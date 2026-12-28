@@ -25,17 +25,17 @@ function stubs(options: { failNpm?: string; gitleaks?: boolean } = {}) {
 }
 
 describe("check.sh", () => {
-  it("runs typecheck, test, crap, privacy and gitleaks in order", () => {
+  it("runs typecheck, ledger fixtures, test, crap, privacy and gitleaks in order", () => {
     const { result, calls } = stubs({ gitleaks: true });
     expect(result.status).toBe(0);
-    expect(calls).toEqual(["npm run typecheck", "npm test", "npm run crap", "npm run --silent privacy", "gitleaks git --no-banner --redact --exit-code 1 ."]);
+    expect(calls).toEqual(["npm run typecheck", "npm run --silent check:ledger-fixtures", "npm test", "npm run crap", "npm run --silent privacy", "gitleaks git --no-banner --redact --exit-code 1 ."]);
     expect(result.stdout).toContain("check: all steps passed");
   });
 
   it("stops at the first failed step and names it", () => {
     const { result, calls } = stubs({ failNpm: "test", gitleaks: true });
     expect(result.status).toBe(1);
-    expect(calls).toEqual(["npm run typecheck", "npm test"]);
+    expect(calls).toEqual(["npm run typecheck", "npm run --silent check:ledger-fixtures", "npm test"]);
     expect(result.stderr.trim()).toBe('check: FAILED at step "test"');
   });
 

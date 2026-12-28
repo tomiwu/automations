@@ -101,8 +101,35 @@ describe("parseLedger", () => {
   });
 
   it("throws when colour and sign disagree", () => {
-    const bad = settlements.replace('green "><p>150 zł</p>', 'red "><p>+150 zł</p>');
+    const bad = settlements.replace('green "><div><p>150 zł</p>', 'red "><div><p>+150 zł</p>');
     expect(() => parseLedger(bad)).toThrow("colour and sign disagree");
+  });
+
+  it("reads the real nested pill wrapper", () => {
+    expect(settlements).toContain('<div class="w-24 flex-none"><div class="group w-fit rounded-full');
+    expect(parseLedger(settlements).rows.map((row) => row.kind)).toEqual(["charge", "payment", "charge"]);
+  });
+
+  it("reads a pill that has no wrapper", () => {
+    const flat = settlements.replace(/<div class="w-24 flex-none">(<div class="group[^>]*>)<div>(<p>[^<]*<\/p>)<\/div><\/div><\/div>/g, "$1$2</div>");
+    expect(flat).not.toContain("w-24 flex-none\"><div class=\"group");
+    expect(parseLedger(flat).rows).toHaveLength(3);
+  });
+
+  it("names a missing date", () => {
+    const bad = settlements.replace("1 kwietnia 2026</div>", "soon</div>");
+    expect(() => parseLedger(bad)).toThrow("date not found");
+  });
+
+  it("names a missing amount", () => {
+    const bad = settlements.replace("<p>-150 zł</p></div></div></div>", "<p>brak</p></div></div></div>");
+    expect(() => parseLedger(bad)).toThrow("amount not found");
+  });
+
+  it("names a missing colour", () => {
+    const bad = settlements.replace('green-light red "><div><p>-150', 'green-light "><div><p>-150');
+    expect(() => parseLedger(bad)).toThrow("colour not found");
+    expect(() => parseLedger(bad)).not.toThrow("colour and sign disagree");
   });
 
   it("reads a debt banner with an amount", () => {

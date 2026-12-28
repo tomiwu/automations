@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit checks, in order: format, lint, typecheck, tests, coverage, CRAP.
+# Pre-commit checks, in order: format, lint, typecheck, ledger fixtures, tests, coverage, CRAP.
 # It stops at the first failure and names it. Run it before each commit: bash scripts/precommit.sh
 # The repository has no formatter or linter package (Node 22 does the job), so:
 #   format = no whitespace errors in the diff (git diff --check) and no CR line end in the tracked shell scripts
@@ -31,6 +31,7 @@ lint() {
 step format format
 step lint lint
 step typecheck npm run typecheck
+step ledger-fixtures npm run --silent check:ledger-fixtures
 step tests npm test --silent
 step coverage npm run coverage --workspaces --if-present --silent
 step crap npm run crap
