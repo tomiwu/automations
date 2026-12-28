@@ -48,4 +48,5 @@ export {
 export type { FetchBudget, FetchBudgetOptions, FetchLedger, LedgerStore } from "./fetch-budget.ts";
 export { postTelegramMultipart } from "./telegram-api.ts";
 export { publicApiKeyOf, setSupabaseApiKey } from "./supabase-api-key.ts";
-export type { ConfigStorage } from "./supabase-api-key.ts";
+export { patchStoredConfig } from "./stored-config.ts";
+export type { ConfigStorage } from "./stored-config.ts";

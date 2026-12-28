@@ -1,7 +1,8 @@
 import { credential, packageContext, packageStorage, type KodyCredentialClient } from "kody:runtime";
 import type { FetchFn, LogLevel, Runtime } from "./runtime.ts";
 import { DEPLOYMENT_CONFIG_KEYS, permittedKeysText } from "./input-keys.ts";
-import { DEPLOYMENT_CONFIG_KEY, publicApiKeyOf } from "./supabase-api-key.ts";
+import { publicApiKeyOf } from "./supabase-api-key.ts";
+import { DEPLOYMENT_CONFIG_KEY } from "./stored-config.ts";
 
 /**
  * The names that `kody:runtime` really exports (seen on Kody on 2026-10-22).

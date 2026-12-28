@@ -1,6 +1,6 @@
 import { credential } from "kody:runtime";
 import { importCredentialKey, type FetchFn } from "@automations/shared";
-import { createKodyRuntime, credentialFetch, kodyHost, kodyStorage, loadDeploymentConfig, openSupabase, type KodyHost } from "@automations/shared/kody";
+import { createKodyRuntime, credentialFetch, kodyHost, kodyStorage, loadDeploymentConfig, openSupabase } from "@automations/shared/kody";
 import { createCredentialResolver, createSupabaseCredentialStore, createSupabaseStorage } from "@automations/librus-data";
 import { splitForTelegram, type Messenger } from "@tomiwu/librus-watch";
 import { loadDashboardAllowlist } from "../dashboard-config.ts";
@@ -24,14 +24,14 @@ export const telegramMessenger: Messenger = {
  * The deployment serves one Family. The Supabase URL, the public Supabase key, the Family ID and the credential key are
  * config in the package storage (set with `./configure` and `./set-supabase-api-key`). The Kody credential `supabase`
  * adds the JWT of the role to each Supabase request; the code opens it one time. The service logins are
- * encrypted rows in Supabase; `runtime.secret(name)` decrypts them. `host` is the fetch and the log of the services.
+ * encrypted rows in Supabase; `runtime.secret(name)` decrypts them.
  */
-export async function entryDeps(host: KodyHost = kodyHost) {
+export async function entryDeps() {
   const config = await loadDeploymentConfig(kodyStorage());
   const { familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false } = config;
   const supabase = await openSupabase(config);
   const resolve = createCredentialResolver(createSupabaseCredentialStore(supabase), await importCredentialKey(credentialKey), familyId);
-  const runtime = createKodyRuntime(host, resolve);
+  const runtime = createKodyRuntime(kodyHost, resolve);
   return {
     runtime,
     storage: createSupabaseStorage(supabase),
