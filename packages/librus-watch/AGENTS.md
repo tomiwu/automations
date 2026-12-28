@@ -19,6 +19,7 @@ import upcoming from "kody:@tomiwu/librus-watch/upcoming";
 | `./stored-lessons` | `{ childId?, from?, to? }` | `{ childId, child, timezone, from, to, lastSavedAt, lastCheck, lessons, homework }`. A Lesson on a Librus day off has `status: "cancelled"`, `cancelled: true` and `cancelReason: { reason: "day_off", sourceStream, sourceId }`. Each Lesson and homework entry has `childId` (the Journal `child_id`), `vanished`, `seq`, `lastChanged` | none (reads Supabase only, 4 fetches at most) |
 | `./stream-history` | `{ stream }` | `{ stream, events, state }`. `state` is `null` for an unknown stream | none (reads Supabase only, 1 fetch) |
 | `./events` | `{ childId?, from?, to?, since? }` | `{ childId, child, from, to, since, events }`. Each event: `id`, `kind`, `date`, `endDate`, `start`, `end`, `title`, `text`, `sender`, `subject`, `category`, `sourceUpdatedAt`, `firstSeen` | none (reads Supabase only, no Librus login) |
+| `./telegram` | Telegram update or webhook envelope | `{ ok: true }` | Webhook only. Forwards `pay:` presses to `payments-watch`. Do not call it as a live test. |
 | `./scheduled` | none | `{ ok: true }` | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
 
 `./scheduled` is the only job in `package.json` (`kody.jobs`). Do not call it as a test: `./scheduled` can send real messages.

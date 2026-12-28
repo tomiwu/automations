@@ -30,6 +30,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 | `./children` | No input. `{ children }`: `id`, `name` and `calendar_id` of every Child. |
 | `./events` | `{ childId?, from?, to?, since? }`. The stored content of the Items (meetings, days off, trips, Terminarz entries, announcements, messages, grades) as `events`. `from` and `to` are `YYYY-MM-DD`; `since` is an ISO time for `firstSeen` (default 7 days ago). It reads Supabase only: no Librus login. |
 | `./stored-lessons` | `{ childId?, from?, to? }`. The Lessons and homework as the Journal stores them, with `lastSavedAt` and `lastCheck`. Each Lesson and homework entry has `childId` (the Journal `child_id`). `from` defaults to today, `to` to `from` + 13 (at most 60 days). Vanished entries stay with `vanished: true`. It reads Supabase only (4 fetches at most): no Librus login. |
+| `./telegram` | The webhook `telegram`. A Telegram update, or the envelope `{ webhook, request }`. `{ ok: true }`. A `pay:` press goes unchanged to `kody:@tomiwu/payments-watch/telegram-update`. Other updates give one log line. It rejects when the forward fails. |
 | `./stream-history` | `{ stream }` (text, at most 300 characters). The Journal events of one stream, oldest first, and the state they give (`null` for an unknown stream). Works for `lesson:`, `homework:`, `session:`, `item:` and `check:` streams. It reads Supabase only (1 fetch). |
 
 Both exports include `childId` and the name of the Child. Without `childId` the Family must have one Child with Librus.
@@ -119,3 +120,25 @@ The schedule is in `package.json` (`kody.jobs`). Cron is in UTC: `scheduled-chec
 ## Telegram update router
 
 `routeTelegramUpdate(update, handlers)` sends a callback with data that starts with `pay:` to `handlers.payment` (the handler `handlePaymentCallback` of `payments-watch`). It sends all other updates to `handlers.other`, as before.
+
+## Telegram webhook (#348)
+
+One Telegram bot token has one webhook, and a new `setWebhook` replaces the old one. `librus-watch` declares the Kody webhook `telegram` (`./telegram`, `src/entry/telegram.ts`) with `responseMode` `ack` and `url-secret` verification. Keep this name: Kody reuses the approved endpoint of the same name. `tools/dev-checks/src/telegram-webhooks.test.ts` fails when the webhook is removed or when a package declares a new Telegram webhook.
+
+- `handleTelegramWebhook` (`src/telegram-router.ts`) uses `routeTelegramUpdate`. The table `CALLBACK_ROUTES` (`src/telegram-update.ts`) maps each button prefix to a handler. Today it has `pay:` only. A new prefix must be added to the table; the dev-checks test fails when a package sends a prefix that the table does not have.
+- A `pay:` callback goes unchanged to `kody:@tomiwu/payments-watch/telegram-update`. The manifest lists this Kody dependency (`kody.dependencies`). There is no build dependency from `librus-watch` to `payments-watch`. The router does not open Supabase. `payments-watch` uses its own credentials and is the only writer of Payment decisions. It also checks that the chat is a Recipient of the Child.
+- Any other update stays here. It gives one log line without the content of the update. No command behavior is added.
+- When the forward fails, the entry throws an error with a fixed message and no update content, so that Kody records a failed delivery.
+- Tests: `src/telegram-router.test.ts` (fixture `src/test-fixtures/telegram-updates.json`) and `packages/payments-watch/src/telegram-update.test.ts` (the whole loop with derived Payments).
+
+### Activation steps (after deployment, by the owner bot)
+
+The code, the tests and the deployment never call `setWebhook`.
+
+1. Read `getWebhookInfo` through `@tomiwu/telegram/get-webhook-info`. Do not print the secret URL.
+2. Check `webhookList`. If the old `librus-watch` endpoint is active again and Telegram points to it, keep the Telegram registration.
+3. If Telegram points to a different active consumer, stop and report it. Do not replace that consumer.
+4. If no webhook is registered, mint the webhook URL if needed. The owner approves the webhook in Kody. Then register that one URL with `allowed_updates` containing `message` and `callback_query`, without dropping pending updates.
+5. The owner presses a button only after the owner separately enables reminders.
+
+Do not mint or register the `payments-watch` webhook `telegram-update`: it stays declared, but the `librus-watch` webhook is the only one for the bot.

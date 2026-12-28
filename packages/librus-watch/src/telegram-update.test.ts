@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeTelegramUpdate, type TelegramUpdate } from "./telegram-update.ts";
+import { CALLBACK_ROUTES, routeTelegramUpdate, type TelegramUpdate } from "./telegram-update.ts";
 
 function setup() {
   const seen: string[] = [];
@@ -28,5 +28,21 @@ describe("routeTelegramUpdate", () => {
     await route({ update_id: 3, callback_query: { id: "q", data: "menu:1" } });
     await route({ update_id: 4, callback_query: { id: "q" } });
     expect(seen).toEqual(["other:3", "other:4"]);
+  });
+});
+
+describe("CALLBACK_ROUTES", () => {
+  it("lists every callback prefix with its handler", () => {
+    expect(CALLBACK_ROUTES).toEqual({ "pay:": "payment" });
+  });
+
+  it.each(Object.entries(CALLBACK_ROUTES))("sends the prefix %s to the %s handler", async (prefix, handler) => {
+    const seen: string[] = [];
+    const record = (name: string) => async () => void seen.push(name);
+    await routeTelegramUpdate(
+      { update_id: 5, callback_query: { id: "q", data: `${prefix}example` } },
+      { payment: record("payment"), other: record("other") },
+    );
+    expect(seen).toEqual([handler]);
   });
 });

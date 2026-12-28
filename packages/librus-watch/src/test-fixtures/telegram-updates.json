@@ -1,0 +1,30 @@
+{
+  "payPaid": {
+    "update_id": 1001,
+    "callback_query": {
+      "id": "cb-1",
+      "data": "pay:example-payment:paid",
+      "message": { "message_id": 7, "caption": "Example caption", "chat": { "id": 1000001 } }
+    }
+  },
+  "paySkip": {
+    "update_id": 1002,
+    "callback_query": {
+      "id": "cb-2",
+      "data": "pay:example-payment:skip",
+      "message": { "message_id": 8, "text": "Example text", "chat": { "id": 1000001 } }
+    }
+  },
+  "message": {
+    "update_id": 1003,
+    "message": { "message_id": 9, "text": "Example private text", "chat": { "id": 1000001 } }
+  },
+  "otherCallback": {
+    "update_id": 1004,
+    "callback_query": { "id": "cb-3", "data": "menu:1", "message": { "message_id": 10, "chat": { "id": 1000001 } } }
+  },
+  "callbackWithoutData": {
+    "update_id": 1005,
+    "callback_query": { "id": "cb-4" }
+  }
+}

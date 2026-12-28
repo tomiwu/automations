@@ -15,7 +15,8 @@
     "./events": "./src/entry/events.ts",
     "./stored-lessons": "./src/entry/stored-lessons.ts",
     "./stream-history": "./src/entry/stream-history.ts",
-    "./configure": "./src/entry/configure.ts"
+    "./configure": "./src/entry/configure.ts",
+    "./telegram": "./src/entry/telegram.ts"
   },
   "dependencies": {
     "@automations/librus-data": "*",
@@ -53,6 +54,20 @@
         "supplier": "publisher",
         "description": "Telegram Bot API base URL with the bot token: https://api.telegram.org/bot<token>, on the host api.telegram.org. Kody adds the relative path (/sendDocument or /sendPhoto). Only the multipart uploads use it, with credential(\"telegram-bot\"). Text messages go through @tomiwu/telegram."
       }
-    }
+    },
+    "dependencies": {
+      "@tomiwu/payments-watch": "*",
+      "@tomiwu/telegram": "*"
+    },
+    "webhooks": [
+      {
+        "name": "telegram",
+        "export": "./telegram",
+        "responseMode": "ack",
+        "verification": {
+          "type": "url-secret"
+        }
+      }
+    ]
   }
 }
