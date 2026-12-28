@@ -1,4 +1,4 @@
-import type { Fee, Payment } from "@automations/librus-data";
+import type { ConfirmationSource, Fee, Payment } from "@automations/librus-data";
 import { localDate, localTime } from "@automations/shared";
 import { dueDateOf } from "./payment-wording.ts";
 
@@ -22,6 +22,10 @@ export interface DashboardRow {
   refundCheck: boolean;
   /** When the Payment was decided: local `YYYY-MM-DD HH:MM` in the Family time zone, or null. */
   decidedAt: string | null;
+  /** The actual payment date `YYYY-MM-DD` from the organizer ledger, or null when it is not known. */
+  paidOn: string | null;
+  /** Who confirmed the Payment, or null when an old event does not tell. */
+  confirmationSource: ConfirmationSource | null;
   markedBy: MarkedBy;
   amountSource: Payment["amountSource"];
 }
@@ -83,11 +87,23 @@ export function markedByOf(decidedBy: string | null): MarkedBy {
   return { kind: "dashboard", user: decidedBy };
 }
 
+const LEGACY_SOURCE: Record<MarkedBy["kind"], ConfirmationSource | null> = {
+  telegram: "parent_telegram",
+  dashboard: "parent_dashboard",
+  organizer: "organizer_ledger",
+  unknown: null,
+};
+
+/** The stored source, or for an old event (it has none) the one that the format of `decidedBy` shows. */
+const sourceOf = (payment: Payment, markedBy: MarkedBy): ConfirmationSource | null =>
+  payment.confirmationSource ?? LEGACY_SOURCE[markedBy.kind];
+
 function localDateTime(date: Date | null, timezone: string): string | null {
   return date === null ? null : `${localDate(date, timezone)} ${localTime(date, timezone)}`;
 }
 
 function toRow(payment: Payment, fee: Fee, child: string, timezone: string): DashboardRow {
+  const markedBy = markedByOf(payment.decidedBy);
   return {
     paymentId: payment.id,
     child,
@@ -98,7 +114,9 @@ function toRow(payment: Payment, fee: Fee, child: string, timezone: string): Das
     status: payment.status,
     refundCheck: payment.refundCheckAt !== null,
     decidedAt: localDateTime(payment.decidedAt, timezone),
-    markedBy: markedByOf(payment.decidedBy),
+    paidOn: payment.paidOn ?? null,
+    confirmationSource: sourceOf(payment, markedBy),
+    markedBy,
     amountSource: payment.amountSource,
   };
 }

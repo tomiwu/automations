@@ -8,6 +8,7 @@ import {
   planPaymentDecision,
   planPaymentDue,
   planPaymentOrganizer,
+  planPaymentPaidOn,
   planPaymentReappeared,
   planPaymentSent,
 } from "./payment-journal.ts";
@@ -122,7 +123,7 @@ describe("planPaymentDue", () => {
 
 describe("planPaymentDecision", () => {
   it("gives PaymentPaid for a pending head", async () => {
-    const event = await planPaymentDecision(await headOf(payment()), "paid", "1000001", AT);
+    const event = await planPaymentDecision(await headOf(payment()), "paid", "1000001", AT, "parent_dashboard");
     expect(event).toMatchObject({
       seq: 2,
       kind: "payment",
@@ -135,13 +136,13 @@ describe("planPaymentDecision", () => {
   });
 
   it("gives PaymentSkipped for a pending head", async () => {
-    const event = await planPaymentDecision(await headOf(payment()), "skipped", "1000001", AT);
+    const event = await planPaymentDecision(await headOf(payment()), "skipped", "1000001", AT, "parent_dashboard");
     expect(event).toMatchObject({ eventType: "PaymentSkipped", payload: { status: "skipped" } });
   });
 
   it("gives nothing for a second decision", async () => {
     const head = await headOf(payment({ status: "paid" }), "PaymentPaid", 2);
-    expect(await planPaymentDecision(head, "skipped", "1000001", AT)).toBeNull();
+    expect(await planPaymentDecision(head, "skipped", "1000001", AT, "parent_dashboard")).toBeNull();
   });
 });
 
@@ -246,5 +247,34 @@ describe("planPaymentOrganizer", () => {
   it("gives null when the organizer is the same, so a repeated run appends nothing", async () => {
     const head = await headOf(payment());
     expect(await planPaymentOrganizer(head, String(head.payload.organizer))).toBeNull();
+  });
+});
+
+describe("planPaymentPaidOn", () => {
+  const decided = { status: "paid", decidedAt: AT.toISOString(), decidedBy: "1000001", confirmationSource: "parent_telegram", paidOn: null };
+  const head = async (extra: Record<string, unknown>): Promise<JournalEvent> => ({
+    ...(await headOf(payment(), "PaymentPaid", 2)),
+    payload: { ...paymentPayload(fee, payment()), ...decided, ...extra },
+  });
+
+  it("adds the date and the organizer confirmation time and keeps the parent data", async () => {
+    const event = await planPaymentPaidOn(await head({}), "2025-01-10", AT);
+    expect(event).toMatchObject({ seq: 3, eventType: "PaymentChanged", payload: { ...decided, paidOn: "2025-01-10", organizerConfirmedAt: AT.toISOString() } });
+  });
+
+  it("treats an old event with a parent user as a parent decision", async () => {
+    const event = await planPaymentPaidOn(await head({ confirmationSource: undefined }), "2025-01-10", AT);
+    expect(event?.payload.paidOn).toBe("2025-01-10");
+  });
+
+  it.each([
+    ["no date", {}, null],
+    ["a bad date", {}, "10.01.2025"],
+    ["an organizer ledger decision", { confirmationSource: "organizer_ledger" }, "2025-01-10"],
+    ["an old organizer decision", { confirmationSource: undefined, decidedBy: "organizer:activenow" }, "2025-01-10"],
+    ["a stored date", { paidOn: "2025-01-02" }, "2025-01-10"],
+    ["a pending head", { status: "pending" }, "2025-01-10"],
+  ])("gives null for %s", async (_name, extra, paidOn) => {
+    expect(await planPaymentPaidOn(await head(extra), paidOn, AT)).toBeNull();
   });
 });

@@ -3,9 +3,11 @@ import {
   assignCharge,
   bannerAgrees,
   coverCharges,
+  coverageDate,
   type CoveredCharge,
   type DerivedFee,
   type Fee,
+  type LedgerEntry,
 } from "@automations/librus-data";
 import type { FeeAmount, FeeSource, PageObservation } from "./fee-source.ts";
 import type { LedgerState } from "./ledger-view.ts";
@@ -37,6 +39,13 @@ function chargesOf(state: LedgerState, fee: Fee, accountFees: readonly Fee[], mo
   );
 }
 
+/** The ledger entries of the charges of a derived Fee in the month: its title, not claimed by a real Fee of the Account. */
+function derivedEntries(state: LedgerState, fee: DerivedFee, accountFees: readonly Fee[], month: string): LedgerEntry[] {
+  return (state.snapshot?.entries ?? []).filter(
+    (item) => item.kind === "charge" && item.title === fee.title && item.date.startsWith(`${month}-`) && !assignCharge(accountFees, item),
+  );
+}
+
 /**
  * The Fee source for saved ledgers. It never logs in and never fetches. A Fee that a derived Fee stands for takes
  * its amount from the derived Fee. A real Fee with an Account of a ledger Service takes its amount from the fresh
@@ -46,6 +55,7 @@ function chargesOf(state: LedgerState, fee: Fee, accountFees: readonly Fee[], mo
 export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): FeeSource {
   const observations = new Map<string, PageObservation>();
   const settled = new Set<string>();
+  const { states } = deps;
   const derivedOf = new Map(deps.derived.map((fee) => [fee.id, fee]));
   const stateOf = (fee: Fee): LedgerState | undefined => (fee.accountId ? deps.states.find((state) => state.account.id === fee.accountId) : undefined);
 
@@ -71,7 +81,17 @@ export function createLedgerFeeSource(deps: LedgerFeeSourceDeps): FeeSource {
     return found && configured !== undefined && configured !== found.amount ? { ...found, configAmount: configured } : found;
   }
 
+  function paidOnOf(fee: Fee, month: string): string | null {
+    const state = stateOf(fee) ?? states.find((item) => item.account.id === derivedOf.get(fee.id)?.accountId);
+    if (!state?.fresh || !state.snapshot) return null;
+    const accountFees = deps.realFees.filter((item) => item.enabled && item.accountId === state.account.id);
+    const derived = derivedOf.get(fee.id);
+    const group = derived ? derivedEntries(state, derived, accountFees, month) : chargesOf(state, fee, accountFees, month, deps.today).map((item) => item.entry);
+    return coverageDate(state.snapshot.entries, group);
+  }
+
   return {
+    paidOnFor: (fee, month) => paidOnOf(fee, month),
     observationFor: (fee, month) => observations.get(key(fee, month)) ?? deps.fallback.observationFor?.(fee, month),
     serviceOf: (fee) => derivedOf.get(fee.id)?.service ?? stateOf(fee)?.account.service,
     async amountFor(fee, month) {

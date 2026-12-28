@@ -113,6 +113,7 @@ async function apply(
       ...subject,
       decision: parsed.decision,
       decidedBy: query.chatId,
+      confirmationSource: "parent_telegram",
       at: new Date(),
       journalPrimary,
     })

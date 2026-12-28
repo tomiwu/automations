@@ -16,6 +16,7 @@ import {
 } from "@automations/librus-data";
 import { localDate, t, type Child, type Config, type Recipient } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
+import { addLedgerPaymentDates } from "./paid-on.ts";
 import { withFallbackFees } from "./effective-fees.ts";
 import { createPaymentOutbox, type PaymentOutbox } from "./payment-outbox.ts";
 import { dueDateOf, textKeyOf } from "./payment-wording.ts";
@@ -361,6 +362,8 @@ async function markFeeSettled(context: RunContext, run: PaymentRun, fee: Fee, pa
     fee,
     decision: "paid",
     decidedBy: `organizer:${run.source.serviceOf?.(fee) ?? "activenow"}`,
+    confirmationSource: "organizer_ledger",
+    paidOn: run.source.paidOnFor?.(fee, context.month) ?? null,
     at: context.now,
     journalPrimary: context.journalPrimary,
   });
@@ -430,5 +433,6 @@ export async function runPayments(run: PaymentRun): Promise<void> {
     now: run.now,
   };
   await renameStoredPayments(context, derivedOf(run));
+  await addLedgerPaymentDates(context, run.source, fees);
   await handleFees(context, run, fees);
 }

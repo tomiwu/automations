@@ -57,14 +57,16 @@ export function assignCharge(fees: readonly Fee[], charge: { title: string }): F
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+const chargesOldestFirst = (entries: readonly LedgerEntry[]): LedgerEntry[] =>
+  entries.filter((entry) => entry.kind === "charge").sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+
 /**
  * Gives each charge a status. Payments pay the oldest charges first. A charge that the payments do not cover
  * is `upcoming` when its date is after `today`, else `open`.
  */
 export function coverCharges(entries: readonly LedgerEntry[], today: string): CoveredCharge[] {
   let pool = entries.filter((entry) => entry.kind === "payment").reduce((sum, entry) => sum + entry.amount, 0);
-  const charges = entries.filter((entry) => entry.kind === "charge").sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
-  return charges.map((entry) => {
+  return chargesOldestFirst(entries).map((entry) => {
     if (pool >= entry.amount) {
       pool -= entry.amount;
       return { entry, status: "covered" };
@@ -72,6 +74,44 @@ export function coverCharges(entries: readonly LedgerEntry[], today: string): Co
     pool = 0;
     return { entry, status: entry.date > today ? "upcoming" : "open" };
   });
+}
+
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The date of the first payment (oldest first) after which the payments add up to `target`, or null. */
+function dateReaching(payments: readonly LedgerEntry[], target: number): string | null {
+  let sum = 0;
+  for (const payment of payments) {
+    sum += payment.amount;
+    if (sum >= target) return PLAIN_DATE.test(payment.date) ? payment.date : null;
+  }
+  return null;
+}
+
+const isPayment = (entry: LedgerEntry): boolean => entry.kind === "payment";
+
+/** The sums of the charges, oldest first, up to each charge of the group. A payment sum that reaches one covers the charge. */
+function targetsOf(entries: readonly LedgerEntry[], group: readonly LedgerEntry[]): number[] {
+  let total = 0;
+  const targets: number[] = [];
+  for (const charge of chargesOldestFirst(entries)) {
+    total += charge.amount;
+    if (group.includes(charge)) targets.push(total);
+  }
+  return targets;
+}
+
+/**
+ * The date on which the ledger payments covered the given charges. It uses the allocation of `coverCharges`: payments cover
+ * the oldest charges first. A charge is covered by the payment that brings the sum of the payments to the sum of the
+ * charges up to it. When several payments complete the group, the latest date wins. Null when a charge is not covered
+ * or the completing payment has no valid date.
+ */
+export function coverageDate(entries: readonly LedgerEntry[], group: readonly LedgerEntry[]): string | null {
+  const payments = entries.filter(isPayment).sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+  const dates = targetsOf(entries, group).map((target) => dateReaching(payments, target));
+  const known = dates.filter((date): date is string => date !== null);
+  return known.length > 0 && known.length === dates.length ? known.reduce((a, b) => (a > b ? a : b)) : null;
 }
 
 /** True when the banner of the snapshot agrees with the open charges (so a covered charge can be trusted). */
