@@ -42,11 +42,20 @@ The migrations make the tables, the RLS policies and the role `automations_watch
 - read and insert `journal_events`, and read `journal_heads`. The role cannot update or delete a Journal event, and no role can (a trigger rejects it);
 - read, insert, and update `kradziejka_bots` (the registry of the suspended kradziejka package; the package was removed from the code in #254, the table and migration `0003` stay because migrations are append-only). The role cannot delete those rows. Webhook keys in that table are ciphertext.
 
-## 3. Make the role key
+## 3. Make the Supabase secret key for Kody
 
-1. Copy the JWT secret of the project (Project settings, API).
-2. On your own computer, set `SUPABASE_JWT_SECRET` in the environment and run `admin make-watcher-key`. It signs a JWT for the role `automations_watcher` with the JWT secret and prints it one time.
-3. Enter the result in Kody as `SUPABASE_KEY` (step 5). Do not give it to an agent.
+The watchers do not use a self-signed JWT. A hosted Supabase project signs its JWTs with ES256, so Supabase rejects a watcher JWT that `admin make-watcher-key` signs with HS256. The watchers use a dedicated Supabase secret key (`sb_secret_...`).
+
+1. In the Supabase dashboard, open the API keys of the project and create a new secret key. Give it its own name (for example `kody`), so that you can revoke it alone.
+2. Enter it in Kody as the Key `SUPABASE_KEY` (step 5). Do not give it to an agent.
+
+Rules for a secret key (Supabase documentation):
+
+- Send it only in the `apikey` header. Never send it in `Authorization: Bearer`: Supabase then fails the JWT check.
+- With the `apikey` header only, it works for `/rest/v1/*` (PostgREST) and for `/storage/v1/*` (Storage).
+- It is a key with elevated access. The RLS limits of the role `automations_watcher` do not limit it. Keep it in Kody only, and revoke it in the dashboard if it leaks.
+
+The package code does not set the header. The Kody Key `SUPABASE_KEY` (provider `supabase`) injects `apikey: {value}`, and the code sends neither `apikey` nor `Authorization` (see `docs/kody-deploy.md`).
 
 The `service_role` key stays on your computer. Only the admin CLI uses it. Never enter it in Kody.
 
@@ -68,7 +77,7 @@ Enter these secrets in Kody and approve them for the host:
 | Secret | Value |
 | --- | --- |
 | `SUPABASE_URL` | The project URL (`https://<project-ref>.supabase.co`). |
-| `SUPABASE_KEY` | The key from step 3. |
+| `SUPABASE_KEY` | The Supabase secret key (`sb_secret_...`) from step 3. It is a Kody Key (provider `supabase`) that injects the header `apikey: {value}` on the Supabase project host. |
 
 For each Account, also enter the secrets that the Account names, for example `CHILD1_LIBRUS_LOGIN` and `CHILD1_LIBRUS_PASSWORD`. The database holds only the names.
 

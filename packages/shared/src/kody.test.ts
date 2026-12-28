@@ -1,11 +1,25 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { KodyCredentialClient } from "kody:runtime";
 import { describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, string>();
-const FAKE_TOKEN = "123456:FAKE-bot-token";
+const FAKE_VALUE = "sb_secret_FAKE0123456789";
 const credentialCalls: string[] = [];
-let credentialAnswer: () => unknown = () => FAKE_TOKEN;
+const fetchCalls: Array<{ input: unknown; init: unknown }> = [];
+const fakeClient: KodyCredentialClient = {
+  name: "supabase",
+  scope: "org",
+  kind: "secret",
+  hosts: ["project.example.test"],
+  fetch: async (input, init) => {
+    fetchCalls.push({ input, init });
+    return new Response("ok");
+  },
+  sign: async () => ({}),
+  callTool: async () => ({}),
+};
+let credentialAnswer: () => unknown = () => fakeClient;
 vi.mock("kody:runtime", () => ({
   credential: (name: string) => {
     credentialCalls.push(name);
@@ -20,11 +34,12 @@ vi.mock("kody:runtime", () => ({
 
 import {
   KODY_RUNTIME_EXPORTS,
-  SUPABASE_KEY_PLACEHOLDER,
+  credentialFetch,
+  openCredentialFetch,
+  openSupabaseFetch,
   createKodyRuntime,
   kodyAppBasePath,
   kodyStorage,
-  kodyTelegramToken,
   loadDeploymentConfig,
   parseDeploymentConfig,
   saveDeploymentConfig,
@@ -55,35 +70,66 @@ describe("createKodyRuntime", () => {
   it("defaults to the real clock", () => {
     expect(createKodyRuntime(host(), async () => "").now()).toBeInstanceOf(Date);
   });
+});
 
-  it("names SUPABASE_KEY as a literal placeholder", () => {
-    expect(SUPABASE_KEY_PLACEHOLDER).toBe("{{secret:SUPABASE_KEY}}");
+describe("credentialFetch", () => {
+  it("gives the bound fetch and the first host, and no credential value", async () => {
+    fetchCalls.length = 0;
+    const { fetch, defaultHost } = credentialFetch(fakeClient, "supabase");
+    expect(defaultHost).toBe("project.example.test");
+    await expect((await fetch("https://project.example.test/rest/v1/x", { method: "GET" })).text()).resolves.toBe("ok");
+    expect(fetchCalls).toEqual([{ input: "https://project.example.test/rest/v1/x", init: { method: "GET" } }]);
+  });
+
+  it("throws with the label when the client has no fetch function (for example a string)", () => {
+    for (const bad of [FAKE_VALUE, undefined, null, {}, { fetch: "no" }]) {
+      const error = (() => {
+        try {
+          return credentialFetch(bad as never, "supabase");
+        } catch (e) {
+          return e as Error;
+        }
+      })();
+      expect((error as Error).message).toBe("Kody credential supabase is not available.");
+      expect(String(error)).not.toContain(FAKE_VALUE);
+    }
+  });
+
+  it("has no default host when the client has no hosts", () => {
+    expect(credentialFetch({ hosts: [], fetch: async () => new Response("") }, "x").defaultHost).toBeUndefined();
   });
 });
 
-describe("kodyTelegramToken", () => {
-  it("reads credential(\"TELEGRAM_BOT_TOKEN\") of kody:runtime", async () => {
+describe("openSupabaseFetch", () => {
+  it("opens credential(\"supabase\") of kody:runtime and gives its fetch", async () => {
     credentialCalls.length = 0;
-    credentialAnswer = () => FAKE_TOKEN;
-    await expect(kodyTelegramToken()).resolves.toBe(FAKE_TOKEN);
-    expect(credentialCalls).toEqual(["TELEGRAM_BOT_TOKEN"]);
-    credentialAnswer = async () => FAKE_TOKEN;
-    await expect(kodyTelegramToken()).resolves.toBe(FAKE_TOKEN);
+    credentialAnswer = () => fakeClient;
+    const { fetch, defaultHost } = await openSupabaseFetch();
+    expect(credentialCalls).toEqual(["supabase"]);
+    expect(defaultHost).toBe("project.example.test");
+    await expect((await fetch("https://project.example.test/rest/v1/x")).text()).resolves.toBe("ok");
   });
 
-  it("names the secret only when Kody fails or gives no text", async () => {
+  it("names the credential only when Kody fails or gives no client", async () => {
     credentialAnswer = () => {
-      throw new Error(`denied ${FAKE_TOKEN}`);
+      throw new Error(`denied ${FAKE_VALUE}`);
     };
-    const failed = await kodyTelegramToken().catch((e: Error) => e);
-    expect((failed as Error).message).toBe("Kody credential TELEGRAM_BOT_TOKEN is not available.");
-    for (const bad of [undefined, "", 42, { token: FAKE_TOKEN }]) {
+    const failed = await openSupabaseFetch().catch((e: Error) => e);
+    expect((failed as Error).message).toBe("Kody credential supabase is not available.");
+    for (const bad of [undefined, "", FAKE_VALUE, 42, {}]) {
       credentialAnswer = () => bad;
-      const error = await kodyTelegramToken().catch((e: Error) => e);
-      expect((error as Error).message).toBe("Kody credential TELEGRAM_BOT_TOKEN is not available.");
-      expect(String(error)).not.toContain(FAKE_TOKEN);
+      const error = await openSupabaseFetch().catch((e: Error) => e);
+      expect((error as Error).message).toBe("Kody credential supabase is not available.");
+      expect(String(error)).not.toContain(FAKE_VALUE);
     }
-    credentialAnswer = () => FAKE_TOKEN;
+    credentialAnswer = () => fakeClient;
+  });
+});
+
+describe("openCredentialFetch", () => {
+  it("opens the client that the caller gives, and waits for a promise", async () => {
+    const opened = await openCredentialFetch("telegram-bot", async () => fakeClient);
+    expect(opened.defaultHost).toBe("project.example.test");
   });
 });
 
@@ -183,12 +229,20 @@ describe("kody:runtime imports", () => {
     expect(used).toEqual([]);
   });
 
-  it("are imported only by kody.ts", () => {
+  it("are imported only by kody.ts and by the two entry files that open the telegram-bot credential", () => {
     const importers = files(join(root, "packages"))
       .filter((file) => !file.endsWith(".test.ts") && !file.endsWith("kody-runtime.d.ts"))
       .filter((file) => /from\s+["']kody:runtime["']/.test(readFileSync(file, "utf8")))
       .map((file) => file.slice(root.length + 1));
-    expect(importers).toEqual(["packages/shared/src/kody.ts"]);
+    expect(importers).toEqual(["packages/librus-watch/src/entry/common.ts", "packages/payments-watch/src/entry/common.ts", "packages/shared/src/kody.ts"]);
+  });
+
+  it("have no executable secret placeholder in the code of the packages", () => {
+    const withPlaceholder = files(join(root, "packages"))
+      .filter((file) => !file.endsWith(".test.ts") && !file.endsWith("test-fixtures.ts") && !file.endsWith(".d.ts"))
+      .filter((file) => readFileSync(file, "utf8").split("\n").some((line) => !/^\s*(\*|\/\/|\/\*)/.test(line) && /\{\{secret:/.test(line)))
+      .map((file) => file.slice(root.length + 1));
+    expect(withPlaceholder).toEqual([]);
   });
 
   it("build no secret placeholder at runtime (Kody requires literal names)", () => {

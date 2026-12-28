@@ -35,9 +35,10 @@ flowchart LR
 | What | Where | Who can see it |
 | --- | --- | --- |
 | School logins (Librus, ActiveNow, My School/Edusky with `EDUSKY_CLIENT_SECRET`, Mondo) | Supabase table `credentials`. AES-256-GCM, format `v1.<iv>.<ct>`, additional data `familyId:name` (`packages/shared/src/credentials.ts`) | Only package code that has the key |
-| `CREDENTIAL_KEY` | Owner's `.env` and the storage of each package, set by `./configure` | Owner and packages. Never an agent. It cannot be a Kody secret: Kody secrets are only `{{secret:NAME}}` placeholders filled on outgoing fetch, and decryption needs the raw key |
-| `SUPABASE_KEY` (restricted role `automations_watcher`, host `<ref>.supabase.co`) | Kody secret. Used by librus-watch, activities-watch, payments-watch | Nobody reads it. Kody inserts it only on calls to allowed hosts |
-| `TELEGRAM_BOT_TOKEN` (Librus polling bot, host `api.telegram.org`) | Kody secret. Used by librus-watch, activities-watch, payments-watch | Same |
+| `CREDENTIAL_KEY` | Owner's `.env` and the storage of each package, set by `./configure` | Owner and packages. Never an agent. It cannot be a Kody secret: Kody never gives a credential value to package code (it gives a client with a bound `fetch`), and decryption needs the raw key |
+| `SUPABASE_KEY` (dedicated Supabase secret key `sb_secret_...`, host `<ref>.supabase.co`) | Kody Key (provider `supabase`). Used by librus-watch, activities-watch, payments-watch. Kody injects it as the header `apikey` | Nobody reads it. Package code gets a bound `fetch`, not the value |
+| `TELEGRAM_BOT_TOKEN` (Librus polling bot, host `api.telegram.org`) | Kody secret for `@tomiwu/telegram` (text and JSON methods) | Same |
+| `telegram-bot` (`https://api.telegram.org/bot<token>`) | Kody URL credential. Used by librus-watch (documents) and payments-watch (QR photos) for multipart uploads | Same |
 | `LIBRUS_USER`, `LIBRUS_PASSWORD` | Old Kody secrets. **Legacy, Owner can delete.** No package code reads them (logins are now in Supabase) | Nobody |
 | Deploy token `KODY_DEPLOY_TOKEN` | GitHub environment secret (environment `kody`). A long token lasts 90 days at most and expires after 14 days unused | GitHub Actions deploy job |
 
@@ -47,7 +48,7 @@ A database leak alone gives only ciphertext. A package config leak alone gives a
 
 | Rule | In plain words |
 | --- | --- |
-| Secrets are placeholders | Code writes `{{secret:NAME}}`. Kody fills in the value on the way out. |
+| Secrets are credential clients | Code calls `credential("name")` with a literal name and gets a client with a bound `fetch`. Kody adds the value on the way out. The code has no `{{secret:...}}` placeholder. |
 | Allowed hosts per secret | `SUPABASE_KEY` works only for the Supabase host. Librus secrets never go to `api.telegram.org`. |
 | Approval per package | The Owner must allow a package in Kody before it can use a secret. |
 | Webhooks | A webhook uses a secret URL (`url-secret` verification). |

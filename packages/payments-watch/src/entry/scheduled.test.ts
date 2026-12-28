@@ -1,5 +1,5 @@
 import { createMemoryStorage } from "@automations/librus-data";
-import { fakeRuntime, type Config } from "@automations/shared";
+import { countFetches, fakeRuntime, type Config } from "@automations/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const FAMILY_ID = "00000000-0000-4000-8000-000000000001";
@@ -42,11 +42,12 @@ vi.mock("./common.ts", () => ({
     runtime: fakeRuntime({ now: new Date("2026-01-12T08:00:00Z") }),
     storage,
     familyId: FAMILY_ID,
+    counter: countFetches(async () => new Response("")),
     paymentPhotos,
     counters: ledgerStore,
   }),
   telegramMessenger: { send: async (chatId: string, text: string) => void sent.push(`${chatId}|${text}`) },
-  telegramClient: { call: async (method: string, params: { chat_id: string }) => void photoCalls.push(`${method}|${params.chat_id}`) },
+  createTelegramClient: () => ({ call: async (method: string, params: { chat_id: string }) => void photoCalls.push(`${method}|${params.chat_id}`) }),
 }));
 
 const { default: scheduled } = await import("./scheduled.ts");

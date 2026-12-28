@@ -1,6 +1,5 @@
 import { credential, packageContext, packageStorage } from "kody:runtime";
 import type { FetchFn, LogLevel, Runtime } from "./runtime.ts";
-import type { TokenSource } from "./telegram-api.ts";
 import { DEPLOYMENT_CONFIG_KEYS, permittedKeysText } from "./input-keys.ts";
 
 /**
@@ -25,26 +24,39 @@ export const KODY_RUNTIME_EXPORTS = [
   "workflows",
 ] as const;
 
-/**
- * The Kody secret of the storage, as a literal placeholder (Kody requires literal secret names). Kody fills it in when
- * a fetch sends it to the allowed host of the secret. The code never sees the value. The Kody publish gate refuses
- * this placeholder in a URL path, so `TELEGRAM_BOT_TOKEN` does not use it (see `kodyTelegramToken`).
- */
-export const SUPABASE_KEY_PLACEHOLDER = "{{secret:SUPABASE_KEY}}";
-
-/** Reads one Kody credential. The error text has the name only, never the value or the error of Kody. */
-async function readCredential(name: string, read: () => unknown): Promise<string> {
-  const value: unknown = await Promise.resolve().then(read).catch(() => undefined);
-  if (typeof value !== "string" || value === "") throw new Error(`Kody credential ${name} is not available.`);
-  return value;
+/** A Kody credential client, reduced to the parts that the code uses. */
+export interface CredentialClientLike {
+  readonly hosts: ReadonlyArray<string>;
+  fetch(input: string, init?: RequestInit): Promise<Response>;
 }
 
 /**
- * The bot token for the multipart uploads (`sendPhoto`, `sendDocument`), from `credential("TELEGRAM_BOT_TOKEN")` of
- * `kody:runtime`. Kody requires the literal name. The package declares it in `kody.credentials`. Call it only where the
- * token goes into a request, and never log or return it.
+ * The fetch of a Kody credential client and the host of its requests. The result holds no credential value. It throws
+ * with the label only when the client has no `fetch` function.
  */
-export const kodyTelegramToken: TokenSource = () => readCredential("TELEGRAM_BOT_TOKEN", () => credential("TELEGRAM_BOT_TOKEN"));
+export function credentialFetch(client: CredentialClientLike, label: string): { fetch: FetchFn; defaultHost: string | undefined } {
+  if (typeof client?.fetch !== "function") throw new Error(`Kody credential ${label} is not available.`);
+  return { fetch: (input, init) => client.fetch(input, init), defaultHost: client.hosts?.[0] };
+}
+
+/**
+ * Opens a credential and gives its fetch. Kody requires a literal key in the call of `credential(...)`, so the caller
+ * passes `open` (`() => credential("name")`). The error text has the label only, never a value or the error of Kody.
+ */
+export async function openCredentialFetch(label: string, open: () => Promise<CredentialClientLike>): Promise<{ fetch: FetchFn; defaultHost: string | undefined }> {
+  const client = await Promise.resolve()
+    .then(open)
+    .catch(() => {
+      throw new Error(`Kody credential ${label} is not available.`);
+    });
+  return credentialFetch(client, label);
+}
+
+/**
+ * The fetch of the Kody Key credential need `supabase`. The Key holds a Supabase secret key (`sb_secret_...`) and Kody
+ * sends it as the `apikey` header. The code adds no `apikey` and no `authorization` header. Open it one time for each run.
+ */
+export const openSupabaseFetch = (): Promise<{ fetch: FetchFn; defaultHost: string | undefined }> => openCredentialFetch("supabase", () => credential("supabase"));
 
 /** The key-value storage of the package (`packageStorage()` of `kody:runtime`). */
 export interface KodyStorage {

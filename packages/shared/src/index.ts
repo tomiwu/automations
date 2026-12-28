@@ -47,4 +47,3 @@ export {
 } from "./fetch-budget.ts";
 export type { FetchBudget, FetchBudgetOptions, FetchLedger, LedgerStore } from "./fetch-budget.ts";
 export { postTelegramMultipart } from "./telegram-api.ts";
-export type { TokenSource } from "./telegram-api.ts";

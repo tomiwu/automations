@@ -35,7 +35,7 @@ After the Sessions step, `./scheduled` reads the ledger of each enabled ActiveNo
 
 ## Secrets
 
-`SUPABASE_KEY` is the only Kody secret (a literal `{{secret:SUPABASE_KEY}}` placeholder). `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram`. The service logins (the names in `accounts.login_secret` / `password_secret`, `EDUSKY_CLIENT_SECRET` (Edusky only), and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
+Supabase requests go through the fetch of the Kody Key credential `supabase` (`credential("supabase")`, opened one time for each run). `SUPABASE_KEY` is a dedicated Supabase secret key (`sb_secret_...`) that Kody sends as the `apikey` header. The code sets no `apikey` and no `Authorization` header, and has no `{{secret:...}}` placeholder. `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram` through `secretName`; it is not in `kody.credentials`. The service logins (the names in `accounts.login_secret` / `password_secret`, `EDUSKY_CLIENT_SECRET` (Edusky only), and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
 
 ## Smoke tests
 

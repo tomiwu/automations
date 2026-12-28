@@ -56,11 +56,17 @@
       }
     },
     "credentials": {
-      "SUPABASE_KEY": {
-        "description": "Key of the restricted Supabase role automations_watcher (sent as {{secret:SUPABASE_KEY}} to the Supabase project host)."
+      "supabase": {
+        "provider": "supabase",
+        "kind": "secret",
+        "supplier": "publisher",
+        "description": "Dedicated Supabase secret key (sb_secret_...) of the project. Kody sends it as the apikey header on requests to the Supabase project host, for PostgREST (/rest/v1) and Storage (/storage/v1). The package code sets no apikey and no authorization header. Opened one time for each run with credential(\"supabase\")."
       },
-      "TELEGRAM_BOT_TOKEN": {
-        "description": "Telegram bot token. The package passes its name (secretName) to @tomiwu/telegram send-message and request. The photo upload (telegram-photo.ts) and the document upload of librus-watch read it with credential(\"TELEGRAM_BOT_TOKEN\") for the URL path to api.telegram.org."
+      "telegram-bot": {
+        "provider": "telegram-bot",
+        "kind": "url",
+        "supplier": "publisher",
+        "description": "Telegram Bot API base URL with the bot token: https://api.telegram.org/bot<token>, on the host api.telegram.org. Kody adds the relative path (/sendDocument or /sendPhoto). Only the multipart uploads use it, with credential(\"telegram-bot\"). Text messages go through @tomiwu/telegram."
       }
     },
     "dependencies": {
@@ -71,7 +77,9 @@
         "name": "telegram-update",
         "export": "./telegram-update",
         "responseMode": "ack",
-        "verification": { "type": "url-secret" }
+        "verification": {
+          "type": "url-secret"
+        }
       }
     ],
     "app": {

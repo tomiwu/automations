@@ -1,4 +1,5 @@
 import type { Config, FetchFn, Runtime } from "@automations/shared";
+import { supabaseAuthHeaders } from "./supabase-auth.ts";
 import { appendItemEvents, DETAIL_BATCH_SIZE, detailsFromJournal, uniqueDetails } from "./details.ts";
 import type { Fee, JournalEvent, JournalFilter, NewJournalEvent, NewItemDetail, NewNotification, NewPayment, OutboxEntry, OutboxKind, Payment, StorageAdapter, StoredItem } from "./storage.ts";
 
@@ -11,8 +12,11 @@ type Row = Record<string, unknown>;
 export interface SupabaseStorageOptions {
   /** The project URL, for example `https://<project-ref>.supabase.co`. */
   url: string;
-  /** The key of the restricted role `automations_watcher`. */
-  key: string;
+  /**
+   * The key for the headers `apikey` and `authorization: Bearer`. Leave it out in Kody mode: then `fetch` is the fetch
+   * of the Kody credential `supabase`, which adds the `apikey` header. The code sets no auth header.
+   */
+  key?: string;
   fetch: FetchFn;
   now?: () => Date;
 }
@@ -203,11 +207,8 @@ function toActivity(row: Row): Row {
 export function createSupabaseStorage(options: SupabaseStorageOptions): SupabaseStorage {
   const base = `${options.url.replace(/\/+$/, "")}/rest/v1`;
   const now = options.now ?? (() => new Date());
-  const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
-    apikey: options.key,
-    authorization: `Bearer ${options.key}`,
-    ...extra,
-  });
+  const auth = supabaseAuthHeaders(options.key);
+  const headers = (extra: Record<string, string> = {}): Record<string, string> => ({ ...auth, ...extra });
 
   /** Patches the Payments that match the query. Returns true if a row changed. */
   async function patchPayment(query: string, body: Record<string, unknown>): Promise<boolean> {
@@ -347,7 +348,7 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
       const target = `${options.url}/storage/v1/object/${BUCKET}/${path}`;
       const response = await options.fetch(target, {
         method: "POST",
-        headers: { apikey: options.key, authorization: `Bearer ${options.key}`, "content-type": contentType },
+        headers: { ...auth, "content-type": contentType },
         body: new Uint8Array(bytes),
       });
       // No upsert (the watcher may not overwrite or delete). A file stored by an earlier, unfinished run is kept.
@@ -356,7 +357,7 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
     getAttachment: async (path) => {
       const target = `${options.url}/storage/v1/object/${BUCKET}/${path}`;
       const response = await options.fetch(target, {
-        headers: { apikey: options.key, authorization: `Bearer ${options.key}` },
+        headers: auth,
       });
       if (!response.ok) throw new Error(`Supabase attachment read failed: ${response.status}`);
       return new Uint8Array(await response.arrayBuffer());
@@ -399,7 +400,7 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
 }
 
 /**
- * Creates the storage with the secret `SUPABASE_KEY`. The project URL is plain config: pass it, or it is read from
+ * Creates the storage with the secret `SUPABASE_KEY` (key mode, for `admin-cli` and local runs; Kody mode uses `{ url, fetch }`). The project URL is plain config: pass it, or it is read from
  * the secret `SUPABASE_URL` (local runs only; on Kody a secret cannot be part of a URL).
  */
 export async function supabaseStorageFromRuntime(runtime: Runtime, url?: string): Promise<SupabaseStorage> {

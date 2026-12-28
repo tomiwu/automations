@@ -44,14 +44,17 @@
 `runStorageContract` is the contract test suite. Each adapter must pass it.
 Import it from `@automations/librus-data/contract` and give it a harness factory.
 
-`createSupabaseStorage` is the adapter for the PostgREST API of Supabase. It uses plain `fetch`.
-`supabaseStorageFromRuntime(runtime, url?)` uses the secret `SUPABASE_KEY`. On Kody the URL comes from the deployment config; locally it falls back to the secret `SUPABASE_URL`.
+`createSupabaseStorage` is the adapter for the PostgREST API of Supabase (`/rest/v1/*`) and Supabase Storage (`/storage/v1/*`). It uses plain `fetch` and has two modes:
+
+- Kody mode, `{ url, fetch }` (no `key`): `fetch` is the fetch of the Kody Key credential `supabase`. The key is a dedicated Supabase secret key (`sb_secret_...`), and Kody sends it as the `apikey` header. The code sets neither `apikey` nor `authorization`: Supabase rejects a secret key in `Authorization: Bearer`. `createSupabaseCredentialStore` has the same two modes.
+- Key mode, `{ url, key, fetch }` (`admin-cli`, tests): the code sends `apikey` and `authorization: Bearer` with the key.
+`supabaseStorageFromRuntime(runtime, url?)` uses the secret `SUPABASE_KEY` in key mode (local runs). On Kody the URL comes from the deployment config; locally it falls back to the secret `SUPABASE_URL`.
 `keepalive()` reads one row, so the free project does not pause.
 
 The adapter runs the contract suite against `createFakePostgrest`, an in-memory fake of the PostgREST API.
 
 `src/postgrest.test.ts` runs the same suite against a real PostgREST server on a Postgres database. It runs only if
-`POSTGREST_TEST_URL`, `POSTGREST_TEST_KEY` (a JWT for the role `automations_watcher`) and
+`POSTGREST_TEST_URL`, `POSTGREST_TEST_KEY` (a JWT for the role `automations_watcher`, for key mode) and
 `TEST_DATABASE_URL` (a superuser connection string, the migration applied) are set. The `psql` program must be in the `PATH`.
 
 ## Migration from Kody

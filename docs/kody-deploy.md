@@ -27,8 +27,10 @@ Each watcher package exports entry files (`./scheduled`, `./configure` and the e
 
 ## Secrets and credentials
 
-- Kody secret `SUPABASE_KEY` (the watcher key). It is sent as the literal `{{secret:SUPABASE_KEY}}`. Allowed host: `<ref>.supabase.co`, header placement.
-- Kody secret `TELEGRAM_BOT_TOKEN`, used by `@tomiwu/telegram` for the Librus polling bot (`librus-watch` and `activities-watch`).
+- Kody Key `SUPABASE_KEY` holds a dedicated Supabase secret key (`sb_secret_...`). It has the provider `supabase`. Its allowed host is `<ref>.supabase.co`, and it injects the header `apikey: {value}`. The packages declare the need `supabase` in `kody.credentials` (`provider: "supabase"`, `kind: "secret"`, `supplier: "publisher"`). The code opens it one time for each run with `credential("supabase")`. `credential()` returns a client object (`KodyCredentialClient`), never the value. The code sends no `apikey` and no `Authorization` header on `/rest/v1/*` and `/storage/v1/*`. No executable `{{secret:...}}` placeholder is in the code: Kody refuses to publish it when it cannot read the previous snapshot (`Could not verify legacy credential rollback history`).
+- Kody URL credential `telegram-bot` (provider `telegram-bot`, host `api.telegram.org`) holds `https://api.telegram.org/bot<token>`. `librus-watch` (documents) and `payments-watch` (QR photos) declare the need `telegram-bot` (`kind: "url"`, `supplier: "publisher"`) and open it with `credential("telegram-bot")` only when a multipart upload goes out. Kody adds the relative path (`/sendDocument`, `/sendPhoto`) to the stored URL and keeps the headers and the binary body.
+- Kody secret `TELEGRAM_BOT_TOKEN`, used by `@tomiwu/telegram` for the text messages and the JSON methods (`secretName`). It is not a need in `kody.credentials`.
+- Every need has a lowercase provider, an explicit `kind` and `supplier: "publisher"`. Without them Kody leaves the need unbound (`no_provider`). The test `packages/shared/src/kody-credentials.test.ts` stages each package with `tools/kody-stage/stage.mjs` and checks the staged tree.
 - The service logins (Librus, ActiveNow, Edusky, Mondo, and `EDUSKY_CLIENT_SECRET`) are rows in the Supabase table `credentials`, encrypted with AES-256-GCM. Add or change one with `admin set-credential --family <id> --name <NAME>` on your own computer (it asks for the value without echo and needs `CREDENTIAL_KEY`). New Accounts need no code change and no Kody secret.
 
 ## Deployment config

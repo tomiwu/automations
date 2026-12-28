@@ -4,6 +4,7 @@ import { createFakePostgrest } from "./fake-postgrest.ts";
 import { exampleConfig, FAMILY_ID } from "./fixtures.ts";
 import { createSupabaseStorage, supabaseStorageFromRuntime } from "./supabase.ts";
 import { fakeRuntime } from "@automations/shared";
+import { fakeKodyCredential, SUPABASE_AUTH_HEADERS } from "../../shared/src/kody-fake.test-fixtures.ts";
 
 const URL_BASE = "https://project.example.test";
 const KEY = "test-key";
@@ -249,5 +250,83 @@ describe("attachments in Supabase Storage", () => {
   it("reads the bytes back", async () => {
     const { storage } = storageWith(() => new Response(new Uint8Array([7, 8])));
     expect([...(await storage.getAttachment(path))]).toEqual([7, 8]);
+  });
+});
+
+describe("Kody mode ({ url, fetch } without a key)", () => {
+  const SECRET = "sb_secret_FAKE0123456789";
+
+  function kodySetup() {
+    const server = createFakePostgrest(START, SECRET, "apikey-only");
+    const credential = fakeKodyCredential({ hosts: ["project.example.test"], inject: { apikey: SECRET }, upstream: server.fetch });
+    let current = START;
+    const storage = createSupabaseStorage({ url: URL_BASE, fetch: credential.fetch, now: () => current });
+    const advanceDays = async (days: number): Promise<void> => {
+      server.advanceDays(days);
+      current = new Date(current.getTime() + days * 86_400_000);
+    };
+    return { server, credential, storage, advanceDays };
+  }
+
+  runStorageContract("supabase in Kody mode (fake PostgREST, fake credential client)", async () => {
+    const { server, storage, advanceDays } = kodySetup();
+    return { storage, advanceDays, seedConfig: async (config) => server.seedConfig(config), seedFee: async (fee) => server.seedFee(fee) };
+  });
+
+  it("sets no apikey and no authorization header on /rest/v1 requests, and the upstream gets apikey only", async () => {
+    const { server, credential, storage } = kodySetup();
+    await storage.keepalive();
+    await storage.listPayments(FAMILY_ID);
+    expect(credential.codeHeaders.length).toBeGreaterThan(1);
+    for (const names of credential.codeHeaders) for (const forbidden of SUPABASE_AUTH_HEADERS) expect(names).not.toContain(forbidden);
+    for (const request of server.requests) {
+      expect(request.headers.get("apikey")).toBe(SECRET);
+      expect(request.headers.has("authorization")).toBe(false);
+    }
+  });
+
+  it("sets no apikey and no authorization header on /storage/v1 requests, and the upstream gets apikey only", async () => {
+    const received: { url: string; headers: Headers }[] = [];
+    const upstream = async (url: string, init: RequestInit = {}) => {
+      received.push({ url, headers: new Headers(init.headers) });
+      return new Response(new Uint8Array([7]));
+    };
+    const credential = fakeKodyCredential({ hosts: ["project.example.test"], inject: { apikey: SECRET }, upstream });
+    const storage = createSupabaseStorage({ url: URL_BASE, fetch: credential.fetch });
+    await storage.putAttachment("f/m/a", new Uint8Array([1]), "application/pdf");
+    await storage.getAttachment("f/m/a");
+    expect(received.map((r) => r.url)).toEqual(Array(2).fill(`${URL_BASE}/storage/v1/object/librus-attachments/f/m/a`));
+    for (const names of credential.codeHeaders) for (const forbidden of SUPABASE_AUTH_HEADERS) expect(names).not.toContain(forbidden);
+    for (const request of received) {
+      expect(request.headers.get("apikey")).toBe(SECRET);
+      expect(request.headers.has("authorization")).toBe(false);
+    }
+    expect(received[0]?.headers.get("content-type")).toBe("application/pdf");
+  });
+
+  it("the fake upstream refuses a code-supplied authorization header (a secret key in Bearer fails)", async () => {
+    const server = createFakePostgrest(START, SECRET, "apikey-only");
+    const credential = fakeKodyCredential({ hosts: ["project.example.test"], inject: { apikey: SECRET }, upstream: server.fetch });
+    const response = await credential.fetch(`${URL_BASE}/rest/v1/families`, { headers: { Authorization: `Bearer ${SECRET}` } });
+    expect(response.status).toBe(401);
+  });
+});
+
+describe("key mode ({ url, key, fetch })", () => {
+  it("sends apikey and authorization: Bearer on /rest/v1 and /storage/v1 requests", async () => {
+    const seen: Headers[] = [];
+    const fetchFn = async (_url: string, init: RequestInit = {}) => {
+      seen.push(new Headers(init.headers));
+      return new Response("[]");
+    };
+    const storage = createSupabaseStorage({ url: URL_BASE, key: KEY, fetch: fetchFn });
+    await storage.keepalive();
+    await storage.putAttachment("p", new Uint8Array([1]), "text/plain");
+    await storage.getAttachment("p").catch(() => undefined);
+    expect(seen).toHaveLength(3);
+    for (const headers of seen) {
+      expect(headers.get("apikey")).toBe(KEY);
+      expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
+    }
   });
 });

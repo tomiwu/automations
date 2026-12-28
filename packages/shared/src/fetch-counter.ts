@@ -9,14 +9,19 @@ export interface FetchCount {
 export interface FetchCounter {
   /** Counts each call, then calls the wrapped fetch. A failed call counts too. */
   fetch: FetchFn;
+  /**
+   * Counts the calls of another fetch (for example a Kody credential fetch) in this counter. A relative URL such as
+   * `/sendDocument` counts for `defaultHost`, or for `unknown` when there is none.
+   */
+  wrap(fetchFn: FetchFn, defaultHost?: string): FetchFn;
   count(): FetchCount;
 }
 
-function hostOf(input: string): string {
+function hostOf(input: string, defaultHost = "unknown"): string {
   try {
-    return new URL(input).host || "unknown";
+    return new URL(input).host || defaultHost;
   } catch {
-    return "unknown";
+    return defaultHost;
   }
 }
 
@@ -24,15 +29,13 @@ function hostOf(input: string): string {
 export function countFetches(wrapped: FetchFn): FetchCounter {
   const hosts: Record<string, number> = {};
   let total = 0;
-  return {
-    fetch: (input, init) => {
-      const host = hostOf(input);
-      hosts[host] = (hosts[host] ?? 0) + 1;
-      total += 1;
-      return wrapped(input, init);
-    },
-    count: () => ({ total, hosts: { ...hosts } }),
+  const wrap = (fetchFn: FetchFn, defaultHost?: string): FetchFn => (input, init) => {
+    const host = hostOf(input, defaultHost);
+    hosts[host] = (hosts[host] ?? 0) + 1;
+    total += 1;
+    return fetchFn(input, init);
   };
+  return { fetch: wrap(wrapped), wrap, count: () => ({ total, hosts: { ...hosts } }) };
 }
 
 /** Returns the log line of a count: `fetches total=N host=n ...`. The hosts are in alphabetical order. */

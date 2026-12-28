@@ -61,7 +61,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 | `./mondo-billing-shape` | No input. `{ accounts, fetches? }`: read-only probe of the Mondo parent panel per Account. Each Account has `nav` (same-origin paths of the panel, masked, links with an allowlisted `label` or `<text>`), `candidates` (up to 3 pages with a billing word: `path`, `status`, `finalPath`, `contentType`, `skeleton`) and the `skeleton` of the navigation area. At most 5 requests for each probe; HTTP 403 stops it. The child hash is masked (`<id>`). |
 
 Each Session has `childId` and the name of the Child (`child`).
-The Supabase URL and the Family ID are plain config set with `./configure` (`{ supabaseUrl, familyId }`). The secret `SUPABASE_KEY` gives access to the storage.
+The Supabase URL and the Family ID are plain config set with `./configure` (`{ supabaseUrl, familyId }`). The Kody Key `SUPABASE_KEY` (a dedicated Supabase secret key, `sb_secret_...`) gives access to the storage. Kody injects it as the `apikey` header through `credential("supabase")`; the code sends no `apikey` and no `Authorization` header.
 The secret `EDUSKY_CLIENT_SECRET` holds the client secret that the Edusky web app sends to log in. The repository does not hold it.
 
 ## The stored export

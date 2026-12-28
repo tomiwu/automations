@@ -30,7 +30,7 @@
 - Watcher code imports the `Runtime` interface. Only `src/entry/*` files import the Kody runtime.
 - Watcher code has no user-facing text. All text is in the i18n catalogs.
 - The Outbox `key` includes the chat ID. `enqueueNotification` ignores a key that exists, so a repeated run does not send twice.
-- The watcher key has the role `automations_watcher`. The role cannot change config rows. The `service_role` key stays on the computer of the owner.
+- The watchers use a dedicated Supabase secret key (`sb_secret_...`) in the Kody Key `SUPABASE_KEY`. Kody injects it as the `apikey` header through `credential("supabase")`. The code sets no `apikey` and no `Authorization` header (a secret key in `Bearer` fails the JWT check). The SQL grants and RLS of the role `automations_watcher` describe the intended watcher access, but Supabase documents a secret key as an elevated key, so the key itself is the boundary: keep it in Kody. The `service_role` key stays on the computer of the owner.
 - One deployment serves one Family. The secret `FAMILY_ID` holds its ID.
 - The table `journal_events` is append-only. No job changes or deletes a Journal event (ADR 0006). The state of a Stream is the Projection of its events.
 
