@@ -45,7 +45,7 @@ function setup() {
   const messenger = { send: async () => undefined };
   const client: TelegramClient = { call: async () => undefined };
   const pass = (now: string) =>
-    runPaymentsWatch({ runtime: fakeRuntime({ now: new Date(now) }), storage, messenger, familyId: FAMILY_ID, source });
+    runPaymentsWatch({ remindersEnabled: true, runtime: fakeRuntime({ now: new Date(now) }), storage, messenger, familyId: FAMILY_ID, source });
   const decide = async (choice: "paid" | "skip") => {
     const [payment] = await storage.listPayments(FAMILY_ID);
     const query = { id: "q1", data: `pay:${payment!.id}:${choice}`, chatId: "1000001", messageId: 7, caption: "Caption" };

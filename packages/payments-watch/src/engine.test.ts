@@ -45,7 +45,7 @@ function setup(override: Partial<Fee> = {}) {
   const storage = createMemoryStorage({ configs: [config] });
   storage.setFee({ ...fee, ...override });
   const run = (now: string) =>
-    runPayments({ familyId: FAMILY_ID, storage, source: createConfigFeeSource(), now: new Date(now) });
+    runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source: createConfigFeeSource(), now: new Date(now) });
   const outbox = async () => (await storage.pendingNotifications(FAMILY_ID)).map((e) => `${e.key}|${e.text}`);
   return { storage, run, outbox };
 }

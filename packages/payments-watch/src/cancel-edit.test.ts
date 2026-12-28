@@ -45,6 +45,7 @@ interface Call {
 
 function setup(options: { withMessageIds?: boolean; failEdit?: boolean } = {}) {
   const { withMessageIds = true, failEdit = false } = options;
+  let remindersEnabled = true;
   const storage = createMemoryStorage({ configs: [config] });
   storage.setFee(fee);
   const texts: string[] = [];
@@ -58,7 +59,7 @@ function setup(options: { withMessageIds?: boolean; failEdit?: boolean } = {}) {
   };
   let next = 500;
   const notifier: Notifier = { sendPayment: async () => (withMessageIds ? next++ : undefined) };
-  const at = (now: string) => ({ runtime: fakeRuntime({ now: new Date(now) }), storage, messenger, familyId: FAMILY_ID, source: createConfigFeeSource(), notifier, client });
+  const at = (now: string) => ({ remindersEnabled, runtime: fakeRuntime({ now: new Date(now) }), storage, messenger, familyId: FAMILY_ID, source: createConfigFeeSource(), notifier, client });
   const run = (now: string) => runPaymentsWatch(at(now));
   const cancelWith = async (reason: "organizer_void" | "organizer_withdrawn") => {
     const [payment] = await storage.listPayments(FAMILY_ID);
@@ -68,7 +69,8 @@ function setup(options: { withMessageIds?: boolean; failEdit?: boolean } = {}) {
     await storage.cancelPendingPayment(payment!.id);
   };
   const edits = () => calls.filter((call) => call.method === "editMessageCaption");
-  return { storage, run, cancelWith, calls, edits, texts };
+  const setReminders = (value: boolean) => void (remindersEnabled = value);
+  return { setReminders, storage, run, cancelWith, calls, edits, texts };
 }
 
 describe("cancel edit", () => {
@@ -118,6 +120,20 @@ describe("cancel edit", () => {
     const before = [calls.length, texts.length];
     await run("2026-01-17T08:00:00Z");
     expect([calls.length, texts.length]).toEqual(before);
+  });
+
+  it("makes no Telegram call while reminders are off, and sends no old edit or notice after they are turned on", async () => {
+    const { run, setReminders, cancelWith, calls, texts } = setup();
+    await run("2026-01-12T08:00:00Z");
+    texts.length = 0;
+    calls.length = 0;
+    await cancelWith("organizer_void");
+    setReminders(false);
+    expect(await run("2026-01-13T08:00:00Z")).toEqual([]);
+    expect([calls, texts]).toEqual([[], []]);
+    setReminders(true);
+    await run("2026-01-14T08:00:00Z");
+    expect([calls, texts]).toEqual([[], []]);
   });
 
   it("gives no edit and no error for a Payment with no stored message ID", async () => {

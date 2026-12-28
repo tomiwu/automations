@@ -6,15 +6,19 @@
  * The message IDs are a delivery field of the Outbox (`sentMessages`), not Journal data. One Outbox key for each
  * cancel (the stream and the `seq` of the `PaymentCancelled` event) and Recipient makes a repeated run do nothing.
  */
-import { paymentStream, type Fee, type JournalEvent, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
+import { paymentNoticeKey, paymentStream, type Fee, type JournalEvent, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
 import { t, type Config, type MessageKey, type Recipient } from "@automations/shared";
 import type { TelegramClient } from "./notifier.ts";
+import { createPaymentOutbox, type PaymentOutbox } from "./payment-outbox.ts";
 import { PAYMENT_KEY } from "./sent-journal.ts";
 
 export interface CancelEditDeps {
   storage: StorageAdapter;
   familyId: string;
-  client: TelegramClient;
+  /** Without a client (reminders off) the run makes no Telegram call: it only records that the cancel was seen. */
+  client?: TelegramClient;
+  /** Deployment config `remindersEnabled`. Not true: no cancel notice is queued. */
+  remindersEnabled?: boolean;
   log?: (message: string) => void;
 }
 
@@ -70,25 +74,24 @@ function targetsOf(messages: OutboxEntry[], cancelled: Map<string, Cancelled>, c
 
 const withMessage = (target: Target, messageId: number): Target => ({ ...target, messageIds: [...target.messageIds, messageId] });
 
-async function edit(deps: CancelEditDeps, target: Target, messageId: number): Promise<void> {
+async function edit(deps: CancelEditDeps, client: TelegramClient, target: Target, messageId: number): Promise<void> {
   const { recipient, reason } = target;
   const reasonText = t(recipient.language, `payment.cancelled.reason.${reason}` satisfies MessageKey);
   const text = t(recipient.language, "payment.cancelled.caption", { reason: reasonText });
   const base = { chat_id: recipient.telegram_chat_id, message_id: messageId, reply_markup: { inline_keyboard: [] } };
   try {
     // A QR photo has a caption. A Payment that went as text has a text, and Telegram refuses the caption edit for it.
-    await deps.client.call("editMessageCaption", { ...base, caption: text }).catch(() => deps.client.call("editMessageText", { ...base, text }));
+    await client.call("editMessageCaption", { ...base, caption: text }).catch(() => client.call("editMessageText", { ...base, text }));
   } catch (error) {
     deps.log?.(`cancel edit: message ${messageId} of payment ${target.payment.id} not edited (${messageOf(error)})`);
   }
 }
 
-async function notice(deps: CancelEditDeps, target: Target, config: Config, base: string): Promise<void> {
+async function notice(outbox: PaymentOutbox, target: Target, config: Config): Promise<void> {
   if (target.reason === "fee_disabled") return;
   const child = config.children.find((candidate) => candidate.id === target.fee.childId);
-  await deps.storage.enqueueNotification({
-    key: `cancel-notice:${base}`,
-    familyId: deps.familyId,
+  await outbox.enqueue("cancel-notice", slotOf(target), {
+    familyId: target.payment.familyId,
     chatId: target.recipient.telegram_chat_id,
     text: t(target.recipient.language, "payment.cancelled.notice", {
       child: child?.name ?? "",
@@ -98,14 +101,18 @@ async function notice(deps: CancelEditDeps, target: Target, config: Config, base
   });
 }
 
-async function handle(deps: CancelEditDeps, target: Target, config: Config): Promise<void> {
-  const base = `${target.payment.id}:${target.seq}:${target.recipient.telegram_chat_id}`;
-  const key = `cancel-edit:${base}`;
-  const added = await deps.storage.enqueueNotification({ key, familyId: deps.familyId, chatId: target.recipient.telegram_chat_id, text: key });
-  if (!added) return;
-  await deps.storage.markDelivered(key);
-  for (const messageId of target.messageIds) await edit(deps, target, messageId);
-  await notice(deps, target, config, base);
+/** The key parts of the marker and the notice of one cancel and Recipient. */
+const slotOf = (target: Target): string[] => [target.payment.id, String(target.seq), target.recipient.telegram_chat_id];
+
+async function handle(deps: CancelEditDeps, outbox: PaymentOutbox, target: Target, config: Config): Promise<void> {
+  const parts = slotOf(target);
+  const marker = { familyId: deps.familyId, chatId: target.recipient.telegram_chat_id, text: "cancel-edit" };
+  if (!(await outbox.enqueue("cancel-edit", parts, marker))) return;
+  await deps.storage.markDelivered(paymentNoticeKey("cancel-edit", parts));
+  const client = outbox.enabled ? deps.client : undefined;
+  if (!client) return;
+  for (const messageId of target.messageIds) await edit(deps, client, target, messageId);
+  await notice(outbox, target, config);
 }
 
 /**
@@ -127,5 +134,6 @@ export async function editCancelledMessages(deps: CancelEditDeps): Promise<void>
     const found = cancelledOf(payment, fees, heads);
     return found ? [[payment.id, found] as const] : [];
   }));
-  for (const target of targetsOf(messages, cancelled, config)) await handle(deps, target, config);
+  const outbox = createPaymentOutbox(storage, deps.remindersEnabled);
+  for (const target of targetsOf(messages, cancelled, config)) await handle(deps, outbox, target, config);
 }

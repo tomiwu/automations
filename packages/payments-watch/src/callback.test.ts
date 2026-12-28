@@ -179,6 +179,7 @@ describe("handlePaymentCallback", () => {
   it("appends one decision event only, after the head, and nothing on a second press", async () => {
     const { handle, events, payment, storage } = await setup();
     await runPayments({
+      remindersEnabled: true,
       storage,
       familyId: FAMILY_ID,
       now: new Date("2025-02-12T08:00:00Z"),
@@ -216,7 +217,7 @@ describe("handlePaymentCallback for a Payment from a saved ledger", () => {
     const storage = kit.memoryWith([kit.account(kit.ACCOUNT_ACTIVENOW, "activenow")]);
     await kit.seedLedger(storage, { accountId: kit.ACCOUNT_ACTIVENOW, snapshot: kit.snapshot(kit.ACCOUNT_ACTIVENOW, { entries: [kit.entry("2026-12-15", "Dance", 12000)] }) });
     const pass = await prepareLedgerPass({ runtime: fakeRuntime({ now: kit.NOW }), storage, familyId: kit.FAMILY_ID, remindersEnabled: true, journalPrimary: true, fallback: createConfigFeeSource() });
-    await runPayments({ familyId: kit.FAMILY_ID, storage, source: pass.source, now: kit.NOW, journalPrimary: true, derivedFees: pass.derivedFees });
+    await runPayments({ remindersEnabled: true, familyId: kit.FAMILY_ID, storage, source: pass.source, now: kit.NOW, journalPrimary: true, derivedFees: pass.derivedFees });
     const [head] = await storage.listHeads(kit.FAMILY_ID, { kinds: ["payment"] });
     const { paymentIdForStream } = await import("@automations/librus-data");
     const calls: Array<{ method: string; params: TelegramParams }> = [];

@@ -4,7 +4,7 @@ import type { Fee, JournalEvent, NewJournalEvent, NewPayment, Payment } from "./
 const SOURCE = "payments-watch";
 
 /** The state of one Payment. A new Payment has only the `NewPayment` fields. */
-export type PaymentInput = NewPayment & Partial<Pick<Payment, "status" | "notifiedAt" | "remindedAt" | "decidedAt" | "decidedBy">>;
+export type PaymentInput = NewPayment & Partial<Pick<Payment, "status" | "notifiedAt" | "remindedAt" | "decidedAt" | "decidedBy" | "suppressed">>;
 
 export type PaymentDecision = "paid" | "skipped";
 
@@ -22,6 +22,7 @@ const iso = (date: Date | null | undefined): string | null => date?.toISOString(
  * recipient name or source URL: the Journal is not the place for these.
  */
 export function paymentPayload(fee: Fee, payment: PaymentInput): Record<string, unknown> {
+  const suppressed = payment.suppressed ?? [];
   return {
     status: payment.status ?? "pending",
     amount: payment.amount,
@@ -36,6 +37,7 @@ export function paymentPayload(fee: Fee, payment: PaymentInput): Record<string, 
     remindedAt: iso(payment.remindedAt),
     decidedAt: iso(payment.decidedAt),
     decidedBy: payment.decidedBy ?? null,
+    ...(suppressed.length > 0 ? { suppressed: [...suppressed] } : {}),
   };
 }
 

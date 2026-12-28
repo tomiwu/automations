@@ -24,6 +24,7 @@
     "crap": "crap4ts --exclude .test --exclude entry --exclude test-fixtures --fail-on-crap 6"
   },
   "devDependencies": {
+    "@tomiwu/activities-watch": "*",
     "@types/pngjs": "^6.0.5",
     "esbuild": "^0.28.2",
     "jsqr": "^1.4.0",

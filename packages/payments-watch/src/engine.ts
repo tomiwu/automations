@@ -6,15 +6,18 @@ import {
   planPaymentCancelled,
   planPaymentDue,
   planPaymentReappeared,
+  suppressedStages,
   type Fee,
   type JournalEvent,
   type NewJournalEvent,
   type Payment,
+  type PaymentStage,
   type StorageAdapter,
 } from "@automations/librus-data";
 import { localDate, t, type Child, type Config, type Recipient } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
 import { withFallbackFees } from "./effective-fees.ts";
+import { createPaymentOutbox, type PaymentOutbox } from "./payment-outbox.ts";
 import { dueDateOf, textKeyOf } from "./payment-wording.ts";
 import type { FeeAmount, FeeSource } from "./fee-source.ts";
 import { advanceCounters, loadCounters, saveCounters, type CancelDue, type CounterStep, type CounterStore, type Watched } from "./organizer-cancel.ts";
@@ -31,10 +34,16 @@ export interface PaymentRun {
   journalPrimary?: boolean;
   /** Fees that `deriveFees` made from fresh saved ledgers. They are handled like real Fees. Used only with `journalPrimary`. */
   derivedFees?: readonly Fee[];
+  /**
+   * The only switch for payment notifications (deployment config `remindersEnabled`). Off or missing: the run stores the
+   * Payments and queues nothing, and each stage that is due is recorded as suppressed in the Journal.
+   */
+  remindersEnabled?: boolean;
 }
 
 interface RunContext {
   storage: StorageAdapter;
+  outbox: PaymentOutbox;
   config: Config;
   journalPrimary: boolean;
   day: number;
@@ -72,10 +81,8 @@ function notificationText(recipient: Recipient, kind: "new" | "reminder", child:
 async function queue(context: RunContext, fee: Fee, payment: Payment, kind: "new" | "reminder"): Promise<void> {
   const child = context.config.children.find((candidate) => candidate.id === fee.childId);
   if (!child) return;
-  const suffix = kind === "reminder" ? ":reminder" : "";
   for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
-    await context.storage.enqueueNotification({
-      key: `payment:${payment.id}:${recipient.telegram_chat_id}${suffix}`,
+    await context.outbox.enqueue(kind === "reminder" ? "payment-reminder" : "payment", [payment.id, recipient.telegram_chat_id], {
       familyId: payment.familyId,
       chatId: recipient.telegram_chat_id,
       text: notificationText(recipient, kind, child, fee, payment),
@@ -87,22 +94,49 @@ function isDue(context: RunContext, fee: Fee): boolean {
   return fee.enabled && context.day >= fee.notifyDay;
 }
 
-async function notifyPayment(context: RunContext, fee: Fee, payment: Payment): Promise<void> {
+/** The stages that a Payment queues in this pass, and the stages that it records as suppressed. */
+interface Stages {
+  queue: readonly PaymentStage[];
+  suppress: readonly PaymentStage[];
+}
+
+const NO_STAGES: Stages = { queue: [], suppress: [] };
+
+/** The stages that are due now and are neither sent nor suppressed. */
+function openStages(context: RunContext, fee: Fee, state: Payment): PaymentStage[] {
+  const done = new Set<PaymentStage>(state.suppressed);
+  if (state.notifiedAt) done.add("notified");
+  if (state.remindedAt) done.add("reminded");
+  const due: PaymentStage[] = context.day >= fee.reminderDay ? ["notified", "reminded"] : ["notified"];
+  return due.filter((stage) => !done.has(stage));
+}
+
+/**
+ * Reminders off: no stage is queued, each open stage is suppressed. Reminders on: only the latest open stage is queued,
+ * and an earlier open stage is retired (suppressed), so a Recipient gets one message for one Payment in one run.
+ */
+function planStages(context: RunContext, open: readonly PaymentStage[]): Stages {
+  if (!context.outbox.enabled) return { queue: [], suppress: open };
+  return { queue: open.slice(-1), suppress: open.slice(0, -1) };
+}
+
+async function notifyPayment(context: RunContext, fee: Fee, payment: Payment, stages: Stages): Promise<void> {
   if (payment.status !== "pending") return;
-  await queue(context, fee, payment, "new");
-  if (context.day >= fee.reminderDay) await queue(context, fee, payment, "reminder");
+  for (const stage of stages.queue) await queue(context, fee, payment, stage === "reminded" ? "reminder" : "new");
 }
 
 const dateOf = (value: unknown): Date | null => (typeof value === "string" ? new Date(value) : null);
 
-/** The state to journal: the amount that was found, and the sent times that the head or the row has. */
-function journalState(stored: Payment, found: FeeAmount, head: JournalEvent | undefined): Payment {
+/** The state to journal: the amount that was found, the sent times and suppressed stages that the head or the row has. */
+function journalState(stored: Payment, found: FeeAmount, head: JournalEvent | undefined, suppress: readonly PaymentStage[]): Payment {
+  const suppressed = [...new Set([...suppressedStages(head?.payload.suppressed), ...suppress])];
   return {
     ...stored,
     amount: found.amount,
     amountSource: found.source,
     notifiedAt: dateOf(head?.payload.notifiedAt) ?? stored.notifiedAt,
     remindedAt: dateOf(head?.payload.remindedAt) ?? stored.remindedAt,
+    suppressed,
   };
 }
 
@@ -116,10 +150,17 @@ async function syncPendingAmount(context: RunContext, stored: Payment, next: Pay
   return { ...stored, amount: next.amount, amountSource: next.amountSource };
 }
 
-async function journalPayment(context: RunContext, fee: Fee, stored: Payment, found: FeeAmount): Promise<Payment> {
+/** The stages of a pending Payment in this pass. A Payment that the Organizer settled gets none. */
+function stagesFor(context: RunContext, fee: Fee, stored: Payment, found: FeeAmount, settled: boolean): Stages {
+  if (settled) return NO_STAGES;
+  const head = context.heads.get(paymentStream(fee.childId, fee.id, stored.month));
+  return planStages(context, openStages(context, fee, journalState(stored, found, head, [])));
+}
+
+async function journalPayment(context: RunContext, fee: Fee, stored: Payment, found: FeeAmount, stages: Stages): Promise<Payment> {
   if (stored.status !== "pending") return stored;
   const head = context.heads.get(paymentStream(fee.childId, fee.id, stored.month));
-  const next = journalState(stored, found, head);
+  const next = journalState(stored, found, head, stages.suppress);
   const event = await planPaymentDue(head, fee, next);
   if (event) context.events.push(event);
   return syncPendingAmount(context, stored, next);
@@ -181,8 +222,7 @@ async function flagRefund(context: RunContext, { watched }: CancelDue): Promise<
   if (!(await context.storage.flagRefundCheck(payment.id, context.now))) return;
   const child = context.config.children.find((candidate) => candidate.id === fee.childId);
   for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
-    await context.storage.enqueueNotification({
-      key: `refund-check:${payment.id}:${recipient.telegram_chat_id}`,
+    await context.outbox.enqueue("refund-check", [payment.id, recipient.telegram_chat_id], {
       familyId: payment.familyId,
       chatId: recipient.telegram_chat_id,
       text: t(recipient.language, "payment.refund_check.notice", { child: child?.name ?? "", organizer: fee.organizer, month: payment.month }),
@@ -272,10 +312,11 @@ async function applyDuePayment(context: RunContext, fee: Fee, found: FeeAmount, 
   const existing = context.payments.find((item) => item.feeId === fee.id && item.month === context.month);
   if (existing && existing.status !== "pending") return;
   const stored = await storedForDue(context, fee, found, existing);
-  const payment = await journalPayment(context, fee, stored, found);
+  const stages = stagesFor(context, fee, stored, found, settled);
+  const payment = await journalPayment(context, fee, stored, found, stages);
   keepContextPayment(context, fee, payment);
   if (settled) context.settled.push(fee);
-  else await notifyPayment(context, fee, payment);
+  else await notifyPayment(context, fee, payment, stages);
 }
 
 /** A Fee with no amount that the ledger shows as settled (for example a balance of 0): a pending Payment is settled, nothing new is made. */
@@ -375,6 +416,7 @@ export async function runPayments(run: PaymentRun): Promise<void> {
   const payments = journalPrimary ? paymentsFromJournalHeads(heads, withFallbackFees(fees, heads), run.familyId, tablePayments) : tablePayments;
   const context: RunContext = {
     storage: run.storage,
+    outbox: createPaymentOutbox(run.storage, run.remindersEnabled),
     config,
     journalPrimary,
     day: Number(today.slice(8)),

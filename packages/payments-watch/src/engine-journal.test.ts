@@ -51,7 +51,7 @@ function setup(fees: Fee[] = [fee]) {
   };
   let amount = 15050;
   const source: FeeSource = { amountFor: async (item, month) => ({ feeId: item.id, month, amount, source: "page" }) };
-  const run = (now: string) => runPayments({ familyId: FAMILY_ID, storage, source, now: new Date(now) });
+  const run = (now: string) => runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source, now: new Date(now) });
   const types = async () => (await memory.listEvents(FAMILY_ID)).map((event) => `${event.stream.split(":")[0]}:${event.eventType}`);
   return { memory, appends, run, types, setAmount: (value: number) => (amount = value) };
 }
@@ -121,7 +121,7 @@ describe("runPayments Journal", () => {
         return { feeId: item.id, month, amount: 100, source: "config" };
       },
     };
-    await expect(runPayments({ familyId: FAMILY_ID, storage: memory, source, now: new Date("2025-01-10T10:00:00Z") })).rejects.toThrow(
+    await expect(runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage: memory, source, now: new Date("2025-01-10T10:00:00Z") })).rejects.toThrow(
       "source failed",
     );
     expect(appends).toEqual([]);

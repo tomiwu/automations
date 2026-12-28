@@ -56,8 +56,8 @@ function setup(overrides: Partial<Fee> = {}) {
       return page === "failed" ? new Response("", { status: 500 }) : new Response(page, { status: 200 });
     };
     const runtime = fakeRuntime({ now, respond });
-    const source = createWebFeeSource({ runtime, storage, familyId: FAMILY_ID });
-    await runPayments({ familyId: FAMILY_ID, storage, source, now, counters });
+    const source = createWebFeeSource({ remindersEnabled: true, runtime, storage, familyId: FAMILY_ID });
+    await runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source, now, counters });
   };
   // A page amount that is gone gives a PaymentChanged (the amount source goes back to config): not the subject here.
   const events = async () => (await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).map((event) => event.eventType).filter((type) => type !== "PaymentChanged");
@@ -182,8 +182,8 @@ describe("PaymentCancelled for an Organizer page", () => {
     const storage = createMemoryStorage({ configs: [config] });
     storage.setFee({ ...fee, amounts: { "2025-02": 15050 } });
     const now = new Date("2025-02-12T08:00:00Z");
-    const source = createWebFeeSource({ runtime: fakeRuntime({ now, respond: () => new Response(ABSENT, { status: 200 }) }), storage, familyId: FAMILY_ID });
-    for (let i = 0; i < 3; i++) await runPayments({ familyId: FAMILY_ID, storage, source, now });
+    const source = createWebFeeSource({ remindersEnabled: true, runtime: fakeRuntime({ now, respond: () => new Response(ABSENT, { status: 200 }) }), storage, familyId: FAMILY_ID });
+    for (let i = 0; i < 3; i++) await runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source, now });
     expect((await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).map((e) => e.eventType)).toEqual(["PaymentDue"]);
   });
 

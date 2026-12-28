@@ -46,7 +46,7 @@ function setup(sendError?: Error) {
     },
   };
   const runtime = fakeRuntime({ now: new Date("2026-01-12T08:00:00Z") });
-  const deps = { runtime, storage, messenger, familyId: FAMILY_ID, source: createConfigFeeSource() };
+  const deps = { remindersEnabled: true, runtime, storage, messenger, familyId: FAMILY_ID, source: createConfigFeeSource() };
   return { deps, sent, storage };
 }
 
@@ -88,8 +88,8 @@ describe("runPaymentsWatch on the Kody fetch cap", () => {
         throw capError();
       },
     });
-    const source = createWebFeeSource({ runtime, storage, familyId: FAMILY_ID });
-    return { deps: { runtime, storage, messenger, familyId: FAMILY_ID, source }, storage, sent, runtime };
+    const source = createWebFeeSource({ remindersEnabled: true, runtime, storage, familyId: FAMILY_ID });
+    return { deps: { remindersEnabled: true, runtime, storage, messenger, familyId: FAMILY_ID, source }, storage, sent, runtime };
   }
 
   it("makes the Payments from the config amounts, does not throw and sends one cap notice a day", async () => {

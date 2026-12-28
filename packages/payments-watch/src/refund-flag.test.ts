@@ -43,7 +43,7 @@ const fee: Fee = {
 
 type Page = string | "failed" | "capped";
 
-function setup(overrides: Partial<Fee> = {}) {
+function setup(overrides: Partial<Fee> = {}, remindersEnabled = true) {
   const storage = createMemoryStorage({ configs: [config] });
   storage.setFee({ ...fee, ...overrides });
   const store = new Map<string, unknown>();
@@ -56,8 +56,8 @@ function setup(overrides: Partial<Fee> = {}) {
       return page === "failed" ? new Response("", { status: 500 }) : new Response(page, { status: 200 });
     };
     const runtime = fakeRuntime({ now, respond });
-    const source = createWebFeeSource({ runtime, storage, familyId: FAMILY_ID });
-    await runPayments({ familyId: FAMILY_ID, storage, source, now, counters });
+    const source = createWebFeeSource({ remindersEnabled, runtime, storage, familyId: FAMILY_ID });
+    await runPayments({ remindersEnabled, familyId: FAMILY_ID, storage, source, now, counters });
   };
   // A page amount that is gone gives a PaymentChanged (the amount source goes back to config): not the subject here.
   const events = async () => (await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).map((event) => event.eventType).filter((type) => type !== "PaymentChanged");
@@ -89,6 +89,16 @@ describe("refund-check flag for a paid Payment", () => {
     expect((await payment()).refundCheckAt).toEqual(new Date("2025-02-12T08:00:00Z"));
     expect(await events()).toEqual(["PaymentDue"]);
     expect((await payment()).status).toBe("paid");
+  });
+
+  it("sets the flag and queues no notice when reminders are off", async () => {
+    const { pass, payment, decide, texts } = setup({ amounts: { "2025-02": 15050 } }, false);
+    await pass(LISTED);
+    await decide("paid");
+    await pass(ABSENT);
+    await pass(ABSENT);
+    expect((await payment()).refundCheckAt).not.toBeNull();
+    expect(await texts()).toEqual([]);
   });
 
   it("flags a paid Payment for a withdrawn Child too", async () => {

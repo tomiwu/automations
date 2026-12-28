@@ -34,6 +34,7 @@ storage.setFee({
 
 const photoCalls: string[] = [];
 let paymentPhotos = false;
+let remindersEnabled = true;
 
 const ledgerStore = { data: new Map<string, string>(), async get(key: string) { return this.data.get(key); }, async set(key: string, value: string) { this.data.set(key, value); } };
 
@@ -44,6 +45,7 @@ vi.mock("./common.ts", () => ({
     familyId: FAMILY_ID,
     counter: countFetches(async () => new Response("")),
     paymentPhotos,
+    remindersEnabled,
     counters: ledgerStore,
   }),
   telegramMessenger: { send: async (chatId: string, text: string) => void sent.push(`${chatId}|${text}`) },
@@ -55,6 +57,8 @@ const { default: scheduled } = await import("./scheduled.ts");
 describe("scheduled entry", () => {
   beforeEach(() => {
     sent.length = 0;
+    photoCalls.length = 0;
+    remindersEnabled = true;
   });
 
   it("rejects input", async () => {
@@ -62,9 +66,20 @@ describe("scheduled entry", () => {
     await expect(scheduled(null as never)).rejects.toThrow("Input must be an object.");
   });
 
-  it("runs the pass and delivers the Notification", async () => {
+  it("runs the pass and delivers the Notification as a text with buttons", async () => {
     expect(await scheduled()).toEqual({ ok: true });
-    expect(sent).toHaveLength(1);
+    expect(photoCalls).toEqual(["sendMessage|1000001"]);
+    expect(sent).toEqual([]);
+  });
+
+  it("stores the Payment and makes no Telegram call when reminders are off, even with paymentPhotos", async () => {
+    remindersEnabled = false;
+    paymentPhotos = true;
+    await storage.setFee({ ...(await storage.listFees(FAMILY_ID))[0]!, id: "00000000-0000-4000-8000-0000000000f3" });
+    expect(await scheduled()).toEqual({ ok: true });
+    expect(photoCalls).toEqual([]);
+    expect(sent).toEqual([]);
+    paymentPhotos = false;
   });
 
   it("rejects when the pass failed", async () => {

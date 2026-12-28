@@ -53,7 +53,7 @@ function setup() {
   storage.setFee(FEE1);
   storage.setFee(FEE2);
   const source: FeeSource = { amountFor: async (item, month) => ({ feeId: item.id, month, amount: 15050, source: "config" }) };
-  const run = (now: string) => runPayments({ familyId: FAMILY_ID, storage, source, now: new Date(now) });
+  const run = (now: string) => runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source, now: new Date(now) });
   const types = async () => (await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).map((e) => `${e.stream.split(":")[2]?.slice(-2)}:${e.eventType}`);
   const paymentOf = async (feeId: string) => (await storage.listPayments(FAMILY_ID)).find((p) => p.feeId === feeId)!;
   const calls: Array<{ method: string; params: TelegramParams }> = [];
@@ -76,9 +76,10 @@ describe("PaymentCancelled for a disabled Fee", () => {
     const cancels = (await storage.listEvents(FAMILY_ID, { kinds: ["payment"] })).filter((e) => e.eventType === "PaymentCancelled");
     expect(cancels).toHaveLength(1);
     expect(cancels[0]!.payload).toMatchObject({ status: "cancelled", cancelReason: "fee_disabled", amount: 15050, decidedAt: null });
-    const before = (await types()).length;
+    const ofFee1 = async () => (await types()).filter((type) => type.startsWith(`${FEE1.id.slice(-2)}:`));
+    const before = (await ofFee1()).length;
     await run("2026-12-14T08:00:00Z");
-    expect((await types()).length).toBe(before);
+    expect((await ofFee1()).length).toBe(before);
     const queued = (await storage.pendingNotifications(FAMILY_ID)).map((entry) => entry.key);
     const payment1 = await paymentOf(FEE1.id);
     expect(queued.some((key) => key.startsWith(`payment:${payment1.id}:`) && key.endsWith(":reminder"))).toBe(false);

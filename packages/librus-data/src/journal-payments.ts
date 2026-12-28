@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Fee, JournalEvent, Payment } from "./storage.ts";
+import type { Fee, JournalEvent, Payment, PaymentStage } from "./storage.ts";
 
 const dateOf = (value: unknown): Date | null => (typeof value === "string" ? new Date(value) : null);
 
@@ -16,6 +16,17 @@ const amountSourceOf = (value: unknown): Payment["amountSource"] => (value === "
 export function paymentIdForStream(stream: string): string {
   const hex = createHash("sha256").update(stream).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** The stages that a Journal payload lists as suppressed (never sent). */
+export function suppressedStages(value: unknown): PaymentStage[] {
+  return Array.isArray(value) ? value.filter((stage): stage is PaymentStage => stage === "notified" || stage === "reminded") : [];
+}
+
+/** The `suppressed` field of a Payment, only when the payload lists a stage. */
+function suppressedOf(value: unknown): Pick<Payment, "suppressed"> {
+  const stages = suppressedStages(value);
+  return stages.length > 0 ? { suppressed: stages } : {};
 }
 
 function paymentBody(
@@ -38,6 +49,7 @@ function paymentBody(
     decidedAt: dateOf(payload.decidedAt),
     decidedBy: textOf(payload, "decidedBy") || null,
     refundCheckAt: tableRow?.refundCheckAt ?? null,
+    ...suppressedOf(payload.suppressed),
     createdAt: tableRow?.createdAt ?? head.recordedAt,
   };
 }

@@ -11,16 +11,18 @@ import { createTelegramClient, entryDeps, telegramMessenger } from "./common.ts"
  * Runs one scheduled pass: the Payment engine and the delivery of the Outbox. It reads the config from
  * Supabase and the saved organizer ledgers of the Journal (it never logs in to an organizer).
  * Input: none. Any key is rejected.
- * With `paymentPhotos: true` in the deployment config, a Payment with a valid NRB goes out as a QR photo with Paid and
- * Skip. With `remindersEnabled: true` (and `dashboardReadJournal: true`) the Payments of the fresh ledgers are made,
- * and a Payment with no QR goes out as a text with Paid and Skip. Else the entries go out as plain text.
+ * With `dashboardReadJournal: true` the run stores the Payments of the fresh ledgers, with
+ * `remindersEnabled` on or off. `remindersEnabled` is the only switch for notifications. Off or missing: the run queues
+ * nothing, retires the queued payment entries and makes no Telegram call; the messages of the other watchers stay in the
+ * Outbox. On: a Payment goes out with Paid and Skip, as a QR photo when `paymentPhotos` is true and the Payment has a
+ * valid NRB, else as a text.
  * It rejects when the engine or the delivery failed.
  */
 export default async function scheduled(input: JobInput = {}): Promise<{ ok: true }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const deps = await entryDeps();
   const telegramClient = createTelegramClient(deps.counter);
-  const notifier = deps.paymentPhotos || deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
+  const notifier = deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
   const now = deps.runtime.now();
   let ok = false;
@@ -34,6 +36,7 @@ export default async function scheduled(input: JobInput = {}): Promise<{ ok: tru
       source: pass.source,
       derivedFees: pass.derivedFees,
       notifier,
+      remindersEnabled: deps.remindersEnabled,
       sendQr: deps.paymentPhotos,
       client: notifier ? telegramClient : undefined,
     });

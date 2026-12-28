@@ -38,6 +38,7 @@ async function deliver(options: { transfer?: LedgerTransfer; sendQr?: boolean; f
   const notifier: Notifier = { sendPayment: async (_recipient, notice, qr) => void calls.push({ notice, qr: qr !== null }) };
   const pass = await prepareLedgerPass({ runtime, storage, familyId: FAMILY_ID, remindersEnabled: true, journalPrimary: true, fallback: createConfigFeeSource() });
   const failures = await runPaymentsWatch({
+    remindersEnabled: true,
     runtime,
     storage,
     familyId: FAMILY_ID,
@@ -93,7 +94,7 @@ describe("delivery of a Payment from a saved ledger", () => {
     const pass = await prepareLedgerPass({ runtime, storage, familyId: FAMILY_ID, remindersEnabled: false, journalPrimary: true, fallback: createConfigFeeSource() });
     // Make the engine queue the Payment now, then let the ledger become stale before the delivery.
     const { runPayments } = await import("./engine.ts");
-    await runPayments({ familyId: FAMILY_ID, storage, source: pass.source, now: NOW, journalPrimary: true });
+    await runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source: pass.source, now: NOW, journalPrimary: true });
     const { deliverPaymentPhotos } = await import("./payment-delivery.ts");
     await deliverPaymentPhotos({ storage, familyId: FAMILY_ID, notifier, journalPrimary: true, now: () => new Date("2026-12-12T08:00:00Z") });
     expect(calls.map((call) => call.qr)).toEqual([false]);

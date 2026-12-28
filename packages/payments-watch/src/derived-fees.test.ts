@@ -13,7 +13,7 @@ async function withPayment() {
   const storage = memoryWith([activenow]);
   await seedLedger(storage, { accountId: ACCOUNT_ACTIVENOW, snapshot: snapshot(ACCOUNT_ACTIVENOW, { entries: [entry("2026-12-15", "Dance", 12000)], transfer: { recipientName: "Example Recipient", payuOnly: true, paymentUrl: "https://organizer.example.org/pay" } }) });
   const ledger = await prepareLedgerPass({ runtime: fakeRuntime({ now: NOW }), storage, familyId: FAMILY_ID, remindersEnabled: true, journalPrimary: true, fallback: createConfigFeeSource() });
-  await runPayments({ familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
+  await runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
   return storage;
 }
 
