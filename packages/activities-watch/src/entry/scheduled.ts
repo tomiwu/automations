@@ -1,5 +1,5 @@
 import { checkKeys, inputObject } from "../exports.ts";
-import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type JobInput } from "../input-contracts.ts";
 import { runActivitiesWatch } from "../run.ts";
 import { entryDeps, telegramMessenger } from "./common.ts";
 
@@ -9,7 +9,7 @@ import { entryDeps, telegramMessenger } from "./common.ts";
  * Input: none. Any key is rejected.
  * It rejects when an Account or the delivery failed.
  */
-export default async function scheduled(input: NoInput = {}): Promise<{ ok: true }> {
+export default async function scheduled(input: JobInput = {}): Promise<{ ok: true }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const failures = await runActivitiesWatch({ ...(await entryDeps()), messenger: telegramMessenger });
   if (failures.length > 0) throw new Error(failures.join("; "));

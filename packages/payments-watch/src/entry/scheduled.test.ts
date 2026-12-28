@@ -57,7 +57,7 @@ describe("scheduled entry", () => {
   });
 
   it("rejects input", async () => {
-    await expect(scheduled({ a: 1 } as never)).rejects.toThrow("Unknown input key(s): a. Permitted keys: none.");
+    await expect(scheduled({ a: 1 })).rejects.toThrow("Unknown input key(s): a. Permitted keys: none.");
     await expect(scheduled(null as never)).rejects.toThrow("Input must be an object.");
   });
 

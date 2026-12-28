@@ -1,5 +1,5 @@
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
-import { INPUT_KEYS, type NoInput } from "../input-contracts.ts";
+import { INPUT_KEYS, type JobInput } from "../input-contracts.ts";
 import { deploySmokeExport } from "../deploy-smoke.ts";
 import { entryDeps } from "./common.ts";
 
@@ -8,7 +8,7 @@ import { entryDeps } from "./common.ts";
  * scheduled-check runs failed, so Kody can alert.
  * Input: none. Any key is rejected.
  */
-export default async function scheduledSmoke(input: NoInput = {}): Promise<{ ok: true; month: string; paymentHeadCount: number }> {
+export default async function scheduledSmoke(input: JobInput = {}): Promise<{ ok: true; month: string; paymentHeadCount: number }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled-smoke"]);
   const deps = await entryDeps();
   const smoke = await deploySmokeExport({ ...deps, outcomes: deps.counters! });
