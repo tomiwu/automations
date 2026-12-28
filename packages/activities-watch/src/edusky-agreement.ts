@@ -20,6 +20,12 @@ export interface ParsedAgreement {
   /** Grosze of `debtValue`. */
   debt: number;
   transfer: LedgerTransfer | null;
+  /** The `courseTitle` of the agreement document, or null. It is for the display name only. */
+  courseTitle: string | null;
+  /** The name of the organizer, only when the agreement document has one. */
+  organizerName: string | null;
+  /** The title of the entries of this agreement (the agreement number). */
+  title: string;
 }
 
 const shapeError = (what: string): LedgerReadFailure => new LedgerReadFailure("error", `Edusky agreement: unexpected shape, ${what} not recognised (site changed?)`);
@@ -150,6 +156,11 @@ function debtOf(raw: unknown): number {
   return grosze;
 }
 
+/** The text under one of the keys of the agreement document, or null. No other request and no other document. */
+function displayText(agreement: unknown, names: readonly string[]): string | null {
+  return textValue(isObject(agreement) ? pick(agreement, names) : undefined);
+}
+
 /** Parses one agreement from its two documents. */
 export function parseAgreement(agreement: unknown, balance: unknown): ParsedAgreement {
   const documents = [agreement, balance].filter(isObject);
@@ -162,5 +173,13 @@ export function parseAgreement(agreement: unknown, balance: unknown): ParsedAgre
     ...(plan ?? []).map((row) => chargeOf(row, title)),
     ...(rowsOf(sources, MADE) ?? []).map((row) => paymentOf(row, title)),
   ].filter(present);
-  return { text: textOf(agreement), entries, debt: debtOf(debt), transfer: transferOf(documents) };
+  return {
+    text: textOf(agreement),
+    entries,
+    debt: debtOf(debt),
+    transfer: transferOf(documents),
+    courseTitle: displayText(agreement, ["courseTitle"]),
+    organizerName: displayText(agreement, ["organizerName"]),
+    title,
+  };
 }

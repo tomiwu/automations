@@ -1,8 +1,16 @@
 import { fakeRuntime, isValidNip, isValidNrb } from "@automations/shared";
 import type { Account } from "@automations/shared";
 import { describe, expect, it } from "vitest";
-import { createEduskyLedgerReader, parseAgreement } from "./edusky-ledger.ts";
-import { eduskyForbiddenList, eduskyParentAuth, eduskyParentList } from "./fixtures/edusky-parent-ledger.ts";
+import { createEduskyLedgerReader, parseAgreement, snapshotOf } from "./edusky-ledger.ts";
+import {
+  eduskyForbiddenList,
+  eduskyParentAgreement,
+  eduskyParentAgreementTwo,
+  eduskyParentAuth,
+  eduskyParentBalance,
+  eduskyParentBalanceTwo,
+  eduskyParentList,
+} from "./fixtures/edusky-parent-ledger.ts";
 import { newOrganizerRun } from "./organizer-run.ts";
 import { activityTargets, type ActivityTarget } from "./targets.ts";
 import { CHILD1, SECRETS, eduskyAccount, danceActivity, testConfig } from "./test-fixtures.ts";
@@ -110,6 +118,50 @@ describe("parseAgreement", () => {
     ["a bad debtValue", { id: 5, plan: [] }, { debtValue: "n/a" }],
   ])("throws for %s", (_name, agreement, balance) => {
     expect(() => parseAgreement(agreement, balance)).toThrow(/shape/);
+  });
+});
+
+describe("display metadata of the snapshot", () => {
+  it("maps the courseTitle of each agreement to its entry title (the agreement number)", () => {
+    const parsed = parseAgreement(eduskyParentAgreement, eduskyParentBalance);
+    expect(parsed.entries.every((entry) => entry.title === "AB12CD34/2026")).toBe(true);
+    expect(parsed.courseTitle).toBe("Example Course");
+    expect(snapshotOf([parsed]).display).toEqual({ courses: { "AB12CD34/2026": "Example Course" } });
+  });
+
+  it("keeps the course of each agreement under its own title", () => {
+    const one = parseAgreement(eduskyParentAgreement, eduskyParentBalance);
+    const two = parseAgreement({ ...eduskyParentAgreementTwo, courseTitle: "Other Course" }, eduskyParentBalanceTwo);
+    expect(snapshotOf([one, two]).display?.courses).toEqual({ "AB12CD34/2026": "Example Course", "EF56GH78/2026": "Other Course" });
+  });
+
+  it("saves no display when no response has a course title or an organizer name", () => {
+    const { courseTitle: _course, ...bare } = eduskyParentAgreement;
+    expect(snapshotOf([parseAgreement(bare, eduskyParentBalance)]).display).toBeUndefined();
+    expect(snapshotOf([parseAgreement(AGREEMENT_ONE, BALANCE_ONE)]).display).toBeUndefined();
+  });
+
+  it("saves an organizer name only when the agreement response has one", () => {
+    const named = { ...eduskyParentAgreement, organizerName: "Example School" };
+    expect(snapshotOf([parseAgreement(named, eduskyParentBalance)]).display).toEqual({
+      organizerName: "Example School",
+      courses: { "AB12CD34/2026": "Example Course" },
+    });
+  });
+
+  it("saves the display of the matched agreements only, in the same requests", async () => {
+    const answers = {
+      ...happy(),
+      [`GET ${API}ext/agreements/90210`]: json(eduskyParentAgreement),
+      [`GET ${API}ext/agreementinvoicesbalance?idAgreement=90210`]: json(eduskyParentBalance),
+      [`GET ${API}ext/agreements/90211`]: json({ ...eduskyParentAgreementTwo, courseTitle: "Other Course" }),
+      [`GET ${API}ext/agreementinvoicesbalance?idAgreement=90211`]: json(eduskyParentBalanceTwo),
+    };
+    const { runtime, paths } = setup(answers);
+    const all = targets(secondAccount);
+    const read = await createEduskyLedgerReader(runtime, all).read(all[1]!);
+    expect(read.display).toEqual({ courses: { "EF56GH78/2026": "Other Course" } });
+    expect(paths().filter((path) => path.includes("agreement"))).toHaveLength(5);
   });
 });
 

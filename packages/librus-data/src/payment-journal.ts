@@ -156,6 +156,27 @@ export async function planPaymentReappeared(head: JournalEvent): Promise<NewJour
   };
 }
 
+/**
+ * `PaymentChanged` that sets only the `organizer` (the display name) of any head. The status, the amount, the times and the
+ * decision data stay as they are, also for a `paid`, `skipped` or `cancelled` Payment. Else null: the name is the same.
+ */
+export async function planPaymentOrganizer(head: JournalEvent, organizer: string): Promise<NewJournalEvent | null> {
+  if (head.payload.organizer === organizer) return null;
+  const payload = { ...head.payload, organizer };
+  return {
+    familyId: head.familyId,
+    childId: head.childId,
+    stream: head.stream,
+    seq: head.seq + 1,
+    kind: "payment",
+    day: head.day,
+    eventType: "PaymentChanged",
+    payload,
+    contentHash: await contentHash(payload),
+    source: SOURCE,
+  };
+}
+
 /** The `CheckCompleted` event of one pass of `payments-watch`. There is one check stream for each Child. */
 export function checkCompletedForPayments(
   familyId: string,

@@ -35,7 +35,7 @@ describe("listEffectiveFees", () => {
     const storage = await withPayment();
     const fees = await listEffectiveFees(storage, FAMILY_ID, { journalPrimary: true, now: new Date("2026-12-20T08:00:00Z") });
     expect(fees).toHaveLength(1);
-    expect(fees[0]).toMatchObject({ id: derivedFeeId(ACCOUNT_ACTIVENOW, "Dance"), organizer: "ActiveNow", dueDay: 15, account: "", accountId: null });
+    expect(fees[0]).toMatchObject({ id: derivedFeeId(ACCOUNT_ACTIVENOW, "Dance"), organizer: "Dance", dueDay: 15, account: "", accountId: null });
   });
 
   it("does not read the ledgers when `withLedgers` is false", async () => {

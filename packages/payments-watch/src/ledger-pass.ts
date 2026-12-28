@@ -1,5 +1,6 @@
-import { deriveFees, type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
+import { type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, t, type Account, type Config, type Runtime } from "@automations/shared";
+import { deriveNamedFees } from "./display-name.ts";
 import type { FeeSource } from "./fee-source.ts";
 import { createLedgerFeeSource } from "./ledger-fee-source.ts";
 import { createPaymentOutbox } from "./payment-outbox.ts";
@@ -66,7 +67,7 @@ export async function prepareLedgerPass(deps: LedgerPassDeps): Promise<LedgerPas
   const states = accounts.length === 0 ? [] : await loadLedgerStates(deps.storage, deps.familyId, { ...config, accounts }, now, deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
   const today = localDate(now, config.family.timezone);
   for (const state of states.filter((item) => !item.fresh)) await noticeUnchecked(deps, config, state, today);
-  const derivedFees = derive ? deriveFees(freshSnapshots(states), config.accounts, realFees, today) : [];
+  const derivedFees = derive ? deriveNamedFees(freshSnapshots(states), config, realFees, today) : [];
   const source = createLedgerFeeSource({ states, derived: derivedFees, realFees, today, fallback: deps.fallback });
   return { source, derivedFees, states };
 }

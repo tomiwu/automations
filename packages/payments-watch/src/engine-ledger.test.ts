@@ -46,7 +46,7 @@ describe("runPayments from a saved ledger", () => {
     await seedLedger(storage, { accountId: ACCOUNT_ACTIVENOW, snapshot: snapshot(ACCOUNT_ACTIVENOW, { entries: [entry("2026-12-15", "Dance December", 12000)] }) });
     await pass(storage);
     const [head] = await heads(storage);
-    expect(head).toMatchObject({ eventType: "PaymentDue", payload: { status: "pending", amount: 12000, organizer: "ActiveNow", dueDay: 15 } });
+    expect(head).toMatchObject({ eventType: "PaymentDue", payload: { status: "pending", amount: 12000, organizer: "Dance December", dueDay: 15 } });
     const rows = await outbox(storage);
     expect(rows.filter((row) => row.startsWith("payment:"))).toHaveLength(1);
     expect(rows[0]).toContain("120.00 PLN");

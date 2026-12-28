@@ -1,6 +1,7 @@
-import { deriveFees, type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
+import { type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Config } from "@automations/shared";
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
+import { deriveNamedFees } from "./display-name.ts";
 import { INPUT_KEYS } from "./input-contracts.ts";
 import { createConfigFeeSource, type FeeSource } from "./fee-source.ts";
 import { createLedgerFeeSource } from "./ledger-fee-source.ts";
@@ -160,7 +161,7 @@ export async function previewPayments(deps: PreviewDeps, input: unknown = {}): P
   const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
   const today = localDate(now, config.family.timezone);
   const context: Context = { config, month: today.slice(0, 7), day: Number(today.slice(8)), today, states, realFees };
-  const derived = deriveFees(freshSnapshots(states), config.accounts, realFees, today);
+  const derived = deriveNamedFees(freshSnapshots(states), config, realFees, today);
   const items = [...uncheckedItems(context), ...derivedItems(context, derived), ...scheduledItems(context), ...(await accountFeeItems(context, derived))].sort(byDue);
   return { generatedAt: now.toISOString(), items, summary: summaryOf(items) };
 }
