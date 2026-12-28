@@ -1,5 +1,6 @@
-import { importCredentialKey } from "@automations/shared";
-import { SUPABASE_KEY_PLACEHOLDER, createKodyRuntime, kodyHost, kodyStorage, kodyTelegramToken, loadDeploymentConfig, type KodyHost } from "@automations/shared/kody";
+import { credential } from "kody:runtime";
+import { importCredentialKey, type FetchFn } from "@automations/shared";
+import { createKodyRuntime, credentialFetch, kodyHost, kodyStorage, loadDeploymentConfig, openSupabase, type KodyHost } from "@automations/shared/kody";
 import { createCredentialResolver, createSupabaseCredentialStore, createSupabaseStorage } from "@automations/librus-data";
 import { splitForTelegram, type Messenger } from "@tomiwu/librus-watch";
 import { loadDashboardAllowlist } from "../dashboard-config.ts";
@@ -20,15 +21,15 @@ export const telegramMessenger: Messenger = {
 };
 
 /**
- * The deployment serves one Family. The Supabase URL, the Family ID and the credential key are config in the
- * package storage (set with `./configure`). `SUPABASE_KEY` is the only Kody secret. The service logins are
- * encrypted rows in Supabase; `runtime.secret(name)` decrypts them.
- * `host` lets an export count every fetch (Supabase, credentials and the services) with one counter.
+ * The deployment serves one Family. The Supabase URL, the public Supabase key, the Family ID and the credential key are
+ * config in the package storage (set with `./configure` and `./set-supabase-api-key`). The Kody credential `supabase`
+ * adds the JWT of the role to each Supabase request; the code opens it one time. The service logins are
+ * encrypted rows in Supabase; `runtime.secret(name)` decrypts them. `host` is the fetch and the log of the services.
  */
 export async function entryDeps(host: KodyHost = kodyHost) {
-  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false } =
-    await loadDeploymentConfig(kodyStorage());
-  const supabase = { url: supabaseUrl, key: SUPABASE_KEY_PLACEHOLDER, fetch: host.fetch };
+  const config = await loadDeploymentConfig(kodyStorage());
+  const { familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false } = config;
+  const supabase = await openSupabase(config);
   const resolve = createCredentialResolver(createSupabaseCredentialStore(supabase), await importCredentialKey(credentialKey), familyId);
   const runtime = createKodyRuntime(host, resolve);
   return {
@@ -56,12 +57,20 @@ export async function dashboardDeps(): Promise<DashboardDeps> {
 }
 
 /**
- * Calls the bot API. `sendPhoto` is a multipart upload with Kody fetch (the `request` export takes JSON only, so it
- * cannot carry the PNG). The token comes from `credential("TELEGRAM_BOT_TOKEN")`. The other methods go through the external `telegram` package.
+ * The fetch of the Kody URL credential `telegram-bot` (`https://api.telegram.org/bot<token>`). The code opens it only
+ * for a photo upload, so a missing credential does not stop a text or the rest of a run.
+ */
+async function telegramBotFetch(): Promise<FetchFn> {
+  return credentialFetch(await credential("telegram-bot"), "telegram-bot").fetch;
+}
+
+/**
+ * Calls the bot API. `sendPhoto` is a multipart upload through the Kody URL credential `telegram-bot` (the `request`
+ * export takes JSON only, so it cannot carry the PNG). The other methods go through the external `telegram` package.
  */
 export const telegramClient: TelegramClient = {
   async call(method, params) {
-    if (method === "sendPhoto") return sendTelegramPhoto(kodyHost.fetch, kodyTelegramToken, params);
+    if (method === "sendPhoto") return sendTelegramPhoto(await telegramBotFetch(), params);
     await request({ method, params, secretName: "TELEGRAM_BOT_TOKEN", confirm: true });
   },
 };

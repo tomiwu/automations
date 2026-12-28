@@ -1,7 +1,7 @@
-import { credential, packageContext, packageStorage } from "kody:runtime";
+import { credential, packageContext, packageStorage, type KodyCredentialClient } from "kody:runtime";
 import type { FetchFn, LogLevel, Runtime } from "./runtime.ts";
-import type { TokenSource } from "./telegram-api.ts";
 import { DEPLOYMENT_CONFIG_KEYS, permittedKeysText } from "./input-keys.ts";
+import { DEPLOYMENT_CONFIG_KEY, publicApiKeyOf } from "./supabase-api-key.ts";
 
 /**
  * The names that `kody:runtime` really exports (seen on Kody on 2026-10-22).
@@ -25,26 +25,30 @@ export const KODY_RUNTIME_EXPORTS = [
   "workflows",
 ] as const;
 
-/**
- * The Kody secret of the storage, as a literal placeholder (Kody requires literal secret names). Kody fills it in when
- * a fetch sends it to the allowed host of the secret. The code never sees the value. The Kody publish gate refuses
- * this placeholder in a URL path, so `TELEGRAM_BOT_TOKEN` does not use it (see `kodyTelegramToken`).
- */
-export const SUPABASE_KEY_PLACEHOLDER = "{{secret:SUPABASE_KEY}}";
-
-/** Reads one Kody credential. The error text has the name only, never the value or the error of Kody. */
-async function readCredential(name: string, read: () => unknown): Promise<string> {
-  const value: unknown = await Promise.resolve().then(read).catch(() => undefined);
-  if (typeof value !== "string" || value === "") throw new Error(`Kody credential ${name} is not available.`);
-  return value;
+/** A fetch that Kody applies one credential to, and the host to count a relative URL for. */
+export interface CredentialFetch {
+  fetch: FetchFn;
+  /** The first host of the credential (for example `api.telegram.org`). It is the host of a relative URL. */
+  defaultHost: string | undefined;
 }
 
 /**
- * The bot token for the multipart uploads (`sendPhoto`, `sendDocument`), from `credential("TELEGRAM_BOT_TOKEN")` of
- * `kody:runtime`. Kody requires the literal name. The package declares it in `kody.credentials`. Call it only where the
- * token goes into a request, and never log or return it.
+ * Takes the `fetch` of a Kody credential client. The error text has the label only, never a value. The client is
+ * opaque: the code does not read the credential, it only sends requests through it.
  */
-export const kodyTelegramToken: TokenSource = () => readCredential("TELEGRAM_BOT_TOKEN", () => credential("TELEGRAM_BOT_TOKEN"));
+export function credentialFetch(client: Pick<KodyCredentialClient, "fetch" | "hosts"> | undefined, label: string): CredentialFetch {
+  if (typeof client?.fetch !== "function") throw new Error(`Kody credential ${label} is not available.`);
+  const bound: FetchFn = (input, init) => client.fetch(input, init);
+  return { fetch: bound, defaultHost: client.hosts?.[0] };
+}
+
+/**
+ * The fetch of the Kody credential need `supabase`: a Key that adds `Authorization: Bearer <JWT of automations_watcher>`
+ * to each request. The caller adds the public `apikey` header. Open it one time for each run, not for each request.
+ */
+export async function openSupabaseFetch(): Promise<CredentialFetch> {
+  return credentialFetch(await credential("supabase"), "supabase");
+}
 
 /** The key-value storage of the package (`packageStorage()` of `kody:runtime`). */
 export interface KodyStorage {
@@ -84,6 +88,12 @@ export interface DeploymentConfig {
   familyId: string;
   /** Base64 AES-256 key that decrypts the service credentials in Supabase. Never returned by an export. */
   credentialKey: string;
+  /**
+   * The public (publishable or anon) key of the Supabase project. It goes in the `apikey` header; the Kody credential
+   * `supabase` adds the `Authorization` header. Optional so that old stored configs load; set it with
+   * `./set-supabase-api-key`. It is not a secret, but no export returns it.
+   */
+  supabaseApiKey?: string;
   /** Hours between two fetches of one ActiveNow Account. Optional; the default is 24. */
   activenowCacheHours?: number;
   /** payments-watch: send the Payment Notifications and reminders as QR photos with Paid and Skip. Optional; default false (text). */
@@ -96,7 +106,7 @@ export interface DeploymentConfig {
   fetchReserve?: number;
 }
 
-export const DEPLOYMENT_CONFIG_KEY = "deployment-config";
+export { DEPLOYMENT_CONFIG_KEY };
 
 const CONFIG_KEYS: ReadonlySet<string> = new Set(DEPLOYMENT_CONFIG_KEYS);
 
@@ -125,6 +135,10 @@ function keyOf(value: unknown): string {
 function idOf(value: unknown): string {
   if (typeof value !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(value)) throw new Error("familyId must be an ID.");
   return value;
+}
+
+function apiKeyOf(value: unknown): { supabaseApiKey?: string } {
+  return value === undefined ? {} : { supabaseApiKey: publicApiKeyOf(value) };
 }
 
 const MAX_CACHE_HOURS = 720;
@@ -173,6 +187,7 @@ export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
     supabaseUrl: projectUrl(config.supabaseUrl),
     familyId: idOf(config.familyId),
     credentialKey: keyOf(config.credentialKey),
+    ...apiKeyOf(config.supabaseApiKey),
     ...hoursOf(config.activenowCacheHours),
     ...photosOf(config.paymentPhotos),
     ...journalReadOf(config.dashboardReadJournal),
@@ -190,14 +205,38 @@ export async function loadDeploymentConfig(storage: KodyStorage): Promise<Deploy
   return parseDeploymentConfig(typeof stored === "string" ? JSON.parse(stored) : stored);
 }
 
-/** What `./configure` returns: the config without the key. */
-export type SavedConfig = Omit<DeploymentConfig, "credentialKey"> & { credentialKey: "set" };
+/** What `./configure` returns: the config without the keys. */
+export type SavedConfig = Omit<DeploymentConfig, "credentialKey" | "supabaseApiKey"> & { credentialKey: "set" };
 
 /** Validates and saves the deployment config. The result never contains the key. */
 export async function saveDeploymentConfig(storage: KodyStorage, raw: unknown): Promise<SavedConfig> {
   const config = parseDeploymentConfig(raw);
   await storage.set(DEPLOYMENT_CONFIG_KEY, JSON.stringify(config));
   return { supabaseUrl: config.supabaseUrl, familyId: config.familyId, credentialKey: "set" };
+}
+
+/** The Supabase connection of one run, in Kody mode: the public key goes in `apikey`, the credential adds the JWT. */
+export interface KodySupabase {
+  url: string;
+  apiKey: string;
+  fetch: FetchFn;
+}
+
+/** The text of the error when the public key is not set. */
+export const SUPABASE_API_KEY_MISSING =
+  "The Supabase public key is not set. Call the ./set-supabase-api-key export with { supabaseApiKey } (a sb_publishable_ key or the anon JWT).";
+
+/**
+ * Opens the Supabase connection of one run. It opens `credential("supabase")` one time. `wrap` puts the fetch in the
+ * counter of the run (`FetchCounter.wrap`). It throws, and opens nothing, when the config has no `supabaseApiKey`.
+ */
+export async function openSupabase(
+  config: Pick<DeploymentConfig, "supabaseUrl" | "supabaseApiKey">,
+  wrap: (fetchFn: FetchFn, defaultHost?: string) => FetchFn = (fetchFn) => fetchFn,
+): Promise<KodySupabase> {
+  if (config.supabaseApiKey === undefined) throw new Error(SUPABASE_API_KEY_MISSING);
+  const { fetch: supabaseFetch, defaultHost } = await openSupabaseFetch();
+  return { url: config.supabaseUrl, apiKey: config.supabaseApiKey, fetch: wrap(supabaseFetch, defaultHost) };
 }
 
 /** Only the entry files of the packages import this module. This is the only file that imports `kody:runtime`. */

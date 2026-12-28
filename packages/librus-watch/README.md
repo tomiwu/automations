@@ -33,7 +33,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 | `./stream-history` | `{ stream }` (text, at most 300 characters). The Journal events of one stream, oldest first, and the state they give (`null` for an unknown stream). Works for `lesson:`, `homework:`, `session:`, `item:` and `check:` streams. It reads Supabase only (1 fetch). |
 
 Both exports include `childId` and the name of the Child. Without `childId` the Family must have one Child with Librus.
-The Supabase URL and the Family ID are plain config set with `./configure` (`{ supabaseUrl, familyId }`). The secret `SUPABASE_KEY` gives access to the storage.
+The Supabase URL, the public Supabase key (`supabaseApiKey`) and the Family ID are plain config set with `./configure` (`{ supabaseUrl, familyId, credentialKey, supabaseApiKey }`). On a deployment from before this field, `./set-supabase-api-key` (`{ supabaseApiKey }`, no `credentialKey`) sets only the key; it accepts a `sb_publishable_` key or the anon JWT and refuses a secret key and a JWT of any other role. The Kody credential `supabase` (the JWT of the role `automations_watcher`) gives access to the storage: Kody adds `Authorization: Bearer`, and the code sends `apikey`. A document is uploaded with the Kody URL credential `telegram-bot` (`/sendDocument`); the upload counts as a fetch of `api.telegram.org`.
 
 ## Stored content (`item_details`)
 

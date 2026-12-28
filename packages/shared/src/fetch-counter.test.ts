@@ -33,3 +33,34 @@ describe("formatFetchCount", () => {
     expect(formatFetchCount({ total: 0, hosts: {} })).toBe("fetches total=0");
   });
 });
+
+describe("FetchCounter.wrap", () => {
+  it("counts the calls of another fetch in the same counter, with the host of the URL", async () => {
+    const counter = countFetches(async () => new Response(""));
+    const wrapped = counter.wrap(async () => new Response("ok"));
+    await wrapped("https://a.example.org/x");
+    await counter.fetch("https://a.example.org/y");
+    expect(counter.count()).toEqual({ total: 2, hosts: { "a.example.org": 2 } });
+  });
+
+  it("counts a relative URL for the default host, or unknown", async () => {
+    const counter = countFetches(async () => new Response(""));
+    const upload = counter.wrap(async () => new Response("ok"), "api.telegram.org");
+    await upload("/sendDocument", { method: "POST" });
+    await upload("/sendPhoto");
+    await counter.wrap(async () => new Response("ok"))("/other");
+    expect(counter.count()).toEqual({ total: 3, hosts: { "api.telegram.org": 2, unknown: 1 } });
+  });
+
+  it("counts a failed call and passes the arguments through", async () => {
+    const counter = countFetches(async () => new Response(""));
+    const seen: unknown[] = [];
+    const wrapped = counter.wrap(async (input, init) => {
+      seen.push(input, init?.method);
+      throw new Error("down");
+    }, "h.example.org");
+    await expect(wrapped("/x", { method: "POST" })).rejects.toThrow("down");
+    expect(seen).toEqual(["/x", "POST"]);
+    expect(counter.count().hosts).toEqual({ "h.example.org": 1 });
+  });
+});

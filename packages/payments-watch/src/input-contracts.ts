@@ -1,5 +1,5 @@
 import type { DeploymentConfig } from "@automations/shared/kody";
-import { DEPLOYMENT_CONFIG_KEYS } from "@automations/shared";
+import { DEPLOYMENT_CONFIG_KEYS, SET_SUPABASE_API_KEY_KEYS } from "@automations/shared";
 
 // The input contract of every export of this package (#330). Kody `search` shows only the JSDoc of the default
 // function of an entry file. The JSDoc of each entry must list the same keys as `INPUT_KEYS` below, and the export code
@@ -35,6 +35,11 @@ export interface SetDashboardReadJournalInput {
   dashboardReadJournal: boolean;
 }
 
+/** `./set-supabase-api-key`. The public key of the project: a `sb_publishable_` key, or the anon JWT. */
+export interface SetSupabaseApiKeyInput {
+  supabaseApiKey: string;
+}
+
 /** `./configure`. The deployment config of the package, and the Dashboard allowlist. */
 export interface ConfigureInput extends DeploymentConfig {
   allowlist?: { user: string; tokenDigest: string }[];
@@ -53,6 +58,7 @@ export const INPUT_KEYS = {
   "./deploy-smoke": ["month"],
   "./payments-consistency": ["month"],
   "./set-dashboard-read-journal": ["dashboardReadJournal"],
+  "./set-supabase-api-key": SET_SUPABASE_API_KEY_KEYS,
 } as const satisfies Record<string, readonly string[]>;
 
 /** The exports that take no key list: a `Request` (`./app`) and a Telegram update (`./telegram-update`). */

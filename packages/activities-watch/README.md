@@ -61,7 +61,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 | `./mondo-billing-shape` | No input. `{ accounts, fetches? }`: read-only probe of the Mondo parent panel per Account. Each Account has `nav` (same-origin paths of the panel, masked, links with an allowlisted `label` or `<text>`), `candidates` (up to 3 pages with a billing word: `path`, `status`, `finalPath`, `contentType`, `skeleton`) and the `skeleton` of the navigation area. At most 5 requests for each probe; HTTP 403 stops it. The child hash is masked (`<id>`). |
 
 Each Session has `childId` and the name of the Child (`child`).
-The Supabase URL and the Family ID are plain config set with `./configure` (`{ supabaseUrl, familyId }`). The secret `SUPABASE_KEY` gives access to the storage.
+The Supabase URL, the public Supabase key (`supabaseApiKey`) and the Family ID are plain config set with `./configure` (`{ supabaseUrl, familyId, credentialKey, supabaseApiKey }`). On a deployment from before this field, `./set-supabase-api-key` (`{ supabaseApiKey }`, no `credentialKey`) sets only the key; it accepts a `sb_publishable_` key or the anon JWT and refuses a secret key and a JWT of any other role. The Kody credential `supabase` (the JWT of the role `automations_watcher`) gives access to the storage: Kody adds `Authorization: Bearer`, and the code sends `apikey`.
 The secret `EDUSKY_CLIENT_SECRET` holds the client secret that the Edusky web app sends to log in. The repository does not hold it.
 
 ## The stored export

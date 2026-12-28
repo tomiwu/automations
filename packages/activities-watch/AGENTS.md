@@ -31,11 +31,11 @@ After the Sessions step, `./scheduled` reads the ledger of each enabled ActiveNo
 
 ## Config
 
-`./configure` with `{ supabaseUrl, familyId, credentialKey }` (owner only) saves the deployment config in the package storage. Without it every export rejects with a message that names `./configure`.
+`./configure` with `{ supabaseUrl, familyId, credentialKey, supabaseApiKey }` (owner only) saves the deployment config in the package storage. `supabaseApiKey` is the public key of the project. `./set-supabase-api-key` with `{ supabaseApiKey }` sets only that field on an existing deployment (it needs no `credentialKey`). Without the config every export rejects with a message that names `./configure`; without the public key it rejects with a message that names `./set-supabase-api-key`.
 
 ## Secrets
 
-`SUPABASE_KEY` is the only Kody secret (a literal `{{secret:SUPABASE_KEY}}` placeholder). `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram`. The service logins (the names in `accounts.login_secret` / `password_secret`, `EDUSKY_CLIENT_SECRET` (Edusky only), and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
+The package has no `{{secret:...}}` placeholder. It declares one Kody credential need, `supabase` (a Key; Kody adds `Authorization: Bearer <JWT of automations_watcher>`; the code opens it one time for each run with `credential("supabase")` and sends the public `apikey` header itself). It has no `telegram-bot` need: text messages go through `@tomiwu/telegram` with the secret name `TELEGRAM_BOT_TOKEN`. The service logins (the names in `accounts.login_secret` / `password_secret`, `EDUSKY_CLIENT_SECRET` (Edusky only), and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
 
 ## Smoke tests
 

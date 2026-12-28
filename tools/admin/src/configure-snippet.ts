@@ -6,6 +6,8 @@ export interface SnippetInput {
   supabaseUrl: string;
   familyId: string;
   credentialKey: string;
+  /** The public key of the Supabase project (`sb_publishable_...` or the anon JWT). It is not a secret. `./configure` replaces the whole config, so pass it again. */
+  supabaseApiKey?: string;
   withPayments: boolean;
   /** Dashboard user of payments-watch. Needed with `withPayments`. */
   paymentsUser?: string;
@@ -33,10 +35,11 @@ export function configureSnippet(input: SnippetInput): string {
     ["activities-watch", "activities", "base"],
     ...(input.withPayments ? [["payments-watch", "payments", paymentsArg(input)]] : []),
   ];
+  const publicKey = input.supabaseApiKey ? `, supabaseApiKey: ${j(input.supabaseApiKey)}` : "";
   return [
     ...packages.map(([pkg, id]) => `import ${id} from "kody:@tomiwu/${pkg}/configure";`),
     "export default async () => {",
-    `  const base = { supabaseUrl: ${j(input.supabaseUrl)}, familyId: ${j(input.familyId)}, credentialKey: ${j(input.credentialKey)} };`,
+    `  const base = { supabaseUrl: ${j(input.supabaseUrl)}, familyId: ${j(input.familyId)}, credentialKey: ${j(input.credentialKey)}${publicKey} };`,
     "  const steps: [string, () => Promise<unknown>][] = [",
     ...packages.map(([pkg, id, arg]) => `    [${j(pkg)}, () => ${id}(${arg})],`),
     "  ];",
@@ -57,6 +60,7 @@ export function snippetFromEnv(e: Record<string, string | undefined>): string {
     supabaseUrl: v("SUPABASE_URL"),
     familyId: v("FAMILY_ID"),
     credentialKey: v("NEW_CREDENTIAL_KEY"),
+    supabaseApiKey: v("SUPABASE_API_KEY"),
     withPayments: e.WITH_PAYMENTS === "1",
     paymentsUser: v("PAYMENTS_DASHBOARD_USER"),
     paymentsToken: v("PAYMENTS_DASHBOARD_TOKEN"),

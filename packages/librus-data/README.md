@@ -45,6 +45,8 @@
 Import it from `@automations/librus-data/contract` and give it a harness factory.
 
 `createSupabaseStorage` is the adapter for the PostgREST API of Supabase. It uses plain `fetch`.
+`createSupabaseStorage` and `createSupabaseCredentialStore` take `{ url, fetch, key }` (the key of `automations_watcher`: the code sends `apikey` and `authorization: Bearer`; used by `admin-cli` and the tests) or `{ url, fetch, apiKey }` (Kody mode: the code sends only `apikey` with the public key, and `credential("supabase").fetch` adds `Authorization: Bearer`).
+
 `supabaseStorageFromRuntime(runtime, url?)` uses the secret `SUPABASE_KEY`. On Kody the URL comes from the deployment config; locally it falls back to the secret `SUPABASE_URL`.
 `keepalive()` reads one row, so the free project does not pause.
 

@@ -1,34 +1,22 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stagePackage, stagedCredentialProblems, stagedUse } from "../../shared/src/staged-credentials.test-fixtures.ts";
 
-// The package code and the code that kody-stage vendors into it (librus-watch, shared).
-const roots = [new URL("./", import.meta.url), new URL("../../librus-watch/src/", import.meta.url), new URL("../../shared/src/", import.meta.url)];
-const codeLines = (text: string) => text.split("\n").filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line));
-const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-  kody: { credentials: Record<string, { description: string }> };
-};
+type Need = { provider: string; kind: string; supplier: string; description: string };
+const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { kody: { credentials: Record<string, Need> } };
+const staged = stagePackage("payments-watch");
 
-function codeFiles(dir: URL): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.isDirectory()) return entry.name === "fixtures" ? [] : codeFiles(new URL(`${entry.name}/`, dir));
-    return /\.ts$/.test(entry.name) && !/\.test\.ts$|test-fixtures\.ts$/.test(entry.name) ? [readFileSync(new URL(entry.name, dir), "utf8")] : [];
-  });
-}
-
-const placeholders = (text: string) => [...text.matchAll(/\{\{secret:([A-Z0-9_]+)\}\}/g)].map((m) => m[1] ?? "");
-const credentialCalls = (text: string) => [...text.matchAll(/\bcredential\(\s*"([A-Z0-9_]+)"\s*\)/g)].map((m) => m[1] ?? "");
-
-describe("Kody manifest", () => {
-  const lines = roots.flatMap(codeFiles).flatMap(codeLines);
-
-  it("declares every secret that the package code fills or reads itself", () => {
-    const used = new Set(lines.flatMap((text) => [...placeholders(text), ...credentialCalls(text)]));
-    expect([...used].sort()).toEqual(["SUPABASE_KEY", "TELEGRAM_BOT_TOKEN"]);
-    for (const name of used) expect(manifest.kody.credentials[name]?.description).toBeTruthy();
+describe("Kody manifest of payments-watch", () => {
+  it("declares the needs supabase and telegram-bot, each with a provider, a kind and the supplier publisher", () => {
+    const shape = Object.fromEntries(Object.entries(manifest.kody.credentials).map(([key, { provider, kind, supplier }]) => [key, { provider, kind, supplier }]));
+    expect(shape).toEqual({
+      supabase: { provider: "supabase", kind: "secret", supplier: "publisher" },
+      "telegram-bot": { provider: "telegram-bot", kind: "url", supplier: "publisher" },
+    });
   });
 
-  it("has no executable {{secret:...}} placeholder other than SUPABASE_KEY (the Kody publish gate refuses TELEGRAM_BOT_TOKEN in a URL path, #320)", () => {
-    expect([...new Set(lines.flatMap(placeholders))]).toEqual(["SUPABASE_KEY"]);
-    expect(lines.flatMap(credentialCalls)).toContain("TELEGRAM_BOT_TOKEN");
+  it("has no executable placeholder, only literal credential keys, and every need is used (staged tree)", () => {
+    expect(stagedCredentialProblems(staged)).toEqual([]);
+    expect(stagedUse(staged).keys).toEqual(["supabase", "telegram-bot"]);
   });
 });

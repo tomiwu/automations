@@ -1,4 +1,5 @@
 import type { Config, FetchFn, Runtime } from "@automations/shared";
+import { supabaseAuthHeaders, type SupabaseAuth } from "./supabase-auth.ts";
 import { appendItemEvents, DETAIL_BATCH_SIZE, detailsFromJournal, uniqueDetails } from "./details.ts";
 import type { Fee, JournalEvent, JournalFilter, NewJournalEvent, NewItemDetail, NewNotification, NewPayment, OutboxEntry, OutboxKind, Payment, StorageAdapter, StoredItem } from "./storage.ts";
 
@@ -8,14 +9,13 @@ const INSERT_NEW = "resolution=ignore-duplicates,return=representation";
 
 type Row = Record<string, unknown>;
 
-export interface SupabaseStorageOptions {
+/** The project URL and the auth of the requests: `{ key }` or `{ apiKey }` (see `SupabaseAuth`). */
+export type SupabaseStorageOptions = SupabaseAuth & {
   /** The project URL, for example `https://<project-ref>.supabase.co`. */
   url: string;
-  /** The key of the restricted role `automations_watcher`. */
-  key: string;
   fetch: FetchFn;
   now?: () => Date;
-}
+};
 
 export interface SupabaseStorage extends StorageAdapter {
   /** Reads one row. It keeps the free Supabase project awake. */
@@ -203,11 +203,7 @@ function toActivity(row: Row): Row {
 export function createSupabaseStorage(options: SupabaseStorageOptions): SupabaseStorage {
   const base = `${options.url.replace(/\/+$/, "")}/rest/v1`;
   const now = options.now ?? (() => new Date());
-  const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
-    apikey: options.key,
-    authorization: `Bearer ${options.key}`,
-    ...extra,
-  });
+  const headers = (extra: Record<string, string> = {}): Record<string, string> => ({ ...supabaseAuthHeaders(options), ...extra });
 
   /** Patches the Payments that match the query. Returns true if a row changed. */
   async function patchPayment(query: string, body: Record<string, unknown>): Promise<boolean> {
@@ -347,7 +343,7 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
       const target = `${options.url}/storage/v1/object/${BUCKET}/${path}`;
       const response = await options.fetch(target, {
         method: "POST",
-        headers: { apikey: options.key, authorization: `Bearer ${options.key}`, "content-type": contentType },
+        headers: { ...supabaseAuthHeaders(options), "content-type": contentType },
         body: new Uint8Array(bytes),
       });
       // No upsert (the watcher may not overwrite or delete). A file stored by an earlier, unfinished run is kept.
@@ -356,7 +352,7 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
     getAttachment: async (path) => {
       const target = `${options.url}/storage/v1/object/${BUCKET}/${path}`;
       const response = await options.fetch(target, {
-        headers: { apikey: options.key, authorization: `Bearer ${options.key}` },
+        headers: supabaseAuthHeaders(options),
       });
       if (!response.ok) throw new Error(`Supabase attachment read failed: ${response.status}`);
       return new Uint8Array(await response.arrayBuffer());

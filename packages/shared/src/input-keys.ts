@@ -3,12 +3,16 @@ export const DEPLOYMENT_CONFIG_KEYS = [
   "supabaseUrl",
   "familyId",
   "credentialKey",
+  "supabaseApiKey",
   "activenowCacheHours",
   "fetchReserve",
   "paymentPhotos",
   "dashboardReadJournal",
   "remindersEnabled",
 ] as const;
+
+/** The keys of the `./set-supabase-api-key` export of each watcher package. */
+export const SET_SUPABASE_API_KEY_KEYS = ["supabaseApiKey"] as const;
 
 /** The text that tells a caller which keys an export accepts. An empty list gives `Permitted keys: none.` */
 export function permittedKeysText(allowed: readonly string[]): string {

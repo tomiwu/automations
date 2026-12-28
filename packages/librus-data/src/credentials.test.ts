@@ -7,7 +7,7 @@ describe("createSupabaseCredentialStore", () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const store = createSupabaseCredentialStore({
       url: "https://x.supabase.co/",
-      key: "{{secret:SUPABASE_KEY}}",
+      key: "FAKE_WATCHER_KEY",
       fetch: async (url, init) => {
         calls.push({ url, init });
         return new Response(JSON.stringify([{ name: "SET", ciphertext: "v1.a.b" }, { name: "OTHER", ciphertext: "v1.c.d" }]));
@@ -18,7 +18,21 @@ describe("createSupabaseCredentialStore", () => {
     await expect(store.ciphertext("f 1", "NONE")).resolves.toBeUndefined();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://x.supabase.co/rest/v1/credentials?select=name,ciphertext&family_id=eq.f%201");
-    expect(calls[0]?.init?.headers).toEqual({ apikey: "{{secret:SUPABASE_KEY}}", authorization: "Bearer {{secret:SUPABASE_KEY}}" });
+    expect(calls[0]?.init?.headers).toEqual({ apikey: "FAKE_WATCHER_KEY", authorization: "Bearer FAKE_WATCHER_KEY" });
+  });
+
+  it("sends only the public apikey in Kody mode", async () => {
+    const calls: { init?: RequestInit }[] = [];
+    const store = createSupabaseCredentialStore({
+      url: "https://x.supabase.co",
+      apiKey: "sb_publishable_FAKE0123456789",
+      fetch: async (_url, init) => {
+        calls.push({ init });
+        return new Response("[]");
+      },
+    });
+    await store.ciphertext("f", "N");
+    expect(calls[0]?.init?.headers).toEqual({ apikey: "sb_publishable_FAKE0123456789" });
   });
 
   it("throws on an error status without the body, and reads again after the error", async () => {

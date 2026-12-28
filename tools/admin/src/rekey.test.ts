@@ -88,6 +88,12 @@ describe("rekey", () => {
 
 describe("configureSnippet", () => {
   const input = { supabaseUrl: "https://x.supabase.co", familyId: FAMILY, credentialKey: "K", withPayments: false };
+  it("passes the public Supabase key again, because ./configure replaces the whole config", () => {
+    expect(configureSnippet({ ...input, supabaseApiKey: "sb_publishable_FAKE0123456789abcdef" })).toContain(', supabaseApiKey: "sb_publishable_FAKE0123456789abcdef" };');
+    expect(configureSnippet(input)).not.toContain("supabaseApiKey");
+    expect(snippetFromEnv({ SUPABASE_API_KEY: "sb_publishable_FAKE0123456789abcdef" })).toContain("supabaseApiKey");
+  });
+
   it("configures each package with the same key", () => {
     const code = configureSnippet(input);
     expect(code).toContain('import librus from "kody:@tomiwu/librus-watch/configure";');

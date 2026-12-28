@@ -103,6 +103,24 @@ describe("createSupabaseStorage", () => {
     expect(server.requests[0]?.headers.get("apikey")).toBe(KEY);
   });
 
+  it("sends only the public apikey in Kody mode, so the credential adds the Authorization header", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchFn = async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, init });
+      return new Response("[]");
+    };
+    const storage = createSupabaseStorage({ url: URL_BASE, apiKey: "sb_publishable_FAKE0123456789", fetch: fetchFn });
+    await storage.knownItemIds(FAMILY_ID, "librus");
+    await storage.putAttachment("f/m/a", new Uint8Array([1]), "application/pdf");
+    await storage.getAttachment("f/m/a").catch(() => undefined);
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      const headers = call.init.headers as Record<string, string>;
+      expect(headers.apikey).toBe("sb_publishable_FAKE0123456789");
+      expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain("authorization");
+    }
+  });
+
   it("does not send a request for an empty list of IDs", async () => {
     const { server, storage } = setup();
     expect(await storage.recordItems(FAMILY_ID, "librus", [])).toBe(0);

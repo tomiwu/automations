@@ -1,4 +1,5 @@
 import { decryptCredential, type FetchFn } from "@automations/shared";
+import { supabaseAuthHeaders, type SupabaseAuth } from "./supabase-auth.ts";
 
 /** Reads the encrypted service credentials of a Family. */
 export interface CredentialStore {
@@ -6,11 +7,11 @@ export interface CredentialStore {
   ciphertext(familyId: string, name: string): Promise<string | undefined>;
 }
 
-export interface SupabaseCredentialStoreOptions {
+/** The project URL and the auth of the requests: `{ key }` or `{ apiKey }` (see `SupabaseAuth`). */
+export type SupabaseCredentialStoreOptions = SupabaseAuth & {
   url: string;
-  key: string;
   fetch: FetchFn;
-}
+};
 
 /**
  * Reads `credentials` through PostgREST (the watcher role may only select it). The first read of a Family loads all
@@ -24,7 +25,7 @@ export function createSupabaseCredentialStore(options: SupabaseCredentialStoreOp
     const query = `select=name,ciphertext&family_id=eq.${encodeURIComponent(familyId)}`;
     const response = await options.fetch(`${base}?${query}`, {
       method: "GET",
-      headers: { apikey: options.key, authorization: `Bearer ${options.key}` },
+      headers: supabaseAuthHeaders(options),
     });
     if (!response.ok) throw new Error(`Supabase GET credentials failed: ${response.status}`);
     const rows = (await response.json()) as { name?: unknown; ciphertext?: unknown }[];

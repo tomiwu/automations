@@ -14,21 +14,21 @@ function fakeFetch(status = 200, answer: unknown = { ok: true, result: { message
 }
 
 describe("postTelegramMultipart", () => {
-  it("posts the body to the method URL with the token of the source", async () => {
+  it("posts the body to the relative method path", async () => {
     const telegram = fakeFetch();
-    const answer = await postTelegramMultipart(telegram.fetchFn, async () => FAKE_TOKEN, "sendPhoto", "B", body);
+    const answer = await postTelegramMultipart(telegram.fetchFn, "sendPhoto", "B", body);
     expect(answer).toEqual({ ok: true, result: { message_id: 7 } });
     expect(telegram.calls).toHaveLength(1);
-    expect(telegram.calls[0]!.url).toBe(`https://api.telegram.org/bot${FAKE_TOKEN}/sendPhoto`);
+    expect(telegram.calls[0]!.url).toBe("/sendPhoto");
     expect(telegram.calls[0]!.init.method).toBe("POST");
     expect((telegram.calls[0]!.init.headers as Record<string, string>)["content-type"]).toBe("multipart/form-data; boundary=B");
     expect(telegram.calls[0]!.init.body).toBe(body);
   });
 
   it("rejects on an HTTP error or ok: false with the status only", async () => {
-    const failed = await postTelegramMultipart(fakeFetch(502, {}).fetchFn, async () => FAKE_TOKEN, "sendPhoto", "B", body).catch((e: Error) => e);
+    const failed = await postTelegramMultipart(fakeFetch(502, {}).fetchFn, "sendPhoto", "B", body).catch((e: Error) => e);
     expect((failed as Error).message).toBe("telegram sendPhoto failed with status 502");
-    await expect(postTelegramMultipart(fakeFetch(200, { ok: false }).fetchFn, async () => FAKE_TOKEN, "sendDocument", "B", body)).rejects.toThrow(
+    await expect(postTelegramMultipart(fakeFetch(200, { ok: false }).fetchFn, "sendDocument", "B", body)).rejects.toThrow(
       "telegram sendDocument failed with status 200",
     );
   });
@@ -37,17 +37,8 @@ describe("postTelegramMultipart", () => {
     const leaky = async (url: string): Promise<Response> => {
       throw new Error(`connect failed: ${url}`);
     };
-    const error = await postTelegramMultipart(leaky, async () => FAKE_TOKEN, "sendPhoto", "B", body).catch((e: Error) => e);
+    const error = await postTelegramMultipart(leaky, "sendPhoto", "B", body).catch((e: Error) => e);
     expect((error as Error).message).toBe("telegram sendPhoto request failed");
     expect(String(error)).not.toContain(FAKE_TOKEN);
-  });
-
-  it("sends nothing when the token source fails, and keeps its message", async () => {
-    const telegram = fakeFetch();
-    const source = async (): Promise<string> => {
-      throw new Error("Kody credential TELEGRAM_BOT_TOKEN is not available.");
-    };
-    await expect(postTelegramMultipart(telegram.fetchFn, source, "sendPhoto", "B", body)).rejects.toThrow("TELEGRAM_BOT_TOKEN");
-    expect(telegram.calls).toHaveLength(0);
   });
 });

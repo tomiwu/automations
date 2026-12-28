@@ -20,7 +20,7 @@ export type {
   Service,
 } from "./config.ts";
 export { hasNoInput } from "./no-input.ts";
-export { DEPLOYMENT_CONFIG_KEYS, permittedKeysText, UNKNOWN_CHILD_MESSAGE, unknownKeysMessage } from "./input-keys.ts";
+export { DEPLOYMENT_CONFIG_KEYS, SET_SUPABASE_API_KEY_KEYS, permittedKeysText, UNKNOWN_CHILD_MESSAGE, unknownKeysMessage } from "./input-keys.ts";
 export { addDays, localDate, localTime, weekdayOf, zonedParts } from "./time.ts";
 export type { ZonedParts } from "./time.ts";
 export { activitiesOn, nextOccurrence, parseTime, runsOn } from "./schedule.ts";
@@ -47,4 +47,5 @@ export {
 } from "./fetch-budget.ts";
 export type { FetchBudget, FetchBudgetOptions, FetchLedger, LedgerStore } from "./fetch-budget.ts";
 export { postTelegramMultipart } from "./telegram-api.ts";
-export type { TokenSource } from "./telegram-api.ts";
+export { publicApiKeyOf, setSupabaseApiKey } from "./supabase-api-key.ts";
+export type { ConfigStorage } from "./supabase-api-key.ts";

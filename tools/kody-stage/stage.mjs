@@ -86,9 +86,12 @@ function stage(pkgArg, outArg) {
 
   const srcOf = new Map();
   srcOf.dirs = [];
-  const copy = (from, to) => {
+  // The entry files of a vendored package are not part of the package that uses it. They hold the Kody exports and
+  // the Kody credential calls of that package, which the using package may not declare.
+  const copy = (from, to, skipEntry = false) => {
     srcOf.dirs.push([resolve(from, ".."), resolve(to, "..")]);
     for (const f of walk(from)) {
+      if (skipEntry && relative(from, f).split(sep)[0] === "entry") continue;
       const dest = join(to, relative(from, f));
       srcOf.set(dest, f);
       mkdirSync(dirname(dest), { recursive: true });
@@ -112,7 +115,7 @@ function stage(pkgArg, outArg) {
   const npmDeps = { ...(readJson(join(pkgDir, "package.json")).dependencies ?? {}) };
   for (const [name, dir] of deps) {
     const leaf = name.split("/").pop();
-    copy(join(dir, "src"), join(outDir, "vendor", leaf, "src"));
+    copy(join(dir, "src"), join(outDir, "vendor", leaf, "src"), true);
     const manifest = readJson(join(dir, "package.json"));
     const exportsMap = typeof manifest.exports === "string" ? { ".": manifest.exports } : manifest.exports;
     for (const [sub, target] of Object.entries(exportsMap)) {

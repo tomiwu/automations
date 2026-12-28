@@ -1,5 +1,5 @@
 import type { DeploymentConfig } from "@automations/shared/kody";
-import { DEPLOYMENT_CONFIG_KEYS } from "@automations/shared";
+import { DEPLOYMENT_CONFIG_KEYS, SET_SUPABASE_API_KEY_KEYS } from "@automations/shared";
 
 // The input contract of every export of this package (#330). Kody `search` shows only the JSDoc of the default
 // function of an entry file. The JSDoc of each entry must list the same keys as `INPUT_KEYS` below, and the export code
@@ -45,6 +45,11 @@ export interface StreamHistoryInput {
   stream: string;
 }
 
+/** `./set-supabase-api-key`. The public key of the project: a `sb_publishable_` key, or the anon JWT. */
+export interface SetSupabaseApiKeyInput {
+  supabaseApiKey: string;
+}
+
 /** `./configure`. The deployment config of the package. */
 export type ConfigureInput = DeploymentConfig;
 
@@ -58,5 +63,6 @@ export const INPUT_KEYS = {
   "./events": ["childId", "from", "to", "since"],
   "./stored-lessons": ["childId", "from", "to"],
   "./stream-history": ["stream"],
+  "./set-supabase-api-key": SET_SUPABASE_API_KEY_KEYS,
   "./configure": DEPLOYMENT_CONFIG_KEYS,
 } as const satisfies Record<string, readonly string[]>;

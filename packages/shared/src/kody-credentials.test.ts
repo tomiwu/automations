@@ -1,53 +1,66 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stagePackage, stagedCredentialProblems, stagedUse } from "./staged-credentials.test-fixtures.ts";
 
-const packagesDir = new URL("../../", import.meta.url).pathname;
-const sharedSrc = join(packagesDir, "shared", "src");
+const KODY_PACKAGES = ["activities-watch", "librus-watch", "payments-watch"];
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === "fixtures" ? [] : sourceFiles(path);
-    return /\.(ts|mts|js|mjs)$/.test(name) && !/\.test\.|test-fixtures/.test(name) ? [path] : [];
+/** Makes a small staged tree: `package.json` and one source file. */
+function fakeTree(source: string, credentials: Record<string, unknown>): string {
+  const dir = mkdtempSync(join(tmpdir(), "kody-fake-"));
+  mkdirSync(join(dir, "src"));
+  mkdirSync(join(dir, "vendor"));
+  writeFileSync(join(dir, "src", "a.ts"), source);
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ kody: { credentials } }));
+  return dir;
+}
+
+const goodNeed = { provider: "supabase", kind: "secret", supplier: "publisher", description: "Key of the project." };
+
+describe("staged credential check (helper)", () => {
+  it("accepts a literal call with a complete need", () => {
+    expect(stagedCredentialProblems(fakeTree('await credential("supabase");', { supabase: goodNeed }))).toEqual([]);
   });
-}
 
-/** Secret names a source text uses: `secretName: "NAME"`, `credential("NAME")` and the `{{secret:NAME}}` placeholder (not the NAME example). */
-export function usedSecrets(text: string): string[] {
-  const names = [...text.matchAll(/secretName:\s*"([A-Z0-9_]+)"/g), ...text.matchAll(/\bcredential\(\s*"([A-Z0-9_]+)"\s*\)/g), ...text.matchAll(/\{\{secret:([A-Z0-9_]+)\}\}/g)].map((m) => m[1] ?? "");
-  return [...new Set(names.filter((name) => name !== "NAME"))].sort();
-}
+  it("reports an executable placeholder but not one in a comment", () => {
+    const tree = fakeTree('// "{{secret:SUPABASE_KEY}}"\nconst a = "{{secret:SUPABASE_KEY}}";', {});
+    expect(stagedCredentialProblems(tree)).toEqual(["executable placeholder src/a.ts: SUPABASE_KEY"]);
+  });
 
-const kodyPackages = readdirSync(packagesDir).filter((name) => {
-  try {
-    return Boolean(JSON.parse(readFileSync(join(packagesDir, name, "package.json"), "utf8")).kody);
-  } catch {
-    return false;
-  }
+  it("reports a call with a name that is not a literal", () => {
+    const problems = stagedCredentialProblems(fakeTree("credential(name); credentials(`x`); credential.visitor(key);", {}));
+    expect(problems).toHaveLength(3);
+    expect(problems.every((problem) => problem.startsWith("credential call without a literal key"))).toBe(true);
+  });
+
+  it("finds the literal key of credentials() and credential.visitor()", () => {
+    expect(stagedUse(fakeTree('credentials("a-b"); credential.visitor("c"); myCredential(x);', {})).keys).toEqual(["a-b", "c"]);
+  });
+
+  it("reports called keys that are not declared and declared needs that are not used", () => {
+    const problems = stagedCredentialProblems(fakeTree('credential("one");', { two: goodNeed }));
+    expect(problems).toEqual(["one is called but not declared in kody.credentials", "two is declared but the staged package does not use it"]);
+  });
+
+  it("reports a need with no provider, a bad provider, a bad kind, a bad supplier or no description", () => {
+    const bad = { provider: "Supa_Base", kind: "oauth", supplier: "owner", description: " " };
+    const problems = stagedCredentialProblems(fakeTree('credential("k");', { k: bad }));
+    expect(problems).toHaveLength(4);
+    const none = stagedCredentialProblems(fakeTree('credential("k");', { k: { description: "x" } }));
+    expect(none).toHaveLength(3);
+  });
 });
 
-describe("kody.credentials", () => {
-  it("finds the deployed packages", () => {
-    expect(kodyPackages).toEqual(expect.arrayContaining(["activities-watch", "librus-watch", "payments-watch"]));
+describe("staged Kody packages", () => {
+  it("leaves the entry files of a vendored package out, so a vendored credential call cannot reach another package", () => {
+    const dir = stagePackage("activities-watch");
+    expect(existsSync(join(dir, "vendor", "librus-watch", "src", "index.ts"))).toBe(true);
+    expect(existsSync(join(dir, "vendor", "librus-watch", "src", "entry"))).toBe(false);
+    expect(existsSync(join(dir, "src", "entry", "common.ts"))).toBe(true);
   });
 
-  it.each(kodyPackages)("%s declares every secret it uses, with a description (Kody publish gate)", (name) => {
-    const manifest = JSON.parse(readFileSync(join(packagesDir, name, "package.json"), "utf8"));
-    const declared: Record<string, { description?: string }> = manifest.kody.credentials ?? {};
-    const files = [...sourceFiles(join(packagesDir, name, "src")), ...sourceFiles(sharedSrc)];
-    const used = usedSecrets(files.map((file) => readFileSync(file, "utf8")).join("\n"));
-    expect(used.length).toBeGreaterThan(0);
-    for (const secret of used) {
-      expect(declared[secret]?.description?.length ?? 0, `${name}: ${secret}`).toBeGreaterThan(30);
-    }
-  });
-
-  it("reads secretName and placeholders, not the NAME example", () => {
-    expect(usedSecrets('send({ secretName: "TELEGRAM_BOT_TOKEN" }); "{{secret:SUPABASE_KEY}}" `{{secret:NAME}}` credential("EXAMPLE_TOKEN")')).toEqual([
-      "EXAMPLE_TOKEN",
-      "SUPABASE_KEY",
-      "TELEGRAM_BOT_TOKEN",
-    ]);
+  it.each(KODY_PACKAGES)("%s has no placeholder, only literal keys and complete needs", (name) => {
+    expect(stagedCredentialProblems(stagePackage(name))).toEqual([]);
   });
 });

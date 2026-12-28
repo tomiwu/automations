@@ -36,8 +36,8 @@ flowchart LR
 | --- | --- | --- |
 | School logins (Librus, ActiveNow, My School/Edusky with `EDUSKY_CLIENT_SECRET`, Mondo) | Supabase table `credentials`. AES-256-GCM, format `v1.<iv>.<ct>`, additional data `familyId:name` (`packages/shared/src/credentials.ts`) | Only package code that has the key |
 | `CREDENTIAL_KEY` | Owner's `.env` and the storage of each package, set by `./configure` | Owner and packages. Never an agent. It cannot be a Kody secret: Kody secrets are only `{{secret:NAME}}` placeholders filled on outgoing fetch, and decryption needs the raw key |
-| `SUPABASE_KEY` (restricted role `automations_watcher`, host `<ref>.supabase.co`) | Kody secret. Used by librus-watch, activities-watch, payments-watch | Nobody reads it. Kody inserts it only on calls to allowed hosts |
-| `TELEGRAM_BOT_TOKEN` (Librus polling bot, host `api.telegram.org`) | Kody secret. Used by librus-watch, activities-watch, payments-watch | Same |
+| Kody credential `supabase` (the JWT of the restricted role `automations_watcher`, host `<ref>.supabase.co`) | Kody Key. Used by librus-watch, activities-watch, payments-watch | Nobody reads it. Kody adds `Authorization: Bearer` only on calls to allowed hosts |
+| `TELEGRAM_BOT_TOKEN` (Librus polling bot, host `api.telegram.org`) | Kody secret of `@tomiwu/telegram` (text), and the Kody URL credential `telegram-bot` for file uploads in librus-watch and payments-watch | Same |
 | `LIBRUS_USER`, `LIBRUS_PASSWORD` | Old Kody secrets. **Legacy, Owner can delete.** No package code reads them (logins are now in Supabase) | Nobody |
 | Deploy token `KODY_DEPLOY_TOKEN` | GitHub environment secret (environment `kody`). A long token lasts 90 days at most and expires after 14 days unused | GitHub Actions deploy job |
 
@@ -47,8 +47,8 @@ A database leak alone gives only ciphertext. A package config leak alone gives a
 
 | Rule | In plain words |
 | --- | --- |
-| Secrets are placeholders | Code writes `{{secret:NAME}}`. Kody fills in the value on the way out. |
-| Allowed hosts per secret | `SUPABASE_KEY` works only for the Supabase host. Librus secrets never go to `api.telegram.org`. |
+| Credentials are opaque clients | Code calls `credential("<literal key>")` and sends requests with its `fetch`. Kody applies the value on the way out. No `{{secret:NAME}}` placeholder is in the code. |
+| Allowed hosts per secret | The credential `supabase` works only for the Supabase host. Librus secrets never go to `api.telegram.org`. |
 | Approval per package | The Owner must allow a package in Kody before it can use a secret. |
 | Webhooks | A webhook uses a secret URL (`url-secret` verification). |
 | ActiveNow | At most one fetch per 24 h per account. Results are cached. After a block (HTTP 403) wait 24 h. No retry. No header tricks. |
