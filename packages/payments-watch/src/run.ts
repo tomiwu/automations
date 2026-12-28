@@ -72,7 +72,7 @@ async function editCancelled(deps: RunDeps, failures: string[]): Promise<void> {
     await editCancelledMessages({
       storage: deps.storage,
       familyId: deps.familyId,
-      client: deps.remindersEnabled ? deps.client : undefined,
+      client: deps.client,
       remindersEnabled: deps.remindersEnabled,
       log: (m) => deps.runtime.log("warn", m),
     });

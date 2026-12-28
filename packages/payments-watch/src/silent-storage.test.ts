@@ -95,10 +95,14 @@ describe("storing payments from saved ledgers", () => {
   });
 
   it("stores a payment that the organizer shows as paid, with reminders off", async () => {
-    const { storage, run } = await kit();
-    await storage.appendEvents([{ familyId: FAMILY_ID, childId: CHILD1, stream: `ledger:${ACCOUNT_MONDO}`, seq: 2, kind: "ledger", day: null, eventType: "LedgerChanged", payload: { ...snapshot(ACCOUNT_MONDO, { service: "mondo", balance: 0 }) }, contentHash: "h3", source: "activities-watch" }]);
+    const { storage, telegram, run } = await kit();
+    const entries = [entry("2026-12-05", "Dance December", 12000), entry("2026-12-06", "Payment", 12000, "payment")];
+    await storage.appendEvents([{ familyId: FAMILY_ID, childId: CHILD1, stream: `ledger:${ACCOUNT_ACTIVENOW}`, seq: 2, kind: "ledger", day: null, eventType: "LedgerChanged", payload: { ...snapshot(ACCOUNT_ACTIVENOW, { entries }) }, contentHash: "h3", source: "activities-watch" }]);
     await run({ remindersEnabled: false, paymentPhotos: false }, DEC_10);
-    expect((await stored(storage)).map((p) => p.organizer).sort()).toEqual(["ActiveNow", "Edusky"]);
+    const payments = await stored(storage);
+    expect(payments.filter((p) => p.status === "paid").map((p) => p.organizer)).toEqual(["ActiveNow"]);
+    expect(payments.map((p) => p.organizer).sort()).toEqual(["ActiveNow", "Edusky", "Mondo"]);
+    expect(telegram).toEqual([]);
   });
 });
 

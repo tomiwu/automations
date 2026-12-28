@@ -36,8 +36,9 @@ async function noticeUnchecked(deps: LedgerPassDeps, config: Config, state: Ledg
   deps.runtime.log("warn", `ledger ${account.service}: could not check (${state.reason ?? "unknown"})`);
   const child = config.children.find((candidate) => candidate.id === account.child_id);
   if (!child) return;
+  const outbox = createPaymentOutbox(deps.storage, deps.remindersEnabled);
   for (const recipient of config.recipients.filter((candidate) => candidate.child_ids.includes(child.id))) {
-    await createPaymentOutbox(deps.storage, deps.remindersEnabled).enqueue("ledger-failure", [account.id, today, recipient.telegram_chat_id], {
+    await outbox.enqueue("ledger-failure", [account.id, today, recipient.telegram_chat_id], {
       familyId: deps.familyId,
       chatId: recipient.telegram_chat_id,
       text: t(recipient.language, "payment.ledger_unchecked", { child: child.name, organizer: account.service }),
@@ -52,8 +53,9 @@ function deriveMode(deps: LedgerPassDeps): boolean {
 
 /**
  * Reads the saved ledgers once and builds the Fee source of the pass. It never logs in and never fetches an organizer.
- * It derives Payments whenever `journalPrimary` is on, with reminders on or off. Only a fresh ledger (check head `ok` and at most `maxLedgerAgeHours` old) gives Payments. An Account that is not fresh
- * gives no Payment, no cancel and no QR, and (with reminders on) one failure notice a day for each Recipient of the Child.
+ * It derives Payments whenever `journalPrimary` is on, with reminders on or off. Only a fresh ledger (check head `ok`
+ * and at most `maxLedgerAgeHours` old) gives Payments. An Account that is not fresh gives no Payment, no cancel and no QR,
+ * and (with reminders on) one failure notice a day for each Recipient of the Child.
  */
 export async function prepareLedgerPass(deps: LedgerPassDeps): Promise<LedgerPass> {
   const now = deps.runtime.now();
