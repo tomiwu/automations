@@ -7,6 +7,7 @@ import {
   type LedgerEntry,
   type LedgerSnapshot,
   type MemoryStorage,
+  type StorageAdapter,
 } from "@automations/librus-data";
 import type { Account, Config } from "@automations/shared";
 
@@ -70,7 +71,7 @@ export interface SeedLedger {
 }
 
 /** Writes the Journal events of one read: the snapshot (when given) and the check head. */
-export async function seedLedger(storage: MemoryStorage, seed: SeedLedger): Promise<void> {
+export async function seedLedger(storage: Pick<StorageAdapter, "appendEvents">, seed: SeedLedger): Promise<void> {
   const outcome = seed.outcome ?? "ok";
   const check: LedgerCheck = { readAt: seed.readAt ?? hoursBefore(1), outcome, entries: seed.snapshot?.entries.length ?? 0 };
   const base = { familyId: FAMILY_ID, childId: CHILD1, seq: 1, day: null, contentHash: "h", source: "activities-watch" };

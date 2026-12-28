@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -143,3 +143,42 @@ function codeFiles(dir: string): string[] {
     return /\.ts$/.test(item.name) && !/\.test\.ts$|test-fixtures\.ts$/.test(item.name) ? [path] : [];
   });
 }
+
+// Read-only exports of `payments-watch` (#349). Each one is listed here with the answer to one question: may it return
+// transfer data (the ZBP QR text)? Only `./payment-qr` may. A new read-only export fails the test until a person lists it.
+const READ_ONLY_PAYMENT_EXPORTS: Record<string, { transferData: boolean }> = {
+  "./stored-payments": { transferData: false },
+  "./preview-payments": { transferData: false },
+  "./deploy-smoke": { transferData: false },
+  "./payments-consistency": { transferData: false },
+  "./payment-qr": { transferData: true },
+};
+const TRANSFER_DATA_MODULE = "qr-eligibility.ts";
+
+/** The files that a file reaches through relative imports, the file itself included. */
+function importClosure(file: string, seen = new Set<string>()): Set<string> {
+  if (seen.has(file) || !existsSync(file)) return seen;
+  seen.add(file);
+  const source = readFileSync(file, "utf8");
+  for (const match of source.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+\.ts)["']/g)) importClosure(resolve(dirname(file), match[1] ?? ""), seen);
+  return seen;
+}
+
+describe("read-only exports of payments-watch", () => {
+  const entries = entriesOf("payments-watch");
+  const readOnly = entries.filter((entry) => /Read-only/i.test(defaultFunctionOf(readFileSync(join(packagesDir, "payments-watch", entry.file), "utf8"))?.jsdoc ?? ""));
+
+  it("lists every read-only export", () => {
+    expect(sorted(readOnly.map((entry) => entry.name))).toEqual(sorted(Object.keys(READ_ONLY_PAYMENT_EXPORTS)));
+  });
+
+  it.each(readOnly.map((entry) => [entry.name, entry.file] as const))("%s: reaches the QR text builder only when it is allowed", (name, file) => {
+    const reached = [...importClosure(join(packagesDir, "payments-watch", file))].map((path) => basename(path));
+    expect(reached.includes(TRANSFER_DATA_MODULE)).toBe(READ_ONLY_PAYMENT_EXPORTS[name]?.transferData);
+  });
+
+  it("lets only ./payment-qr return transfer data", () => {
+    expect(Object.entries(READ_ONLY_PAYMENT_EXPORTS).filter(([, row]) => row.transferData).map(([name]) => name)).toEqual(["./payment-qr"]);
+    expect(READ_ONLY_PAYMENT_EXPORTS["./stored-payments"]?.transferData).toBe(false);
+  });
+});

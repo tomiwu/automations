@@ -175,6 +175,19 @@ Derived Payments need `dashboardReadJournal: true`. That flag must not wait for 
 - **Fetches:** the config, the payment heads and the check heads. This is 3 Supabase fetches. There is no organizer or Librus fetch.
 - The Dashboard reads the `payments` table by default. Set `dashboardReadJournal: true` with `./set-dashboard-read-journal` (no key needed; `./configure` also takes it) at step 3 of the rollout order (see "Rollout order"): after `./payments-consistency` shows 0 differences, also when the `payments` table is empty. Then the Dashboard uses the same Journal heads as this export. Migration `0019_payments_projection.sql` makes the `payments` table read-only for the watcher; the engine writes the Journal only.
 
+## The `./payment-qr` export
+
+- **Use:** the e-ink server shows ZBP QR codes for open bank-transfer payments. This export only shows stored Payments. It never changes a Payment, never pays and never sends a transfer (#349).
+- **Input:** `{ childIds? }`. Without `childIds` it returns all Children of the Family. Unknown keys and unknown Children are rejected.
+- **Output:** `{ version: 1, generatedAt, lastSavedAt, timezone, payments, fetches? }`. `lastSavedAt` has the same shape as in `./stored-payments`: each requested Child ID to the time of its last saved payments check, or `null`. The consumer uses it to mark old data.
+- **Payments:** all `pending` Payments of the current month and the 12 months before it. They are sorted by due date (no date last), then by `paymentId`. Each has `paymentId`, `childId`, `organizer`, `month`, `dueDate`, `amount` (grosze or `null`), `currency` (`PLN`), `status` (always `pending`), `method` (`bank_transfer`, `online` or `unknown`), `qrPayload`, `qrUnavailableReason` and `qrValidUntil`. A Paid or Skip decision removes the Payment from the next output. The payment heads are read without a day filter, because a day filter removes Payments with no due date.
+- **QR rule:** one function, `qrEligibility` (`src/qr-eligibility.ts`), gives either the QR text or a reason. A QR needs a pending Payment, a known positive whole amount in grosze, a bank transfer with a valid NRB and a recipient, a fresh saved ledger that still shows the stored amount as unpaid (for a Payment of a ledger Account), and a valid ZBP text of at most 160 characters. The text comes from `buildZbpText` and `buildQrTitle` at request time. The Journal does not store it.
+- **Reasons:** `online_only` (ActiveNow or any PayU-only Payment), `unknown_amount`, `missing_transfer_data`, `stale_ledger` (the ledger is old, failed, or no longer shows the stored amount), `invalid_transfer_data`. Then `qrPayload` and `qrValidUntil` are `null`.
+- **`qrValidUntil`:** the earlier of `generatedAt` plus 6 hours and the end of the ledger freshness (`readAt` plus the maximum ledger age). A manual Fee without a ledger gets `generatedAt` plus 6 hours.
+- **Fetches:** the config, the Fees, the payment heads, the check heads and the ledger heads. This is 5 Supabase fetches at most, for any number of Payments and Children. It adds no organizer read.
+- **Transfer data:** this is the only read-only export that returns it. `./stored-payments` never returns it. `tools/dev-checks` (`export-contracts.test.ts`) lists every read-only export and fails when another one can reach `qr-eligibility.ts`. The export logs no QR text and no transfer data.
+- **Test:** `src/payment-qr-export.test.ts` compares the output with `src/test-fixtures/payment-qr-export.json` (invented data).
+
 ## Payments consistency
 
 - **Switch the flag.** After a `./payments-consistency` run with 0 differences (an empty `payments` table is correct, do not wait for real payments), the owner calls `./set-dashboard-read-journal` with `{ dashboardReadJournal: true }`. To go back to the table, the owner calls it with `false`. The export changes no other field.

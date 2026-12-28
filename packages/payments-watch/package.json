@@ -12,6 +12,7 @@
     "./app": "./src/entry/app.ts",
     "./telegram-update": "./src/entry/telegram-update.ts",
     "./stored-payments": "./src/entry/stored-payments.ts",
+    "./payment-qr": "./src/entry/payment-qr.ts",
     "./preview-payments": "./src/entry/preview-payments.ts",
     "./deploy-smoke": "./src/entry/deploy-smoke.ts",
     "./payments-consistency": "./src/entry/payments-consistency.ts",
