@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { createMemoryStorage, type JournalEvent } from "@automations/librus-data";
-import { fakeRuntime, type Config } from "@automations/shared";
+import { fakeRuntime } from "@automations/shared";
 import { runActivitiesWatch } from "@tomiwu/activities-watch";
 import { handleTelegramWebhook } from "@tomiwu/librus-watch";
 import { describe, expect, it } from "vitest";
@@ -18,18 +18,15 @@ import { paymentQrExport } from "./payment-qr-export.ts";
 import { runPaymentsWatch } from "./run.ts";
 import { handleTelegramUpdate } from "./telegram-update.ts";
 import { FLOW_SERVICES, SECRETS, type Answers, type Stage } from "./test-fixtures/payment-flow.ts";
-import { CHILD1, FAMILY_ID } from "./test-fixtures/ledger.ts";
+import { config, FAMILY_ID } from "./test-fixtures/ledger.ts";
 
 const T0 = new Date("2026-12-10T08:00:00Z");
 const HOURS = 3_600_000;
 const TOKEN = "example-token-one";
 
-const config = (): Config => ({
-  family: { id: FAMILY_ID, name: "Example Family", timezone: "UTC", default_language: "en" },
-  children: [{ id: CHILD1, family_id: FAMILY_ID, name: "Child One", has_librus: true, calendar_id: null }],
-  accounts: LEDGER_SERVICES.map((service) => FLOW_SERVICES[service]!.account),
+const flowConfig = () => ({
+  ...config(LEDGER_SERVICES.map((service) => FLOW_SERVICES[service]!.account)),
   activities: LEDGER_SERVICES.map((service) => FLOW_SERVICES[service]!.activity),
-  recipients: [{ id: "r1", family_id: FAMILY_ID, telegram_chat_id: "1000001", language: "en", child_ids: [CHILD1] }],
 });
 
 /** The world of one test: in-memory storage and a fake organizer network that counts every request. */
@@ -49,7 +46,7 @@ function world() {
       return new Response(answer.body, { status: answer.status ?? 200, headers: answer.location ? { location: answer.location } : {} });
     },
   });
-  const storage = createMemoryStorage({ configs: [config()], now: () => runtime.now() });
+  const storage = createMemoryStorage({ configs: [flowConfig()], now: () => runtime.now() });
   const messenger = { send: async (chat: string) => void telegram.push(`send|${chat}`) };
   const client = { call: async (method: string) => void telegram.push(method) };
   return { requests, telegram, runtime, storage, messenger, client, setStage: (next: Stage) => void (stage = next) };
@@ -119,7 +116,8 @@ const qrView = (out: Awaited<ReturnType<typeof exported>>) =>
 
 const outboxCount = async (w: World): Promise<number> => (await w.storage.pendingNotifications(FAMILY_ID)).length + (await w.storage.sentMessages(FAMILY_ID)).length;
 
-const EXPECTED = LEDGER_SERVICES.flatMap((service) => FLOW_SERVICES[service]!.payments.map((payment) => ({ ...payment, service })));
+const EXPECTED_OPEN = LEDGER_SERVICES.flatMap((service) => FLOW_SERVICES[service]!.payments.map(({ organizer, amount }) => ({ organizer, amount, status: "pending" })))
+  .sort((a, b) => a.organizer.localeCompare(b.organizer));
 
 describe("the services of the flow", () => {
   it("has one end-to-end fixture for each ledger Service, and no other", () => {
@@ -143,9 +141,7 @@ describe("the payment flow", () => {
     const sentBefore = w.telegram.length;
     expect(await withoutOrganizerRequests(w, () => payPass(w))).toEqual([]);
     const open = await stored(w);
-    expect(open.map(({ organizer, amount, status }) => ({ organizer, amount, status })).sort((a, b) => String(a.organizer).localeCompare(String(b.organizer)))).toEqual(
-      EXPECTED.map(({ organizer, amount }) => ({ organizer, amount, status: "pending" })).sort((a, b) => a.organizer.localeCompare(b.organizer)),
-    );
+    expect(open.map(({ organizer, amount, status }) => ({ organizer, amount, status }))).toEqual(EXPECTED_OPEN);
     expect(w.telegram).toHaveLength(sentBefore);
     expect(await outboxCount(w)).toBe(0);
     demo.storedPayments = open;

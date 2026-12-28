@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Account, Activity } from "@automations/shared";
-import { CHILD1, FAMILY_ID, NRB } from "./ledger.ts";
+import { ACCOUNT_ACTIVENOW, ACCOUNT_EDUSKY, ACCOUNT_MONDO, CHILD1, FAMILY_ID, NIP, NRB } from "./ledger.ts";
 
 /** Invented organizer answers for the end-to-end payment flow test. One entry in `FLOW_SERVICES` for each ledger Service. */
 export type Stage = "open" | "settled" | "failed";
@@ -18,8 +18,6 @@ export interface ServiceFlow {
   answers(stage: Stage): Answers;
   /** The Payments that the open stage must store: concrete organizer name, amount in grosze. */
   payments: ReadonlyArray<{ organizer: string; amount: number }>;
-  /** True when the open Payments of the Service get a QR. */
-  hasQr: boolean;
 }
 
 export const SECRETS = {
@@ -32,7 +30,6 @@ export const SECRETS = {
   EDUSKY_CLIENT_SECRET: "client-secret",
 };
 
-const NIP = "5261040811";
 const html = (name: string): string => readFileSync(new URL(`../fixtures/payment-flow/${name}`, import.meta.url), "utf8");
 const json = (value: unknown, status = 200): Answer => ({ status, body: JSON.stringify(value) });
 
@@ -88,28 +85,23 @@ const eduskyAnswers = (stage: Stage): Answers => {
   };
 };
 
-const ids = { activenow: "00000000-0000-4000-8000-0000000000a1", mondo: "00000000-0000-4000-8000-0000000000a2", edusky: "00000000-0000-4000-8000-0000000000a3" };
-
 export const FLOW_SERVICES: Record<string, ServiceFlow> = {
   activenow: {
-    account: account(ids.activenow, "activenow", ACTIVENOW, "Child One"),
-    activity: activity("00000000-0000-4000-8000-0000000000d1", ids.activenow, "Dance"),
+    account: account(ACCOUNT_ACTIVENOW, "activenow", ACTIVENOW, "Child One"),
+    activity: activity("00000000-0000-4000-8000-0000000000d1", ACCOUNT_ACTIVENOW, "Dance"),
     answers: activenowAnswers,
     payments: [{ organizer: "Dance", amount: 15000 }],
-    hasQr: false,
   },
   edusky: {
-    account: account(ids.edusky, "edusky", EDUSKY, "Child One"),
-    activity: activity("00000000-0000-4000-8000-0000000000d3", ids.edusky, "Piano"),
+    account: account(ACCOUNT_EDUSKY, "edusky", EDUSKY, "Child One"),
+    activity: activity("00000000-0000-4000-8000-0000000000d3", ACCOUNT_EDUSKY, "Piano"),
     answers: eduskyAnswers,
     payments: [{ organizer: "Example Foundation - Piano", amount: 8000 }, { organizer: "Example Foundation - Violin", amount: 6000 }],
-    hasQr: true,
   },
   mondo: {
-    account: account(ids.mondo, "mondo", MONDO, "Child One"),
-    activity: activity("00000000-0000-4000-8000-0000000000d2", ids.mondo, "Choir"),
+    account: account(ACCOUNT_MONDO, "mondo", MONDO, "Child One"),
+    activity: activity("00000000-0000-4000-8000-0000000000d2", ACCOUNT_MONDO, "Choir"),
     answers: mondoAnswers,
     payments: [{ organizer: "Choir", amount: 4000 }],
-    hasQr: false,
   },
 };
