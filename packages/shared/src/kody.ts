@@ -212,7 +212,7 @@ export async function saveDeploymentConfig(storage: KodyStorage, raw: unknown): 
   return { supabaseUrl: config.supabaseUrl, familyId: config.familyId, credentialKey: "set" };
 }
 
-/** Only the entry files of the packages import this module. This is the only file that imports `kody:runtime`. */
+/** Only the entry files of the packages import this module. */
 export const kodyHost: KodyHost = {
   fetch: (input, init) => fetch(input, init),
   log: (level, message) => console.log(`[${level}] ${message}`),

@@ -11,7 +11,7 @@ const STORED = JSON.stringify({ supabaseUrl: "https://example.supabase.co", fami
 
 const SUPABASE_SECRET = "sb_secret_FAKE0123456789";
 const credentialCalls: string[] = [];
-const supabaseSeen: Array<{ url: string; apikey: string | null; authorization: string | null; codeHeaders: string[] }> = [];
+const supabaseSeen: Array<{ url: string; apikey: string | null; authorization: string | null }> = [];
 
 /** The Kody credential clients: `supabase` (Key, injects apikey) and `telegram-bot` (URL, adds the path to the stored URL). */
 function fakeClient(name: string) {
@@ -22,7 +22,7 @@ function fakeClient(name: string) {
       inject: { apikey: SUPABASE_SECRET },
       upstream: async (url, init) => {
         const headers = new Headers(init?.headers);
-        supabaseSeen.push({ url, apikey: headers.get("apikey"), authorization: headers.get("authorization"), codeHeaders: [] });
+        supabaseSeen.push({ url, apikey: headers.get("apikey"), authorization: headers.get("authorization") });
         return new Response("[]");
       },
     });
@@ -68,15 +68,17 @@ afterEach(() => {
   supabaseSeen.length = 0;
 });
 
-/** The client of one run, with a counter. */
-async function clientWith() {
+/** The client of one run and its counter. */
+async function clientAndCounter() {
   const { createTelegramClient } = await import("./common.ts");
   const { countFetches } = await import("@automations/shared");
   const counter = countFetches(async () => new Response(""));
-  clients.push(counter);
-  return createTelegramClient(counter);
+  return { counter, client: createTelegramClient(counter) };
 }
-const clients: Array<{ count(): { total: number; hosts: Record<string, number> } }> = [];
+
+async function clientWith() {
+  return (await clientAndCounter()).client;
+}
 
 const markup = { inline_keyboard: [[{ text: "Paid", callback_data: "pay:p1:paid" }]] };
 
@@ -119,12 +121,12 @@ describe("telegramClient", () => {
 
   it("opens credential(\"telegram-bot\") only for sendPhoto, and counts the upload for api.telegram.org", async () => {
     stubFetch();
-    const client = await clientWith();
+    const { client, counter } = await clientAndCounter();
     await client.call("editMessageCaption", { chat_id: "1", message_id: 5, caption: "x" });
     expect(credentialCalls).toEqual([]);
     await client.call("sendPhoto", { chat_id: "1", photo: PNG, caption: "c" });
     expect(credentialCalls).toEqual(["telegram-bot"]);
-    expect(clients.at(-1)!.count()).toEqual({ total: 1, hosts: { "api.telegram.org": 1 } });
+    expect(counter.count()).toEqual({ total: 1, hosts: { "api.telegram.org": 1 } });
   });
 
   it("throws on an HTTP error or ok:false and never names the token", async () => {
@@ -148,11 +150,9 @@ describe("telegramClient", () => {
 
   it("names the credential only when telegram-bot is not available, and sends nothing", async () => {
     const calls = stubFetch();
-    const { createTelegramClient } = await import("./common.ts");
-    const { countFetches } = await import("@automations/shared");
     const kody = await import("kody:runtime");
     vi.spyOn(kody, "credential").mockRejectedValueOnce(new Error(`denied ${FAKE_TOKEN}`));
-    const client = createTelegramClient(countFetches(async () => new Response("")));
+    const client = await clientWith();
     const error = await client.call("sendPhoto", { chat_id: "1", photo: PNG, caption: "c" }).catch((e: Error) => e);
     expect((error as Error).message).toBe("Kody credential telegram-bot is not available.");
     expect(calls).toHaveLength(0);
