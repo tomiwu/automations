@@ -2,6 +2,7 @@ import { countFetches, fakeRuntime } from "@automations/shared";
 import type { Account, Config } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { eduskyBillingShapeExport } from "./edusky-billing-shape.ts";
+import { eduskyForbiddenList, eduskyParentAuth } from "./fixtures/edusky-parent-ledger.ts";
 import { FAMILY_ID, SECRETS, eduskyAccount, readOnlyStorage, testConfig } from "./test-fixtures.ts";
 
 const ORIGIN = "https://organizer.edusky.example.org";
@@ -31,14 +32,15 @@ function answersFor(origin: string, auth: unknown, extra: Answers = {}): Answers
     [`GET ${origin}/core/web/external/baseconfig`]: { body: baseConfig(origin) },
     [`GET ${origin}/core/web/oauth/v2/token`]: json({ access_token: "tok" }),
     [`GET ${origin}${API}common/users/auth`]: json(auth),
-    [`GET ${origin}${API}agreements`]: json({ data: [{ id: 90210 }, { id: 90211 }], total: 2 }),
+    [`GET ${origin}${API}agreements`]: json(eduskyForbiddenList, 403),
+    [`GET ${origin}${API}ext/agreements`]: json({ data: [{ id: 90210 }, { id: 90211 }], total: 2 }),
     [`GET ${origin}${API}ext/agreements/90210`]: json(AGREEMENT),
     [`GET ${origin}${API}ext/agreementinvoicesbalance`]: json(BALANCE),
     ...extra,
   };
 }
 
-const AUTH_PLAIN = { id_userdata: 7, email: "parent@example.org", name: "Example Parent" };
+const AUTH_PLAIN = eduskyParentAuth;
 
 function eduskyAccount2(overrides: Partial<Account>): Account {
   return { ...eduskyAccount, id: "00000000-0000-4000-8000-0000000000a9", ...overrides };
@@ -78,14 +80,14 @@ describe("eduskyBillingShapeExport", () => {
     await expect(eduskyBillingShapeExport(deps, { extra: 1 })).rejects.toThrow(/Unknown input key/);
   });
 
-  it("sends 6 requests when users/auth has no agreements, and reads the first agreement only", async () => {
+  it("sends 6 requests, takes the agreements from ext/agreements and reads the first agreement only", async () => {
     const { deps, runtime } = setup(answersFor(ORIGIN, AUTH_PLAIN));
     const result = await eduskyBillingShapeExport(deps, {});
     expect(paths(runtime)).toEqual([
       "/external/baseconfig",
       "/oauth/v2/token",
       `/api/common/users/auth`,
-      "/api/agreements",
+      "/api/ext/agreements",
       "/api/ext/agreements/90210",
       "/api/ext/agreementinvoicesbalance",
     ]);
@@ -95,12 +97,12 @@ describe("eduskyBillingShapeExport", () => {
     expect(account).toMatchObject({
       account: "account 1",
       authStatus: 200,
-      listSource: "list",
       listStatus: 200,
       agreementCount: 2,
       agreementStatus: 200,
       balanceStatus: 200,
     });
+    expect(account).not.toHaveProperty("listSource");
     expect(JSON.parse(account.agreementShape!).paymentPlan).toEqual({
       $length: 1,
       $item: { dateTo: "<date>", paymentMissingValue: "<number>", status: 1 },
@@ -109,26 +111,29 @@ describe("eduskyBillingShapeExport", () => {
     expect(result.fetches?.total).toBe(6);
   });
 
-  it("sends 5 requests when users/auth has the agreements", async () => {
-    const auth = { ...AUTH_PLAIN, userAgreements: [{ id: 90210 }] };
-    const { deps, runtime } = setup(answersFor(ORIGIN, auth));
+  it("does not take agreement ids from users/auth", async () => {
+    const auth = { ...AUTH_PLAIN, userAgreements: [{ id: 1 }, { id: 2 }, { id: 3 }] };
+    const { deps } = setup(answersFor(ORIGIN, auth));
+    expect((await eduskyBillingShapeExport(deps, {})).accounts[0]).toMatchObject({ agreementCount: 2 });
+  });
+
+  it("records an error for a list row without a numeric id", async () => {
+    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}ext/agreements`]: json({ data: [{ id: 1 }, { name: "x" }] }) });
+    const { deps } = setup(answers);
     const result = await eduskyBillingShapeExport(deps, {});
-    expect(paths(runtime)).toHaveLength(5);
-    expect(paths(runtime)).not.toContain("/api/agreements");
-    expect(result.accounts[0]).toMatchObject({ listSource: "auth", agreementCount: 1, agreementStatus: 200 });
-    expect(result.accounts[0]?.listStatus).toBeUndefined();
+    expect(result.accounts[0]?.status).toMatch(/no numeric id/);
   });
 
   it("finds the ids in a top-level array and in items or rows", async () => {
     for (const list of [[{ id: 1 }], { items: [{ id: 1 }] }, { rows: [{ id: 1 }] }]) {
-      const { deps } = setup(answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}agreements`]: json(list) }));
+      const { deps } = setup(answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}ext/agreements`]: json(list) }));
       const result = await eduskyBillingShapeExport(deps, {});
       expect(result.accounts[0]?.agreementCount).toBe(1);
     }
   });
 
   it("records a 403 JSON on the list and skips the agreement and balance", async () => {
-    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}agreements`]: json({ message: "Forbidden" }, 403) });
+    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}ext/agreements`]: json({ message: "Forbidden" }, 403) });
     const { deps, runtime } = setup(answers);
     const result = await eduskyBillingShapeExport(deps, {});
     expect(paths(runtime)).toHaveLength(4);
@@ -145,7 +150,7 @@ describe("eduskyBillingShapeExport", () => {
   });
 
   it("counts no agreement when the list has no ids", async () => {
-    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}agreements`]: { body: "not json" } });
+    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}ext/agreements`]: { body: "not json" } });
     const { deps, runtime } = setup(answers);
     const result = await eduskyBillingShapeExport(deps, {});
     expect(paths(runtime)).toHaveLength(4);
@@ -154,7 +159,7 @@ describe("eduskyBillingShapeExport", () => {
 
   it("stops the whole probe on a Cloudflare challenge", async () => {
     const second = eduskyAccount2({ origin: OTHER_ORIGIN, login_secret: "CHILD2_EDUSKY_LOGIN" });
-    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}agreements`]: { status: 403, body: CLOUDFLARE } });
+    const answers = answersFor(ORIGIN, AUTH_PLAIN, { [`GET ${ORIGIN}${API}ext/agreements`]: { status: 403, body: CLOUDFLARE } });
     const { deps, runtime } = setup({ ...answers, ...answersFor(OTHER_ORIGIN, AUTH_PLAIN) }, configWith(second));
     const result = await eduskyBillingShapeExport(deps, {});
     expect(result.accounts).toHaveLength(1);
@@ -191,7 +196,7 @@ describe("eduskyBillingShapeExport", () => {
   });
 
   it("has no id, name, e-mail, amount or date in the result", async () => {
-    const { deps } = setup(answersFor(ORIGIN, { ...AUTH_PLAIN, userAgreements: [{ id: 90210 }] }));
+    const { deps } = setup(answersFor(ORIGIN, AUTH_PLAIN));
     const text = JSON.stringify((await eduskyBillingShapeExport(deps, {})).accounts);
     for (const fake of ["90210", "90211", "Example Parent", "parent@example.org", "120,50", "2025-10", "organizer.edusky", "tok", "client-secret"]) {
       expect(text).not.toContain(fake);
