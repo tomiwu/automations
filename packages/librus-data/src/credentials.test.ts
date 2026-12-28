@@ -1,5 +1,6 @@
 import { encryptCredential, importCredentialKey, newCredentialKey } from "@automations/shared";
 import { describe, expect, it } from "vitest";
+import { fakeKodyCredential, SUPABASE_AUTH_HEADERS } from "../../shared/src/kody-fake.test-fixtures.ts";
 import { createCredentialResolver, createSupabaseCredentialStore } from "./credentials.ts";
 
 describe("createSupabaseCredentialStore", () => {
@@ -31,6 +32,26 @@ describe("createSupabaseCredentialStore", () => {
     await expect(store.ciphertext("f", "N")).rejects.toThrow("Supabase GET credentials failed: 401");
     status = 200;
     await expect(store.ciphertext("f", "N")).resolves.toBe("c");
+  });
+});
+
+describe("createSupabaseCredentialStore in Kody mode ({ url, fetch })", () => {
+  it("sets no apikey and no authorization header, and the upstream gets apikey only", async () => {
+    const received: { url: string; headers: Headers }[] = [];
+    const credential = fakeKodyCredential({
+      hosts: ["x.supabase.co"],
+      inject: { apikey: "sb_secret_FAKE0123456789" },
+      upstream: async (url, init) => {
+        received.push({ url, headers: new Headers(init?.headers) });
+        return new Response(JSON.stringify([{ name: "SET", ciphertext: "v1.a.b" }]));
+      },
+    });
+    const store = createSupabaseCredentialStore({ url: "https://x.supabase.co", fetch: credential.fetch });
+    await expect(store.ciphertext("f1", "SET")).resolves.toBe("v1.a.b");
+    expect(received).toHaveLength(1);
+    expect(received[0]?.headers.get("apikey")).toBe("sb_secret_FAKE0123456789");
+    expect(received[0]?.headers.has("authorization")).toBe(false);
+    for (const names of credential.codeHeaders) for (const forbidden of SUPABASE_AUTH_HEADERS) expect(names).not.toContain(forbidden);
   });
 });
 

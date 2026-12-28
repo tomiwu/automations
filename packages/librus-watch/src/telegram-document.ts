@@ -1,4 +1,4 @@
-import { postTelegramMultipart, type FetchFn, type TokenSource } from "@automations/shared";
+import { postTelegramMultipart, type FetchFn } from "@automations/shared";
 
 /** Telegram bots may upload files up to 50 MB. The watcher stores only files below this limit. */
 export const DOCUMENT_SIZE_LIMIT = 45 * 1024 * 1024;
@@ -44,12 +44,12 @@ function randomBoundary(): string {
 }
 
 /**
- * Uploads one document with `sendDocument`. The token comes from `token` (`credential("TELEGRAM_BOT_TOKEN")` on Kody) and
- * goes only into the URL. The `./request` export of `@tomiwu/telegram` takes JSON params only, so a file upload cannot go
+ * Uploads one document with `sendDocument`. `fetchFn` is the fetch of the Kody URL credential `telegram-bot`: it holds the bot URL with
+ * the token, and Kody adds the path `/sendDocument`. The code never sees the token. The `./request` export of `@tomiwu/telegram` takes JSON params only, so a file upload cannot go
  * through it (#190). It rejects on a file over the limit, a failed request, an HTTP error or `ok: false`.
- * The error text has the status only, never the URL, the file name or the bytes.
+ * The error text has the method and the status only, never the file name or the bytes.
  */
-export async function sendTelegramDocument(fetchFn: FetchFn, token: TokenSource, upload: DocumentUpload, boundary = randomBoundary()): Promise<void> {
+export async function sendTelegramDocument(fetchFn: FetchFn, upload: DocumentUpload, boundary = randomBoundary()): Promise<void> {
   if (upload.bytes.byteLength > DOCUMENT_SIZE_LIMIT) throw new Error("telegram sendDocument: file over the size limit");
-  await postTelegramMultipart(fetchFn, token, "sendDocument", boundary, sendDocumentBody(upload, boundary));
+  await postTelegramMultipart(fetchFn, "sendDocument", boundary, sendDocumentBody(upload, boundary));
 }

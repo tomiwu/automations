@@ -18,6 +18,33 @@ describe("countFetches", () => {
     });
   });
 
+  it("counts the calls of a wrapped fetch in the same counter, and gives a relative URL the default host", async () => {
+    const counter = countFetches(async () => new Response(""));
+    const calls: string[] = [];
+    const credentialFetch = counter.wrap(async (input) => {
+      calls.push(input);
+      return new Response("");
+    }, "api.telegram.org");
+    await credentialFetch("/sendDocument");
+    await credentialFetch("https://project.example.test/rest/v1/x");
+    await counter.wrap(async () => new Response(""))("/sendPhoto");
+    await counter.fetch("https://a.example.org/");
+    expect(calls).toEqual(["/sendDocument", "https://project.example.test/rest/v1/x"]);
+    expect(counter.count()).toEqual({
+      total: 4,
+      hosts: { "api.telegram.org": 1, "project.example.test": 1, unknown: 1, "a.example.org": 1 },
+    });
+  });
+
+  it("counts a failed call of a wrapped fetch", async () => {
+    const counter = countFetches(async () => new Response(""));
+    const wrapped = counter.wrap(async () => {
+      throw new Error("down");
+    }, "api.telegram.org");
+    await expect(wrapped("/sendPhoto")).rejects.toThrow("down");
+    expect(counter.count()).toEqual({ total: 1, hosts: { "api.telegram.org": 1 } });
+  });
+
   it("starts at zero and returns a copy", () => {
     const counter = countFetches(async () => new Response(""));
     const first = counter.count();

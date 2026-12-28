@@ -29,11 +29,14 @@ function isSkipped(path) {
   return /\.test\.ts$/.test(path) || /test-fixtures\.ts$/.test(path) || /(^|\/)(node_modules|coverage)(\/|$)/.test(path);
 }
 
-function walk(dir, out = []) {
+/** Skips the job entries (`src/entry`) of a vendored package: they belong to its own Kody package, and they may call `credential(...)` with needs that the staged package does not declare. */
+const isVendoredEntry = (path, srcDir) => relative(srcDir, path).split(sep)[0] === "entry";
+
+function walk(dir, out = [], srcDir = null) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (isSkipped(p)) continue;
-    if (statSync(p).isDirectory()) walk(p, out);
+    if (isSkipped(p) || (srcDir && isVendoredEntry(p, srcDir))) continue;
+    if (statSync(p).isDirectory()) walk(p, out, srcDir);
     else out.push(p);
   }
   return out;
@@ -86,9 +89,9 @@ function stage(pkgArg, outArg) {
 
   const srcOf = new Map();
   srcOf.dirs = [];
-  const copy = (from, to) => {
+  const copy = (from, to, vendored = false) => {
     srcOf.dirs.push([resolve(from, ".."), resolve(to, "..")]);
-    for (const f of walk(from)) {
+    for (const f of walk(from, [], vendored ? from : null)) {
       const dest = join(to, relative(from, f));
       srcOf.set(dest, f);
       mkdirSync(dirname(dest), { recursive: true });
@@ -112,7 +115,7 @@ function stage(pkgArg, outArg) {
   const npmDeps = { ...(readJson(join(pkgDir, "package.json")).dependencies ?? {}) };
   for (const [name, dir] of deps) {
     const leaf = name.split("/").pop();
-    copy(join(dir, "src"), join(outDir, "vendor", leaf, "src"));
+    copy(join(dir, "src"), join(outDir, "vendor", leaf, "src"), true);
     const manifest = readJson(join(dir, "package.json"));
     const exportsMap = typeof manifest.exports === "string" ? { ".": manifest.exports } : manifest.exports;
     for (const [sub, target] of Object.entries(exportsMap)) {

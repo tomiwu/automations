@@ -1,4 +1,4 @@
-import { postTelegramMultipart, type FetchFn, type TokenSource } from "@automations/shared";
+import { postTelegramMultipart, type FetchFn } from "@automations/shared";
 import type { TelegramParams } from "./notifier.ts";
 
 const encoder = new TextEncoder();
@@ -30,11 +30,11 @@ function randomBoundary(): string {
 }
 
 /**
- * Uploads one photo with `sendPhoto`. The token comes from `token` (`credential("TELEGRAM_BOT_TOKEN")` on Kody) and goes
- * only into the URL. It rejects on a missing PNG, a failed request, an HTTP error or `ok: false`, and gives the answer
- * of the Bot API. The error text has the status only, never the URL, the caption or the bytes.
+ * Uploads one photo with `sendPhoto`. `fetchFn` is the fetch of the Kody URL credential `telegram-bot`: it holds the bot URL with the
+ * token, and Kody adds the path `/sendPhoto`. The code never sees the token. It rejects on a missing PNG, a failed request, an HTTP error or `ok: false`, and gives the answer
+ * of the Bot API. The error text has the method and the status only, never the caption or the bytes.
  */
-export async function sendTelegramPhoto(fetchFn: FetchFn, token: TokenSource, params: TelegramParams): Promise<unknown> {
+export async function sendTelegramPhoto(fetchFn: FetchFn, params: TelegramParams): Promise<unknown> {
   const boundary = randomBoundary();
-  return postTelegramMultipart(fetchFn, token, "sendPhoto", boundary, sendPhotoBody(params, boundary));
+  return postTelegramMultipart(fetchFn, "sendPhoto", boundary, sendPhotoBody(params, boundary));
 }

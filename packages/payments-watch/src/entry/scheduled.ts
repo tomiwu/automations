@@ -5,7 +5,7 @@ import { prepareLedgerPass } from "../ledger-pass.ts";
 import { createWebFeeSource } from "../page-source.ts";
 import { runPaymentsWatch } from "../run.ts";
 import { pushScheduledOutcome } from "../scheduled-outcomes.ts";
-import { entryDeps, telegramClient, telegramMessenger } from "./common.ts";
+import { createTelegramClient, entryDeps, telegramMessenger } from "./common.ts";
 
 /**
  * Runs one scheduled pass: the Payment engine and the delivery of the Outbox. It reads the config from
@@ -19,6 +19,7 @@ import { entryDeps, telegramClient, telegramMessenger } from "./common.ts";
 export default async function scheduled(input: JobInput = {}): Promise<{ ok: true }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const deps = await entryDeps();
+  const telegramClient = createTelegramClient(deps.counter);
   const notifier = deps.paymentPhotos || deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
   const now = deps.runtime.now();

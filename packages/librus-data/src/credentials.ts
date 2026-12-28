@@ -1,4 +1,5 @@
 import { decryptCredential, type FetchFn } from "@automations/shared";
+import { supabaseAuthHeaders } from "./supabase-auth.ts";
 
 /** Reads the encrypted service credentials of a Family. */
 export interface CredentialStore {
@@ -8,7 +9,8 @@ export interface CredentialStore {
 
 export interface SupabaseCredentialStoreOptions {
   url: string;
-  key: string;
+  /** Leave it out in Kody mode: `fetch` is then the fetch of the Kody credential `supabase` (see `supabase-auth.ts`). */
+  key?: string;
   fetch: FetchFn;
 }
 
@@ -24,7 +26,7 @@ export function createSupabaseCredentialStore(options: SupabaseCredentialStoreOp
     const query = `select=name,ciphertext&family_id=eq.${encodeURIComponent(familyId)}`;
     const response = await options.fetch(`${base}?${query}`, {
       method: "GET",
-      headers: { apikey: options.key, authorization: `Bearer ${options.key}` },
+      headers: supabaseAuthHeaders(options.key),
     });
     if (!response.ok) throw new Error(`Supabase GET credentials failed: ${response.status}`);
     const rows = (await response.json()) as { name?: unknown; ciphertext?: unknown }[];

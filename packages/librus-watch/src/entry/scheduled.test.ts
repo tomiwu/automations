@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const entryDeps = vi.fn();
-vi.mock("./common.ts", () => ({ entryDeps, telegramMessenger: { send: async () => undefined } }));
+vi.mock("./common.ts", () => ({ entryDeps, createTelegramMessenger: () => ({ send: async () => undefined }) }));
 
 const { default: scheduled } = await import("./scheduled.ts");
 

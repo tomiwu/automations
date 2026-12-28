@@ -37,11 +37,11 @@ The Watchers store the full content of each new Item in the Supabase table `item
 
 ## Secrets
 
-`SUPABASE_KEY` is the only Kody secret (a literal `{{secret:SUPABASE_KEY}}` placeholder). `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram`, and by the document upload through `credential("TELEGRAM_BOT_TOKEN")` (`kodyTelegramToken`); never use a `{{secret:TELEGRAM_BOT_TOKEN}}` placeholder (the Kody publish gate refuses it). The service logins (the names in `accounts.login_secret` / `password_secret`, and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
+Supabase requests go through the fetch of the Kody Key credential `supabase` (`credential("supabase")`, opened one time for each run). `SUPABASE_KEY` is a dedicated Supabase secret key (`sb_secret_...`) that Kody sends as the `apikey` header. The code sets no `apikey` and no `Authorization` header, and has no `{{secret:...}}` placeholder. `TELEGRAM_BOT_TOKEN` is used by `@tomiwu/telegram` for text. The document upload uses the fetch of the Kody URL credential `telegram-bot` (`credential("telegram-bot")` in `entry/common.ts`, opened only when a document goes out; it holds `https://api.telegram.org/bot<token>` and Kody adds `/sendDocument`). The service logins (the names in `accounts.login_secret` / `password_secret`, and so on) are AES-256-GCM rows in the Supabase table `credentials`, decrypted in the run with the key from `./configure`. Never read, print or return their values.
 
 ## Smoke tests
 
-1. `children` with `{}`: returns at least one Child. This proves the config and `SUPABASE_KEY`.
+1. `children` with `{}`: returns at least one Child. This proves the config and the Kody Key `SUPABASE_KEY`.
 2. `lessons` with `{ childId }` from step 1: returns Lessons. This proves the Librus login. Do not pass `days`; `lessons` rejects it.
 3. `upcoming` with `{ childId, days: 7 }`.
 4. `events` with `{ childId }`: returns `events` (can be empty). It needs no Librus login.

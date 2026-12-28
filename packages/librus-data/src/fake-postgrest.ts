@@ -103,7 +103,12 @@ export interface FakePostgrest {
   advanceDays(days: number): void;
 }
 
-export function createFakePostgrest(startTime: Date, expectedKey: string): FakePostgrest {
+/**
+ * `auth: "bearer"` (default) wants the key in `apikey` and in `authorization: Bearer`. `auth: "apikey-only"` is the
+ * Supabase rule for a secret key (`sb_secret_...`): the key is in `apikey` and any `authorization` header is refused
+ * (a secret key in `Bearer` fails the JWT check).
+ */
+export function createFakePostgrest(startTime: Date, expectedKey: string, auth: "bearer" | "apikey-only" = "bearer"): FakePostgrest {
   let current = startTime;
   const tables = new Map<string, Row[]>();
   const requests: FakePostgrest["requests"] = [];
@@ -177,7 +182,8 @@ export function createFakePostgrest(startTime: Date, expectedKey: string): FakeP
       const method = init?.method ?? "GET";
       const headers = new Headers(init?.headers);
       requests.push({ method, url: input, headers });
-      if (headers.get("apikey") !== expectedKey || headers.get("authorization") !== `Bearer ${expectedKey}`) {
+      const authorization = auth === "bearer" ? headers.get("authorization") === `Bearer ${expectedKey}` : !headers.has("authorization");
+      if (headers.get("apikey") !== expectedKey || !authorization) {
         return json({ message: "Invalid API key" }, 401);
       }
       try {
