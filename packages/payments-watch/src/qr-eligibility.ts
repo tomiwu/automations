@@ -1,7 +1,7 @@
 import type { PaymentStatus } from "@automations/librus-data";
 import { buildZbpText, cleanField, type ZbpInput } from "./zbp.ts";
 
-export type QrUnavailableReason = "online_only" | "unknown_amount" | "missing_transfer_data" | "stale_ledger" | "invalid_transfer_data";
+export type QrUnavailableReason = "online_only" | "unknown_amount" | "missing_transfer_data" | "stale_ledger" | "invalid_transfer_data" | "unconfirmed_transfer_data";
 
 export type PaymentMethod = "bank_transfer" | "online" | "unknown";
 
@@ -13,6 +13,8 @@ export interface QrEligibilityInput {
   /** False when the Payment is linked to a ledger Account and the saved ledger is not fresh or does not support the amount. */
   ledgerOk: boolean;
   transfer: Omit<ZbpInput, "amountGrosze">;
+  /** The reason that a transfer profile gives for no QR (#363). It comes after the amount and the ledger rules. */
+  blocked?: QrUnavailableReason | undefined;
 }
 
 /** Either the QR text or the reason for no QR. `not_pending` does not occur in the export: it lists pending Payments only. */
@@ -30,13 +32,18 @@ function textOf(input: QrEligibilityInput): QrEligibility {
   }
 }
 
-/** The first rule that is true gives the reason. `stale_ledger` comes before `missing_transfer_data`: a Payment of a stale ledger has no known Fee. */
-const RULES: readonly (readonly [(input: QrEligibilityInput) => boolean, QrUnavailableReason | "not_pending"])[] = [
-  [(input) => input.status !== "pending", "not_pending"],
-  [(input) => input.method === "online", "online_only"],
-  [(input) => !isKnownAmount(input.amount), "unknown_amount"],
-  [(input) => !input.ledgerOk, "stale_ledger"],
-  [(input) => input.method === "unknown", "missing_transfer_data"],
+type Reason = QrUnavailableReason | "not_pending";
+
+const when = (test: (input: QrEligibilityInput) => boolean, reason: Reason) => (input: QrEligibilityInput): Reason | undefined => (test(input) ? reason : undefined);
+
+/** The first rule that gives a reason wins. `stale_ledger` comes before `missing_transfer_data`: a Payment of a stale ledger has no known Fee. */
+const RULES: readonly ((input: QrEligibilityInput) => Reason | undefined)[] = [
+  when((input) => input.status !== "pending", "not_pending"),
+  when((input) => input.method === "online", "online_only"),
+  when((input) => !isKnownAmount(input.amount), "unknown_amount"),
+  when((input) => !input.ledgerOk, "stale_ledger"),
+  (input) => input.blocked,
+  when((input) => input.method === "unknown", "missing_transfer_data"),
 ];
 
 /**
@@ -45,6 +52,6 @@ const RULES: readonly (readonly [(input: QrEligibilityInput) => boolean, QrUnava
  * throws no error.
  */
 export function qrEligibility(input: QrEligibilityInput): QrEligibility {
-  const failed = RULES.find(([test]) => test(input));
-  return failed ? { reason: failed[1] } : textOf(input);
+  const reason = RULES.map((rule) => rule(input)).find((found) => found !== undefined);
+  return reason ? { reason } : textOf(input);
 }

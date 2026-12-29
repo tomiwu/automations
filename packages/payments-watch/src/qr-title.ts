@@ -19,7 +19,7 @@ export interface QrTitleInput {
   exactTitle?: boolean;
 }
 
-function monthLabel(month: string): string {
+export function monthLabel(month: string): string {
   const match = MONTH.exec(month);
   return match ? `${match[2]}/${match[1]}` : "";
 }

@@ -16,10 +16,12 @@ import configure from "kody:@tomiwu/payments-watch/configure";
 | `./telegram-update` | Webhook envelope or a Telegram update | `{ ok }` | Records Paid or Skip, edits the Telegram message |
 | `./configure` | Deployment config | Config without secrets | Writes package storage |
 | `./stored-payments` | `{ childId?, month? }` | `{ timezone, month, lastSavedAt, payments, fetches }`. Each Payment has `childId` (the Journal `child_id`) | None. Reads Supabase only |
-| `./payment-qr` | `{ childIds? }` | `{ version: 1, generatedAt, lastSavedAt, timezone, payments, fetches }`. Each Payment: `paymentId`, `childId`, `organizer`, `month`, `dueDate`, `amount`, `currency`, `status`, `method`, `qrPayload`, `qrUnavailableReason`, `qrValidUntil` | None. Reads Supabase only (5 fetches). The only export that returns transfer data (the ZBP QR text). Writes nothing, sends no message, logs no QR text |
+| `./payment-qr` | `{ childIds? }` | `{ version: 1, generatedAt, lastSavedAt, timezone, payments, fetches }`. Each Payment: `paymentId`, `childId`, `organizer`, `month`, `dueDate`, `amount`, `currency`, `status`, `method`, `qrPayload`, `qrUnavailableReason`, `qrValidUntil` | None. Reads Supabase (5 fetches) and the private transfer profiles of the package storage (no fetch). The only export that returns transfer data (the ZBP QR text). Writes nothing, sends no message, logs no QR text |
 | `./deploy-smoke` | `{ month? }` | Fee and payment head counts, `lastSavedAt`, diagnosis codes, scheduled-check failure streak | None. Reads Supabase and package storage only |
 | `./preview-payments` | `{}` | `{ generatedAt, items: [{ organizer, child, amount, dueDate, delivery, status, reason? }], summary }`. `status`: `due`, `upcoming`, `scheduled_unverified`, `could_not_check` | None. Reads Supabase only. Writes nothing and sends no message |
 | `./set-debt-alerts` | `{ debtAlertsEnabled: boolean }` | `{ debtAlertsEnabled }` | Sets only that flag in the stored config. Needs no `credentialKey`. Rejects other keys |
+| `./transfer-profiles` | `{}` | `{ profiles, invalidAccountIds }`. Each profile: `accountId`, `recipientConfirmed`, `titleConfirmed`, `nrbLast4` | None. Reads package storage only. Never returns the full NRB or the recipient |
+| `./set-transfer-profiles` | `{ profiles: object[] }` | `{ profiles }` (the same safe summary) | Replaces the private transfer profiles in package storage (key `transfer-profiles`). Needs no `credentialKey`, leaves the deployment config alone. Rejects unknown keys and invalid profiles (the error names the `accountId`, never the NRB) |
 | `./app` | HTTP request | HTML dashboard | Reads and writes Payments |
 
 Do not call `./scheduled` or `./telegram-update` as a live test. They can message a real chat.

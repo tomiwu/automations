@@ -152,6 +152,7 @@ const READ_ONLY_PAYMENT_EXPORTS: Record<string, { transferData: boolean }> = {
   "./deploy-smoke": { transferData: false },
   "./payments-consistency": { transferData: false },
   "./payment-qr": { transferData: true },
+  "./transfer-profiles": { transferData: false },
 };
 const TRANSFER_DATA_MODULE = "qr-eligibility.ts";
 
@@ -175,6 +176,13 @@ describe("read-only exports of payments-watch", () => {
   it.each(readOnly.map((entry) => [entry.name, entry.file] as const))("%s: reaches the QR text builder only when it is allowed", (name, file) => {
     const reached = [...importClosure(join(packagesDir, "payments-watch", file))].map((path) => basename(path));
     expect(reached.includes(TRANSFER_DATA_MODULE)).toBe(READ_ONLY_PAYMENT_EXPORTS[name]?.transferData);
+  });
+
+  it("./transfer-profiles states that it returns the last 4 digits of the NRB only", () => {
+    const source = readFileSync(join(packagesDir, "payments-watch", "src", "entry", "transfer-profiles.ts"), "utf8");
+    const text = plainJsdoc(defaultFunctionOf(source)?.jsdoc ?? "");
+    expect(text).toMatch(/last 4 digits of the NRB/);
+    expect(text).toMatch(/never returns the full NRB/);
   });
 
   it("lets only ./payment-qr return transfer data", () => {

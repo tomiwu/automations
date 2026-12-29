@@ -1,5 +1,6 @@
 import { isDerivedFeeId, paymentIdForStream, type Fee, type JournalEvent } from "@automations/librus-data";
 import { localDate, UNKNOWN_CHILD_MESSAGE, type Config, type FetchCount } from "@automations/shared";
+import type { KodyStorage } from "@automations/shared/kody";
 import { checkKeys, inputObject, withFetches, type ExportDeps } from "@tomiwu/librus-watch";
 import { deriveNamedFees } from "./display-name.ts";
 import { createConfigFeeSource, type FeeSource } from "./fee-source.ts";
@@ -9,6 +10,8 @@ import { DEFAULT_MAX_LEDGER_AGE_HOURS, freshSnapshots, loadLedgerStates, type Le
 import { buildQrTitle } from "./qr-title.ts";
 import { qrEligibility, type PaymentMethod, type QrEligibility, type QrEligibilityInput, type QrUnavailableReason } from "./qr-eligibility.ts";
 import { savedAt } from "./stored-payments.ts";
+import { indexProfiles, resolveProfile, type ProfileEntry } from "./transfer-profile-qr.ts";
+import { loadTransferProfiles } from "./transfer-profiles.ts";
 
 const MONTHS_BACK = 12;
 const HOUR_MS = 3_600_000;
@@ -49,10 +52,14 @@ interface Context {
   states: readonly LedgerState[];
   source: FeeSource;
   maxAgeHours: number;
+  /** The private transfer profiles by ledger Account ID (#363). */
+  profiles: ReadonlyMap<string, ProfileEntry>;
 }
 
 export interface PaymentQrDeps extends ExportDeps {
   maxLedgerAgeHours?: number;
+  /** The package storage that holds the private transfer profiles. Without it no profile is used. */
+  profileStorage?: Pick<KodyStorage, "get">;
 }
 
 const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.every((id) => typeof id === "string");
@@ -111,12 +118,31 @@ function validUntil(context: Context, freshUntil: number | null): string {
   return new Date(freshUntil === null ? limit : Math.min(limit, freshUntil)).toISOString();
 }
 
+const childNameOf = (context: Context, head: JournalEvent): string => context.config.children.find((child) => child.id === head.childId)?.name ?? "";
+
 /** The transfer data of the Fee, with the title that the Notifier uses. Empty when the Fee is not known. */
 function transferOf(context: Context, fee: Fee | undefined, head: JournalEvent, month: string): QrEligibilityInput["transfer"] {
   if (!fee) return { nip: "", nrb: "", recipient: "", title: "" };
-  const childName = context.config.children.find((child) => child.id === head.childId)?.name ?? "";
-  const title = buildQrTitle({ payerId: fee.payerId, childName, month, feeTitle: fee.title, exactTitle: fee.exactTitle });
+  const title = buildQrTitle({ payerId: fee.payerId, childName: childNameOf(context, head), month, feeTitle: fee.title, exactTitle: fee.exactTitle });
   return { nip: fee.nip ?? "", nrb: fee.account, recipient: fee.recipientName, title };
+}
+
+interface TransferPlan {
+  method: PaymentMethod;
+  transfer: QrEligibilityInput["transfer"];
+  blocked?: QrUnavailableReason | undefined;
+}
+
+/** The profile of the ledger Account of a derived Fee (a real Fee keeps its own transfer data). */
+function profileOf(context: Context, fee: Fee | undefined): ProfileEntry | undefined {
+  return fee && isDerivedFeeId(fee.id) && fee.accountId !== null ? context.profiles.get(fee.accountId) : undefined;
+}
+
+/** The method and the transfer data: from the private profile when the Account has one, else from the Fee. */
+function planOf(context: Context, fee: Fee | undefined, head: JournalEvent, month: string): TransferPlan {
+  const profile = profileOf(context, fee);
+  if (profile !== undefined) return resolveProfile(profile, { childName: childNameOf(context, head), month });
+  return { method: methodOf(fee), transfer: transferOf(context, fee, head, month) };
 }
 
 /** The QR fields of an item. Every head here is pending, so the reason is never `not_pending`. */
@@ -131,9 +157,9 @@ async function itemOf(context: Context, head: JournalEvent): Promise<PaymentQrIt
   const month = text(payload.month);
   const fee = context.fees.get(feeId);
   const amount = amountOf(payload.amount);
-  const method = methodOf(fee);
+  const { method, transfer, blocked } = planOf(context, fee, head, month);
   const ledger = await ledgerCheck(context, fee, month, amount, feeId);
-  const result = qrEligibility({ status: "pending", method, amount, ledgerOk: ledger.ok, transfer: transferOf(context, fee, head, month) });
+  const result = qrEligibility({ status: "pending", method, amount, ledgerOk: ledger.ok, transfer, blocked });
   return {
     paymentId: paymentIdForStream(head.stream), childId: head.childId, organizer: text(payload.organizer), month,
     dueDate: head.day, amount, currency: "PLN", status: "pending", method, ...qrFieldsOf(context, result, ledger.freshUntil),
@@ -154,14 +180,16 @@ function contextOf(parts: Omit<Context, "fees" | "source"> & { realFees: readonl
   const derived = deriveNamedFees(freshSnapshots(parts.states), parts.config, parts.realFees, parts.today);
   const fees = new Map<string, Fee>([...parts.realFees, ...derived].map((fee) => [fee.id, fee]));
   const source = createLedgerFeeSource({ states: parts.states, derived, realFees: parts.realFees, today: parts.today, fallback: createConfigFeeSource() });
-  return { config: parts.config, now: parts.now, fees, states: parts.states, source, maxAgeHours: parts.maxAgeHours };
+  return { config: parts.config, now: parts.now, fees, states: parts.states, source, maxAgeHours: parts.maxAgeHours, profiles: parts.profiles };
 }
 
 /**
  * Read-only export: the pending Payments of the current month and the 12 months before it, each with a ZBP QR text
  * when the rules allow it (`qrEligibility`). The QR text is built for this request from the Fee data; the Journal never
  * stores it. It reads Supabase only: the config, the Fees, the payment heads, the check heads and the ledger heads
- * (5 fetches, whatever the number of Payments and Children). It writes nothing and sends no message. It logs no QR text.
+ * (5 fetches, whatever the number of Payments and Children). It reads the private transfer profiles from the package
+ * storage (no fetch). A derived Fee uses the profile of its ledger Account when there is one (#363). It writes nothing
+ * and sends no message. It logs no QR text, NRB or recipient.
  */
 export async function paymentQrExport(deps: PaymentQrDeps, input: unknown = {}): Promise<PaymentQrExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
@@ -175,7 +203,8 @@ export async function paymentQrExport(deps: PaymentQrDeps, input: unknown = {}):
   const checks = await deps.storage.listHeads(deps.familyId, { streams: scope.map((id) => `check:payments-watch:${id}`) });
   const maxAgeHours = deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS;
   const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, maxAgeHours);
-  const context = contextOf({ config, realFees, states, now, today, maxAgeHours });
+  const profiles = deps.profileStorage ? indexProfiles(await loadTransferProfiles(deps.profileStorage)) : new Map<string, ProfileEntry>();
+  const context = contextOf({ config, realFees, states, now, today, maxAgeHours, profiles });
   const wanted = heads.filter((head) => isWanted(head, scope, { from: firstMonth(today), to: today.slice(0, 7) }));
   const payments = (await Promise.all(wanted.map((head) => itemOf(context, head)))).sort(byDue);
   return withFetches(deps, { version: 1, generatedAt: now.toISOString(), lastSavedAt: savedAt(scope, checks), timezone: config.family.timezone, payments });
