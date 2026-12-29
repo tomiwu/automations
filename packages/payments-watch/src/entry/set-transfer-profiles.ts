@@ -1,6 +1,6 @@
 import { kodyStorage } from "@automations/shared/kody";
 import type { SetTransferProfilesInput } from "../input-contracts.ts";
-import { saveTransferProfiles } from "../transfer-profiles.ts";
+import { saveTransferProfiles, type TransferProfileSummary } from "../transfer-profiles.ts";
 
 /**
  * Replaces the private transfer profiles in the package storage. Only the owner calls it through Kody. It needs no `credentialKey` and does not change the deployment config or its flags. It writes nothing to Supabase.
@@ -9,6 +9,6 @@ import { saveTransferProfiles } from "../transfer-profiles.ts";
  * @param input - `{ profiles: [...] }`.
  * @returns `{ profiles }`: for each saved profile `accountId`, `recipientConfirmed`, `titleConfirmed` and `nrbLast4`. It never returns the full NRB or the recipient.
  */
-export default function setTransferProfiles(input: SetTransferProfilesInput): Promise<{ profiles: { accountId: string; recipientConfirmed: boolean; titleConfirmed: boolean; nrbLast4: string }[] }> {
+export default function setTransferProfiles(input: SetTransferProfilesInput): Promise<{ profiles: TransferProfileSummary[] }> {
   return saveTransferProfiles(kodyStorage(), input);
 }

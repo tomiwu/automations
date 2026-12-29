@@ -10,7 +10,7 @@ import { DEFAULT_MAX_LEDGER_AGE_HOURS, freshSnapshots, loadLedgerStates, type Le
 import { buildQrTitle } from "./qr-title.ts";
 import { qrEligibility, type PaymentMethod, type QrEligibility, type QrEligibilityInput, type QrUnavailableReason } from "./qr-eligibility.ts";
 import { savedAt } from "./stored-payments.ts";
-import { indexProfiles, resolveProfile, type ProfileEntry } from "./transfer-profile-qr.ts";
+import { indexProfiles, NO_TRANSFER, resolveProfile, type ProfileEntry, type TransferPlan } from "./transfer-profile-qr.ts";
 import { loadTransferProfiles } from "./transfer-profiles.ts";
 
 const MONTHS_BACK = 12;
@@ -122,15 +122,9 @@ const childNameOf = (context: Context, head: JournalEvent): string => context.co
 
 /** The transfer data of the Fee, with the title that the Notifier uses. Empty when the Fee is not known. */
 function transferOf(context: Context, fee: Fee | undefined, head: JournalEvent, month: string): QrEligibilityInput["transfer"] {
-  if (!fee) return { nip: "", nrb: "", recipient: "", title: "" };
+  if (!fee) return NO_TRANSFER;
   const title = buildQrTitle({ payerId: fee.payerId, childName: childNameOf(context, head), month, feeTitle: fee.title, exactTitle: fee.exactTitle });
   return { nip: fee.nip ?? "", nrb: fee.account, recipient: fee.recipientName, title };
-}
-
-interface TransferPlan {
-  method: PaymentMethod;
-  transfer: QrEligibilityInput["transfer"];
-  blocked?: QrUnavailableReason | undefined;
 }
 
 /** The profile of the ledger Account of a derived Fee (a real Fee keeps its own transfer data). */

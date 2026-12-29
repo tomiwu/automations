@@ -19,7 +19,7 @@ const FEE_REAL = "00000000-0000-4000-8000-0000000000f9";
 function memoryPackageStorage(initial?: unknown) {
   const data = new Map<string, unknown>();
   if (initial !== undefined) data.set(TRANSFER_PROFILES_KEY, initial);
-  return { data, sets: 0, get: async (key: string) => data.get(key), set: async function (this: unknown, key: string, value: string) { data.set(key, value); } };
+  return { data, get: async (key: string) => data.get(key), set: async (key: string, value: string) => void data.set(key, value) };
 }
 
 const profile = (accountId: string, extra: Record<string, unknown> = {}) => ({
@@ -197,6 +197,10 @@ describe("loadTransferProfiles and ./transfer-profiles", () => {
 
   it("returns an empty result when nothing is stored", async () => {
     expect(await transferProfilesExport(memoryPackageStorage())).toEqual({ profiles: [], invalidAccountIds: [] });
+  });
+
+  it("rejects any input key", async () => {
+    await expect(transferProfilesExport(memoryPackageStorage(), { accountId: "good" })).rejects.toThrow("accountId");
   });
 
   it("writes nothing", async () => {

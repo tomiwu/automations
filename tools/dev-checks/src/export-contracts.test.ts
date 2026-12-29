@@ -1,7 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// An invented transfer profile in a fake package storage, for the run of `./transfer-profiles` below.
+const FAKE_NRB = "61109010140000071219812874";
+vi.mock("kody:runtime", () => ({
+  packageContext: undefined,
+  packageStorage: () => ({
+    get: async () => JSON.stringify([{ accountId: "account-1", recipientName: "Example Recipient", nrb: FAKE_NRB, titleTemplate: "{childName}", recipientConfirmed: true, titleConfirmed: true }]),
+  }),
+}));
 
 // Every entry file of a watcher package is a Kody export. Kody `search` shows only the JSDoc of the default
 // function to a caller (#330). So the JSDoc must state the input contract, and the runtime key check must use
@@ -178,11 +187,13 @@ describe("read-only exports of payments-watch", () => {
     expect(reached.includes(TRANSFER_DATA_MODULE)).toBe(READ_ONLY_PAYMENT_EXPORTS[name]?.transferData);
   });
 
-  it("./transfer-profiles states that it returns the last 4 digits of the NRB only", () => {
-    const source = readFileSync(join(packagesDir, "payments-watch", "src", "entry", "transfer-profiles.ts"), "utf8");
-    const text = plainJsdoc(defaultFunctionOf(source)?.jsdoc ?? "");
-    expect(text).toMatch(/last 4 digits of the NRB/);
-    expect(text).toMatch(/never returns the full NRB/);
+  it("./transfer-profiles returns the last 4 digits of the NRB only, never the full NRB or the recipient", async () => {
+    const url = pathToFileURL(join(packagesDir, "payments-watch", "src", "entry", "transfer-profiles.ts")).href;
+    const { default: transferProfiles } = (await import(/* @vite-ignore */ url)) as { default: () => Promise<unknown> };
+    const text = JSON.stringify(await transferProfiles());
+    expect(text).toContain(`"nrbLast4":"${FAKE_NRB.slice(-4)}"`);
+    expect(text).not.toContain(FAKE_NRB);
+    expect(text).not.toContain("Example Recipient");
   });
 
   it("lets only ./payment-qr return transfer data", () => {

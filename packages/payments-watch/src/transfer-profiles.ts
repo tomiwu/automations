@@ -11,7 +11,10 @@ import { INPUT_KEYS } from "./input-contracts.ts";
 export const TRANSFER_PROFILES_KEY = "transfer-profiles";
 
 /** The placeholders of a title template, without the braces. */
-export const PLACEHOLDERS: readonly string[] = ["childName", "payerId", "group", "monthName", "MM/YYYY"];
+const PLACEHOLDERS: readonly string[] = ["childName", "payerId", "group", "monthName", "MM/YYYY"];
+
+/** One `{name}` placeholder of a title template. */
+export const PLACEHOLDER = /\{([^{}]*)\}/g;
 
 export interface TransferProfile {
   accountId: string;
@@ -46,7 +49,6 @@ export interface LoadedProfiles {
 const PROFILE_KEYS = [
   "accountId", "recipientName", "nrb", "nip", "titleTemplate", "payerId", "group", "recipientConfirmed", "titleConfirmed", "source", "validFrom", "checkedAt",
 ];
-const PLACEHOLDER = /\{([^{}]*)\}/g;
 
 const fail = (id: string, message: string): Error => new Error(`Transfer profile ${id}: ${message}`);
 
@@ -101,7 +103,7 @@ const accountIdOf = (raw: unknown): string | undefined => {
 };
 
 /** Checks one profile and returns it in the stored form. */
-export function parseTransferProfile(raw: unknown): TransferProfile {
+function parseTransferProfile(raw: unknown): TransferProfile {
   const accountId = accountIdOf(raw);
   if (accountId === undefined) throw new Error("A transfer profile needs an accountId that is a text that is not empty.");
   const object = raw as Record<string, unknown>;
@@ -122,7 +124,7 @@ export function parseTransferProfile(raw: unknown): TransferProfile {
   };
 }
 
-export const summaryOf = (profile: TransferProfile): TransferProfileSummary => ({
+const summaryOf = (profile: TransferProfile): TransferProfileSummary => ({
   accountId: profile.accountId,
   recipientConfirmed: profile.recipientConfirmed,
   titleConfirmed: profile.titleConfirmed,
@@ -177,8 +179,9 @@ export async function loadTransferProfiles(storage: Pick<KodyStorage, "get">): P
   return loaded;
 }
 
-/** The read-only view: for each profile the Account ID, the two flags and the last 4 digits of the NRB. */
-export async function transferProfilesExport(storage: Pick<KodyStorage, "get">): Promise<{ profiles: TransferProfileSummary[]; invalidAccountIds: string[] }> {
+/** The read-only view: for each profile the Account ID, the two flags and the last 4 digits of the NRB. It rejects any input key. */
+export async function transferProfilesExport(storage: Pick<KodyStorage, "get">, input: unknown = {}): Promise<{ profiles: TransferProfileSummary[]; invalidAccountIds: string[] }> {
+  checkKeys(inputObject(input), INPUT_KEYS["./transfer-profiles"]);
   const { valid, invalid } = await loadTransferProfiles(storage);
   return { profiles: valid.map(summaryOf), invalidAccountIds: invalid };
 }
