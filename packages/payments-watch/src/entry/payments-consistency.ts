@@ -1,3 +1,4 @@
+import { limitDiagnosticResult } from "@automations/shared";
 import { checkMonth, formatConsistencyReport, paymentsConsistencyForMonth } from "../payments-consistency-check.ts";
 import { entryDeps } from "./common.ts";
 import { inputObject, checkKeys } from "@tomiwu/librus-watch";
@@ -15,5 +16,5 @@ export default async function paymentsConsistency(input: PaymentsConsistencyInpu
   const { storage, familyId } = await entryDeps();
   const report = await paymentsConsistencyForMonth(storage, familyId, month);
   const lines = formatConsistencyReport(report);
-  return { ok: report.differences.length === 0, month, journalCount: report.journalCount, tableCount: report.tableCount, differenceCount: report.differences.length, lines };
+  return limitDiagnosticResult({ ok: report.differences.length === 0, month, journalCount: report.journalCount, tableCount: report.tableCount, differenceCount: report.differences.length, lines });
 }

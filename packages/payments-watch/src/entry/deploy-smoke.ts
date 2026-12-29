@@ -1,3 +1,4 @@
+import { limitDiagnosticResult } from "@automations/shared";
 import type { DeploySmokeInput } from "../input-contracts.ts";
 import { deploySmokeExport } from "../deploy-smoke.ts";
 import { entryDeps } from "./common.ts";
@@ -9,5 +10,5 @@ import { entryDeps } from "./common.ts";
  */
 export default async function deploySmoke(input: DeploySmokeInput = {}) {
   const deps = await entryDeps();
-  return deploySmokeExport({ ...deps, outcomes: deps.counters! }, input);
+  return limitDiagnosticResult(await deploySmokeExport({ ...deps, outcomes: deps.counters! }, input));
 }

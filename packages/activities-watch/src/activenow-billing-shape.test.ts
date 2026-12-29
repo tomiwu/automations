@@ -1,7 +1,7 @@
 import { createMemoryStorage } from "@automations/librus-data";
 import { countFetches, fakeRuntime } from "@automations/shared";
 import type { Account, Activity, Config } from "@automations/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ACTIVE_NOW_BLOCK } from "./activenow-source.ts";
 import { activenowBillingShapeExport } from "./activenow-billing-shape.ts";
 import {
@@ -15,7 +15,10 @@ import {
   eduskyAccount,
   testConfig,
 } from "./test-fixtures.ts";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+
+const entry = vi.hoisted(() => ({ deps: undefined as unknown }));
+vi.mock("./entry/common.ts", () => ({ entryDeps: async () => entry.deps }));
 
 const billingFixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -586,5 +589,30 @@ describe("activenowBillingShapeExport", () => {
     expect(snippets[0]).toContain("upcoming");
     expect(snippets.join(" ")).not.toContain("owner@example.org");
     expect(snippets.join(" ")).not.toContain("12345");
+  });
+});
+
+describe("activenow-billing-shape entry: result size (issue #351)", () => {
+  const rows = Array.from({ length: 6000 }, (_, n) => `<div class="row-${n}" data-x="ż${n}"><p>Zażółć 😀 "q" ${n}</p></div>`).join("");
+  const oversized = BILLING_PAGE.replace("</body>", `${rows}</body>`);
+  const twoChildren = `${PICKER}<a href="/role_selector/change_role?school_user_id=2&amp;user_equivalent_id=4"><p>Child Two</p></a>`;
+  const answers: Record<string, Answer> = { ...happy, "POST /users/sign_in": { body: twoChildren, cookie: "sess=abc" }, "GET /client_panel/billing": { body: oversized } };
+
+  it("keeps two oversized accounts below the bound with both summaries first", async () => {
+    const { deps } = setup(answers, configWithSecondNow());
+    entry.deps = deps;
+    const { default: run } = await import("./entry/activenow-billing-shape.ts");
+    const result = (await run({})) as { summary: { account: string; http?: number; pageType?: string }[]; accounts: { account: string; skeleton: string }[]; reduced?: boolean };
+    const text = JSON.stringify(result, null, 1);
+    expect(new TextEncoder().encode(JSON.stringify(result)).length).toBeLessThan(50_000);
+    expect(Object.keys(result)[0]).toBe("summary");
+    expect(result.summary).toEqual([
+      { account: "account 1", pageType: "panel", http: 200 },
+      { account: "account 2", pageType: "panel", http: 200 },
+    ]);
+    expect(result.reduced).toBe(true);
+    expect(result.accounts.map((row) => row.account)).toEqual(["account 1", "account 2"]);
+    expect(result.accounts[0]!.skeleton.length).toBe(result.accounts[1]!.skeleton.length);
+    if (process.env.DIAGNOSTIC_DEMO === "1") writeFileSync("/tmp/diagnostic-size.json", text);
   });
 });
