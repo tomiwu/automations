@@ -8,6 +8,7 @@ export const DEPLOYMENT_CONFIG_KEYS = [
   "paymentPhotos",
   "dashboardReadJournal",
   "remindersEnabled",
+  "debtAlertsEnabled",
 ] as const;
 
 /** The text that tells a caller which keys an export accepts. An empty list gives `Permitted keys: none.` */

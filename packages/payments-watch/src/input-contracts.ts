@@ -40,6 +40,11 @@ export interface SetDashboardReadJournalInput {
   dashboardReadJournal: boolean;
 }
 
+/** `./set-debt-alerts`. */
+export interface SetDebtAlertsInput {
+  debtAlertsEnabled: boolean;
+}
+
 /** `./configure`. The deployment config of the package, and the Dashboard allowlist. */
 export interface ConfigureInput extends DeploymentConfig {
   allowlist?: { user: string; tokenDigest: string }[];
@@ -59,6 +64,7 @@ export const INPUT_KEYS = {
   "./deploy-smoke": ["month"],
   "./payments-consistency": ["month"],
   "./set-dashboard-read-journal": ["dashboardReadJournal"],
+  "./set-debt-alerts": ["debtAlertsEnabled"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** The exports that take no key list: a `Request` (`./app`) and a Telegram update (`./telegram-update`). */

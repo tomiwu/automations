@@ -2,6 +2,7 @@ import { checkKeys, inputObject } from "@tomiwu/librus-watch";
 import { INPUT_KEYS, type JobInput } from "../input-contracts.ts";
 import { createTelegramNotifier } from "../notifier.ts";
 import { prepareLedgerPass } from "../ledger-pass.ts";
+import { freshAccountIds } from "../ledger-view.ts";
 import { createWebFeeSource } from "../page-source.ts";
 import { runPaymentsWatch } from "../run.ts";
 import { pushScheduledOutcome } from "../scheduled-outcomes.ts";
@@ -15,14 +16,15 @@ import { createTelegramClient, entryDeps, telegramMessenger } from "./common.ts"
  * `remindersEnabled` on or off. `remindersEnabled` is the only switch for notifications. Off or missing: the run queues
  * nothing, retires the queued payment entries and makes no Telegram call; the messages of the other watchers stay in the
  * Outbox. On: a Payment goes out with Paid and Skip, as a QR photo when `paymentPhotos` is true and the Payment has a
- * valid NRB, else as a text.
+ * valid NRB, else as a text. With `debtAlertsEnabled` on and `remindersEnabled` off, the run sends only the debt alerts:
+ * one text with Paid and Skip a day for each Payment that is a debt or overdue, and no photo.
  * It rejects when the engine or the delivery failed.
  */
 export default async function scheduled(input: JobInput = {}): Promise<{ ok: true }> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled"]);
   const deps = await entryDeps();
   const telegramClient = createTelegramClient(deps.counter);
-  const notifier = deps.remindersEnabled ? createTelegramNotifier(telegramClient) : undefined;
+  const notifier = deps.remindersEnabled || deps.debtAlertsEnabled ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
   const now = deps.runtime.now();
   let ok = false;
@@ -37,8 +39,10 @@ export default async function scheduled(input: JobInput = {}): Promise<{ ok: tru
       derivedFees: pass.derivedFees,
       notifier,
       remindersEnabled: deps.remindersEnabled,
+      debtAlertsEnabled: deps.debtAlertsEnabled,
+      freshAccountIds: freshAccountIds(pass.states),
       sendQr: deps.paymentPhotos,
-      client: notifier ? telegramClient : undefined,
+      client: deps.remindersEnabled ? telegramClient : undefined,
     });
     if (failures.length > 0) throw new Error(failures.join("; "));
     ok = true;

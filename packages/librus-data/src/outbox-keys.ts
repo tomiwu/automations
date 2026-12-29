@@ -10,6 +10,7 @@ export const PAYMENT_NOTICE_TYPES = [
   "refund-check",
   "cancel-notice",
   "cancel-edit",
+  "debt-alert",
 ] as const;
 
 export type PaymentNoticeType = (typeof PAYMENT_NOTICE_TYPES)[number];
@@ -24,6 +25,7 @@ const PREFIX: Record<PaymentNoticeType, string> = {
   "refund-check": "refund-check:",
   "cancel-notice": "cancel-notice:",
   "cancel-edit": "cancel-edit:",
+  "debt-alert": "debt-alert:",
 };
 
 /** The Outbox key of a payments-watch entry. The `parts` are the IDs, the day and the chat ID, in key order. */
@@ -43,6 +45,7 @@ const CURRENT: readonly (readonly [RegExp, PaymentNoticeType])[] = [
   [/^refund-check:/, "refund-check"],
   [/^cancel-notice:/, "cancel-notice"],
   [/^cancel-edit:/, "cancel-edit"],
+  [/^debt-alert:/, "debt-alert"],
 ];
 
 /**
@@ -121,6 +124,7 @@ export const TELEGRAM_SENDERS: readonly { file: string; owner: OutboxProducerOwn
   { file: "packages/activities-watch/src/entry/common.ts", owner: "activities-watch" },
   { file: "packages/payments-watch/src/entry/common.ts", owner: "payments-watch" },
   { file: "packages/payments-watch/src/payment-delivery.ts", owner: "payments-watch" },
+  { file: "packages/payments-watch/src/debt-delivery.ts", owner: "payments-watch" },
   { file: "packages/payments-watch/src/cancel-edit.ts", owner: "payments-watch" },
   { file: "packages/payments-watch/src/callback.ts", owner: "payments-watch" },
   { file: "packages/payments-watch/src/notifier.ts", owner: "payments-watch" },

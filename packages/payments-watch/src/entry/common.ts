@@ -27,7 +27,7 @@ export const telegramMessenger: Messenger = {
  * `host` is the fetch of the run. `counter` counts every fetch (Supabase, the services and the photo uploads).
  */
 export async function entryDeps(host: KodyHost = kodyHost) {
-  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false } =
+  const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false, debtAlertsEnabled = false } =
     await loadDeploymentConfig(kodyStorage());
   const counter = countFetches(host.fetch);
   const opened = await openSupabaseFetch();
@@ -41,6 +41,7 @@ export async function entryDeps(host: KodyHost = kodyHost) {
     familyId,
     paymentPhotos,
     remindersEnabled,
+    debtAlertsEnabled,
     journalPrimary: dashboardReadJournal,
     counters: kodyStorage(),
   };

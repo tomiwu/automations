@@ -104,6 +104,8 @@ export interface DeploymentConfig {
   dashboardReadJournal?: boolean;
   /** payments-watch: make Payments and reminders from the saved organizer ledgers. Optional; default false until the owner approves `./preview-payments`. */
   remindersEnabled?: boolean;
+  /** payments-watch: with `remindersEnabled` off, send one Telegram alert a day for a debt or an overdue Payment. Optional; default false. */
+  debtAlertsEnabled?: boolean;
   /** Fetches that the watchers keep free in the week for the time-critical jobs. Optional; the default is 150. */
   fetchReserve?: number;
 }
@@ -178,6 +180,12 @@ function remindersOf(value: unknown): { remindersEnabled?: boolean } {
   return { remindersEnabled: value };
 }
 
+function debtAlertsOf(value: unknown): { debtAlertsEnabled?: boolean } {
+  if (value === undefined) return {};
+  if (typeof value !== "boolean") throw new Error("debtAlertsEnabled must be true or false.");
+  return { debtAlertsEnabled: value };
+}
+
 /** Validates a deployment config. Unknown keys are rejected. */
 export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
   const config = configObject(raw);
@@ -189,6 +197,7 @@ export function parseDeploymentConfig(raw: unknown): DeploymentConfig {
     ...photosOf(config.paymentPhotos),
     ...journalReadOf(config.dashboardReadJournal),
     ...remindersOf(config.remindersEnabled),
+    ...debtAlertsOf(config.debtAlertsEnabled),
     ...reserveOf(config.fetchReserve),
   };
 }

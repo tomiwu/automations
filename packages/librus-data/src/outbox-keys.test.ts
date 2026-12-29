@@ -32,6 +32,7 @@ describe("classifyOutboxKey", () => {
     ["refund-check:p1:1000001", "refund-check"],
     ["cancel-notice:p1:3:1000001", "cancel-notice"],
     ["cancel-edit:p1:3:1000001", "cancel-edit"],
+    ["debt-alert:p1:2026-12-10:1000001", "debt-alert"],
   ])("gives %s to payments-watch (%s)", (key, type) => {
     expect(classifyOutboxKey(key)).toEqual({ owner: "payments-watch", type });
   });

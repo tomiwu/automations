@@ -2,7 +2,8 @@ import { createMemoryStorage } from "@automations/librus-data";
 import type { Fee } from "@automations/librus-data";
 import type { Config } from "@automations/shared";
 import { describe, expect, it } from "vitest";
-import { formatAmount, runPayments } from "./engine.ts";
+import { runPayments } from "./engine.ts";
+import { formatAmount } from "./payment-wording.ts";
 import { createConfigFeeSource } from "./fee-source.ts";
 
 const FAMILY_ID = "00000000-0000-4000-8000-000000000001";

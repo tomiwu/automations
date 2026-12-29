@@ -171,6 +171,12 @@ describe("deployment config", () => {
     expect(() => parseDeploymentConfig({ ...config, remindersEnabled: "yes" })).toThrow("remindersEnabled");
   });
 
+  it("accepts the optional debtAlertsEnabled flag (off when missing)", () => {
+    expect(parseDeploymentConfig({ ...config, debtAlertsEnabled: true }).debtAlertsEnabled).toBe(true);
+    expect(parseDeploymentConfig(config)).not.toHaveProperty("debtAlertsEnabled");
+    expect(() => parseDeploymentConfig({ ...config, debtAlertsEnabled: "yes" })).toThrow("debtAlertsEnabled");
+  });
+
   it("accepts an optional fetch reserve and rejects a bad one", () => {
     expect(parseDeploymentConfig({ ...config, fetchReserve: 200 }).fetchReserve).toBe(200);
     expect(parseDeploymentConfig({ ...config, fetchReserve: 0 }).fetchReserve).toBe(0);

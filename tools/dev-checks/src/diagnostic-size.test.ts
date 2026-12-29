@@ -82,7 +82,7 @@ const DIAGNOSTIC: Record<string, Driver> = {
 const NOT_DIAGNOSTIC = new Set([
   ".", "./scheduled", "./sessions", "./stored-sessions", "./after-school", "./activenow-ledger", "./configure",
   "./upcoming", "./lessons", "./calendar", "./children", "./events", "./stored-lessons", "./stream-history", "./telegram",
-  "./app", "./telegram-update", "./stored-payments", "./payment-qr", "./preview-payments", "./set-dashboard-read-journal",
+  "./app", "./telegram-update", "./stored-payments", "./payment-qr", "./preview-payments", "./set-dashboard-read-journal", "./set-debt-alerts",
   "./contract", "./fake-postgrest", "./fixtures", "./kody",
 ]);
 
