@@ -13,7 +13,7 @@ The code runs on the [Kody](https://kody.codes) platform. A runtime interface le
 - **Four service watchers:** Librus, ActiveNow, Edusky and Mondo.
 - **Telegram notifications** with an outbox. A repeated run does not send the same notification twice.
 - **Two languages.** All user text is in i18n catalogs (`pl`, `en`). Each recipient gets its own language.
-- **Payment notices.** `payments-watch` creates payment notices from organizer ledgers saved in the journal, with preview mode, optional exact transfer titles, multipart Telegram QR photos, Paid and Skip buttons, and a payments dashboard. `payments-watch` never logs in to an organizer and the bot never pays (ADR 0005).
+- **Payment notices.** `payments-watch` creates payment notices from organizer ledgers saved in the journal, with preview mode, optional exact transfer titles, multipart Telegram QR photos, Paid and Skip buttons, the organizer and activity name, the actual payment date and the confirmation source, ZBP QR data for pending bank transfers, and a payments dashboard. `payments-watch` never logs in to an organizer and the bot never pays (ADR 0005).
 - **Event journal.** An append-only journal records what the jobs saw, including daily organizer billing ledgers from ActiveNow, Edusky and Mondo (ADR 0006). Read-only exports give stored lessons, sessions, ledgers and payments to other tools, for example a calendar sync.
 - **Encrypted logins.** Service logins are AES-256-GCM ciphertext in Supabase (ADR 0001). The database holds only the names of secrets.
 - **Configuration in the database.** One deployment serves one family. The code has no hard-coded person.
@@ -48,6 +48,7 @@ The project started on 21 October 2026. Each change was one GitHub issue, built 
 5. **Event journal (9 to 10 Nov).** An append-only journal with stream heads, read-only stored exports, and a pure calendar plan that creates and updates events but never deletes them.
 6. **Public release and hardening (11 Nov to 8 Dec).** Personal data removed, a privacy CI gate, message attachments delivered to Telegram, real billing pages read for payments, and a switch of the dashboard to the journal behind a flag.
 7. **Journal-driven ledgers and payments (22 to 23 Dec).** `activities-watch` reads ActiveNow, Edusky and Mondo ledgers once a day and saves them to the journal with a read-only export. `payments-watch` derives payments from those saved ledgers, supports preview mode and exact QR transfer titles, and uploads QR photos through multipart Telegram `sendPhoto`.
+8. **Payment confirmations (28 to 29 Dec).** `payments-watch` shows the organizer and activity name, stores the actual payment date and the confirmation source, keeps ledger payments when reminders are off, and exports ZBP QR data for pending bank transfers. Telegram payment buttons use the existing webhook. An offline end-to-end test goes from organizer data to a paid confirmation. Diagnostic exports have a size limit, and the pre-push hook runs only the type, test, secret and personal-data checks.
 
 ```mermaid
 flowchart LR
