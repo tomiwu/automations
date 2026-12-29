@@ -1,3 +1,4 @@
+import { limitDiagnosticResult } from "@automations/shared";
 import type { NoInput } from "../input-contracts.ts";
 import { eduskyBillingShapeExport } from "../edusky-billing-shape.ts";
 import { entryDeps } from "./common.ts";
@@ -8,5 +9,5 @@ import { entryDeps } from "./common.ts";
  */
 export default async function eduskyBillingShape(input: NoInput = {}) {
   const { runtime, storage, familyId, counter } = await entryDeps();
-  return eduskyBillingShapeExport({ runtime, storage, familyId, counter }, input);
+  return limitDiagnosticResult(await eduskyBillingShapeExport({ runtime, storage, familyId, counter }, input));
 }

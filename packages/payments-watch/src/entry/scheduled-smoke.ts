@@ -1,3 +1,4 @@
+import { limitDiagnosticResult } from "@automations/shared";
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
 import { INPUT_KEYS, type JobInput } from "../input-contracts.ts";
 import { deploySmokeExport } from "../deploy-smoke.ts";
@@ -8,12 +9,12 @@ import { entryDeps } from "./common.ts";
  * scheduled-check runs failed, so Kody can alert.
  * Input: none. Any key is rejected.
  */
-export default async function scheduledSmoke(input: JobInput = {}): Promise<{ ok: true; month: string; paymentHeadCount: number }> {
+export default async function scheduledSmoke(input: JobInput = {}): Promise<object> {
   checkKeys(inputObject(input), INPUT_KEYS["./scheduled-smoke"]);
   const deps = await entryDeps();
   const smoke = await deploySmokeExport({ ...deps, outcomes: deps.counters! });
   if (smoke.scheduledAlert === "two_failures_in_a_row") {
     throw new Error("scheduled-check failed two times in a row");
   }
-  return { ok: true, month: smoke.month, paymentHeadCount: smoke.paymentHeadCount };
+  return limitDiagnosticResult({ ok: true, month: smoke.month, paymentHeadCount: smoke.paymentHeadCount });
 }

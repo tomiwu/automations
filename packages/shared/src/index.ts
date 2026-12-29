@@ -33,6 +33,8 @@ export { decryptCredential, encryptCredential, importCredentialKey, newCredentia
 export { isValidNip, isValidNrb } from "./checksums.ts";
 export { countFetches, formatFetchCount } from "./fetch-counter.ts";
 export type { FetchCount, FetchCounter } from "./fetch-counter.ts";
+export { DIAGNOSTIC_MAX_BYTES, cutText, limitDiagnosticResult, utf8Bytes } from "./diagnostic-size.ts";
+export type { AccountSummary } from "./diagnostic-size.ts";
 export {
   DEFAULT_FETCH_RESERVE,
   LEDGER_KEY,
