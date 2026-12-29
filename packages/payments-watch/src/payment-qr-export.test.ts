@@ -180,6 +180,15 @@ describe("paymentQrExport", () => {
 });
 
 describe("paymentQrExport fetch count", () => {
+  it("uses the same fetch count with transfer profiles from the package storage", async () => {
+    const profile = { accountId: ACCOUNT_ACTIVENOW, recipientName: "Example Recipient", nrb: NRB, titleTemplate: "{childName} {MM/YYYY}", recipientConfirmed: true, titleConfirmed: true };
+    const without = await paymentQrExport(await setup());
+    const profileStorage = { get: async () => JSON.stringify([profile]) };
+    const withProfile = await paymentQrExport({ ...(await setup()), profileStorage });
+    expect(withProfile.fetches!.total).toBe(without.fetches!.total);
+    expect(withProfile.payments.find((p) => p.amount === 8000)?.qrPayload).toContain(`|PL|${NRB}|008000|Example Recipient|Child One 12/2026|`);
+  });
+
   const events = (count: number) => Array.from({ length: count }, (_, index) => {
     const event = payment(index % 2 === 0 ? CHILD1 : CHILD2, FEE_MANUAL, "2026-12", `2026-12-${String(1 + (index % 28)).padStart(2, "0")}`);
     return { ...event, stream: `${event.stream}:${index}` };

@@ -1,7 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// An invented transfer profile in a fake package storage, for the run of `./transfer-profiles` below.
+const FAKE_NRB = "61109010140000071219812874";
+vi.mock("kody:runtime", () => ({
+  packageContext: undefined,
+  packageStorage: () => ({
+    get: async () => JSON.stringify([{ accountId: "account-1", recipientName: "Example Recipient", nrb: FAKE_NRB, titleTemplate: "{childName}", recipientConfirmed: true, titleConfirmed: true }]),
+  }),
+}));
 
 // Every entry file of a watcher package is a Kody export. Kody `search` shows only the JSDoc of the default
 // function to a caller (#330). So the JSDoc must state the input contract, and the runtime key check must use
@@ -152,6 +161,7 @@ const READ_ONLY_PAYMENT_EXPORTS: Record<string, { transferData: boolean }> = {
   "./deploy-smoke": { transferData: false },
   "./payments-consistency": { transferData: false },
   "./payment-qr": { transferData: true },
+  "./transfer-profiles": { transferData: false },
 };
 const TRANSFER_DATA_MODULE = "qr-eligibility.ts";
 
@@ -175,6 +185,15 @@ describe("read-only exports of payments-watch", () => {
   it.each(readOnly.map((entry) => [entry.name, entry.file] as const))("%s: reaches the QR text builder only when it is allowed", (name, file) => {
     const reached = [...importClosure(join(packagesDir, "payments-watch", file))].map((path) => basename(path));
     expect(reached.includes(TRANSFER_DATA_MODULE)).toBe(READ_ONLY_PAYMENT_EXPORTS[name]?.transferData);
+  });
+
+  it("./transfer-profiles returns the last 4 digits of the NRB only, never the full NRB or the recipient", async () => {
+    const url = pathToFileURL(join(packagesDir, "payments-watch", "src", "entry", "transfer-profiles.ts")).href;
+    const { default: transferProfiles } = (await import(/* @vite-ignore */ url)) as { default: () => Promise<unknown> };
+    const text = JSON.stringify(await transferProfiles());
+    expect(text).toContain(`"nrbLast4":"${FAKE_NRB.slice(-4)}"`);
+    expect(text).not.toContain(FAKE_NRB);
+    expect(text).not.toContain("Example Recipient");
   });
 
   it("lets only ./payment-qr return transfer data", () => {

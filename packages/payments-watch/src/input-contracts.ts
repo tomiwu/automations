@@ -45,6 +45,14 @@ export interface SetDebtAlertsInput {
   debtAlertsEnabled: boolean;
 }
 
+/** `./transfer-profiles`. */
+export type TransferProfilesInput = NoInput;
+
+/** `./set-transfer-profiles`. Each profile is an object with the keys of `TransferProfile` (`transfer-profiles.ts`). */
+export interface SetTransferProfilesInput {
+  profiles: Record<string, unknown>[];
+}
+
 /** `./configure`. The deployment config of the package, and the Dashboard allowlist. */
 export interface ConfigureInput extends DeploymentConfig {
   allowlist?: { user: string; tokenDigest: string }[];
@@ -65,6 +73,8 @@ export const INPUT_KEYS = {
   "./payments-consistency": ["month"],
   "./set-dashboard-read-journal": ["dashboardReadJournal"],
   "./set-debt-alerts": ["debtAlertsEnabled"],
+  "./transfer-profiles": [],
+  "./set-transfer-profiles": ["profiles"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** The exports that take no key list: a `Request` (`./app`) and a Telegram update (`./telegram-update`). */
