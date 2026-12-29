@@ -6,7 +6,7 @@ import { kodyStorage, saveDeploymentConfig, type SavedConfig } from "@automation
  * credential key (base64, from `admin new-credential-key`). Only the owner calls it; never pass the key through an agent.
  * Call it once after the first deploy (and again to rotate the key).
  *
- * Input: { supabaseUrl: string, familyId: string, credentialKey: string, activenowCacheHours?: number, fetchReserve?: number, paymentPhotos?: boolean, dashboardReadJournal?: boolean, remindersEnabled?: boolean }.
+ * Input: { supabaseUrl: string, familyId: string, credentialKey: string, activenowCacheHours?: number, fetchReserve?: number, paymentPhotos?: boolean, dashboardReadJournal?: boolean, remindersEnabled?: boolean, debtAlertsEnabled?: boolean }.
  * `supabaseUrl` is the https project URL. `familyId` is the Family ID. `credentialKey` is 32 bytes in base64.
  * `activenowCacheHours` (default 24) is the time between two ActiveNow fetches of one Account. Unknown keys are rejected.
  *

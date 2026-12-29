@@ -1,7 +1,7 @@
 import type { Fee, Payment, StorageAdapter } from "@automations/librus-data";
 import { localDate, t, type Language, type MessageKey } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
-import { formatAmount } from "./engine.ts";
+import { formatAmount } from "./payment-wording.ts";
 import { buildDashboard, type Dashboard, type DashboardRow } from "./dashboard-data.ts";
 import { loadDashboardPayments } from "./dashboard-source.ts";
 import type { DashboardUser } from "./dashboard-config.ts";

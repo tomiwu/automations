@@ -78,3 +78,7 @@ export async function loadLedgerStates(
 /** The fresh snapshots of the states. */
 export const freshSnapshots = (states: readonly LedgerState[]): LedgerSnapshot[] =>
   states.flatMap((state) => (state.fresh && state.snapshot ? [state.snapshot] : []));
+
+/** The IDs of the Accounts whose saved ledger is fresh and valid. */
+export const freshAccountIds = (states: readonly LedgerState[]): Set<string> =>
+  new Set(states.filter((state) => state.fresh).map((state) => state.account.id));

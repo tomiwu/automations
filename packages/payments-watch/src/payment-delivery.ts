@@ -6,6 +6,7 @@
  */
 import { paymentsFromJournalHeads, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Child, type Config, type Recipient } from "@automations/shared";
+import { isDebtAlertKey } from "./debt-alert.ts";
 import { listEffectiveFees } from "./effective-fees.ts";
 import { loadLedgerStates, DEFAULT_MAX_LEDGER_AGE_HOURS } from "./ledger-view.ts";
 import type { Notifier } from "./notifier.ts";
@@ -199,10 +200,10 @@ export async function deliverPaymentPhotos(deps: PaymentDeliveryDeps): Promise<{
   return run.failures.length > 0 ? { sent: run.sent, failure: run.failures[0] } : { sent: run.sent };
 }
 
-/** The storage for the text delivery: it does not see the Payment entries, so they are never sent as text. */
+/** The storage for the text delivery: it does not see the Payment entries and the debt alerts, so they are never sent as plain text. */
 export function withoutPaymentEntries(storage: StorageAdapter): StorageAdapter {
   return {
     ...storage,
-    pendingNotifications: async (familyId) => (await storage.pendingNotifications(familyId)).filter((entry) => !isPaymentKey(entry.key)),
+    pendingNotifications: async (familyId) => (await storage.pendingNotifications(familyId)).filter((entry) => !isPaymentKey(entry.key) && !isDebtAlertKey(entry.key)),
   };
 }

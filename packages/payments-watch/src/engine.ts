@@ -19,7 +19,8 @@ import { decidePayment } from "./decision.ts";
 import { withFallbackFees } from "./effective-fees.ts";
 import { addLedgerPaymentDates } from "./paid-on.ts";
 import { createPaymentOutbox, type PaymentOutbox } from "./payment-outbox.ts";
-import { dueDateOf, textKeyOf } from "./payment-wording.ts";
+import { debtAlertText, qualifiesForDebtAlert, type DebtRule } from "./debt-alert.ts";
+import { dueDateOf, formatAmount, textKeyOf } from "./payment-wording.ts";
 import { renameStoredPayments } from "./rename-payments.ts";
 import type { FeeAmount, FeeSource } from "./fee-source.ts";
 import { advanceCounters, loadCounters, saveCounters, type CancelDue, type CounterStep, type CounterStore, type Watched } from "./organizer-cancel.ts";
@@ -41,6 +42,13 @@ export interface PaymentRun {
    * Payments and queues nothing, and each stage that is due is recorded as suppressed in the Journal.
    */
   remindersEnabled?: boolean;
+  /**
+   * With `remindersEnabled` off: queue one debt alert a day for each Payment that is a debt or overdue (deployment config
+   * `debtAlertsEnabled`). Off or missing: no alert. It has no effect when `remindersEnabled` is on.
+   */
+  debtAlertsEnabled?: boolean;
+  /** The Accounts whose saved ledger is fresh. Without it, no Payment qualifies for a debt alert. */
+  freshAccountIds?: ReadonlySet<string>;
 }
 
 interface RunContext {
@@ -60,15 +68,12 @@ interface RunContext {
   watched: Watched[];
   /** Fees of the current month that the Organizer already settled (ActiveNow ledger). */
   settled: Fee[];
+  /** The debt alert rule. Null when debt alerts are off, or when reminders are on (they cover all Payments). */
+  debt: DebtRule | null;
   now: Date;
 }
 
-const pad = (value: number): string => String(value).padStart(2, "0");
-
-/** Formats grosze as a decimal amount, for example 15050 gives "150.50". */
-export function formatAmount(grosze: number): string {
-  return `${Math.trunc(grosze / 100)}.${pad(grosze % 100)}`;
-}
+export { formatAmount };
 
 function notificationText(recipient: Recipient, kind: "new" | "reminder", child: Child, fee: Fee, payment: Payment): string {
   return t(recipient.language, textKeyOf(fee, kind), {
@@ -122,8 +127,22 @@ function planStages(context: RunContext, open: readonly PaymentStage[]): Stages 
   return { queue: open.slice(-1), suppress: open.slice(0, -1) };
 }
 
+/** One debt alert for each Recipient of the Child, when the Payment is a debt or overdue. The key has the local day, so a repeated run in one day queues nothing. */
+async function queueDebtAlert(context: RunContext, fee: Fee, payment: Payment): Promise<void> {
+  const child = context.config.children.find((candidate) => candidate.id === fee.childId);
+  if (!context.debt || !child || !qualifiesForDebtAlert(payment, fee, context.debt)) return;
+  for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
+    await context.outbox.enqueue("debt-alert", [payment.id, context.debt.today, recipient.telegram_chat_id], {
+      familyId: payment.familyId,
+      chatId: recipient.telegram_chat_id,
+      text: debtAlertText(recipient, child, fee, payment),
+    });
+  }
+}
+
 async function notifyPayment(context: RunContext, fee: Fee, payment: Payment, stages: Stages): Promise<void> {
   if (payment.status !== "pending") return;
+  await queueDebtAlert(context, fee, payment);
   for (const stage of stages.queue) await queue(context, fee, payment, stage === "reminded" ? "reminder" : "new");
 }
 
@@ -394,6 +413,10 @@ async function handleFees(context: RunContext, run: PaymentRun, fees: readonly F
   await persist();
 }
 
+/** The rule for the debt alerts of this pass, or null: they work only with `debtAlertsEnabled` on and `remindersEnabled` off. */
+const debtRuleOf = (run: PaymentRun, today: string): DebtRule | null =>
+  run.debtAlertsEnabled && !run.remindersEnabled ? { today, freshAccountIds: run.freshAccountIds ?? new Set() } : null;
+
 /** The derived Fees count only when the Journal is primary: the `payments` table cannot hold their Payments. */
 const derivedOf = (run: PaymentRun): readonly Fee[] => (run.journalPrimary ? (run.derivedFees ?? []) : []);
 
@@ -420,7 +443,7 @@ export async function runPayments(run: PaymentRun): Promise<void> {
   const payments = journalPrimary ? paymentsFromJournalHeads(heads, withFallbackFees(fees, heads), run.familyId, tablePayments) : tablePayments;
   const context: RunContext = {
     storage: run.storage,
-    outbox: createPaymentOutbox(run.storage, run.remindersEnabled),
+    outbox: createPaymentOutbox(run.storage, run.remindersEnabled, run.debtAlertsEnabled),
     config,
     journalPrimary,
     day: Number(today.slice(8)),
@@ -430,6 +453,7 @@ export async function runPayments(run: PaymentRun): Promise<void> {
     payments,
     watched: [],
     settled: [],
+    debt: debtRuleOf(run, today),
     now: run.now,
   };
   await renameStoredPayments(context, derivedOf(run));

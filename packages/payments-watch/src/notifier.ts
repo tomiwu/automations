@@ -1,7 +1,7 @@
 import type { Fee, Payment } from "@automations/librus-data";
 import { t, type Child, type FetchFn, type Recipient } from "@automations/shared";
-import { formatAmount } from "./engine.ts";
-import { captionKeyOf, dueDateOf, reminderMarkerKeyOf } from "./payment-wording.ts";
+import { debtAlertText } from "./debt-alert.ts";
+import { captionKeyOf, dueDateOf, formatAmount, reminderMarkerKeyOf } from "./payment-wording.ts";
 import type { ZbpQr } from "./zbp.ts";
 
 export interface PaymentNotice {
@@ -10,6 +10,8 @@ export interface PaymentNotice {
   payment: Payment;
   /** True for the reminder. The caption then starts with the reminder marker. */
   reminder?: boolean;
+  /** True for a debt alert (#361). The text then says that the organizer shows a debt or an overdue payment. */
+  debt?: boolean;
 }
 
 /**
@@ -42,6 +44,7 @@ function differingConfigAmount({ fee, payment }: PaymentNotice): number | undefi
 
 function captionOf(recipient: Recipient, notice: PaymentNotice): string {
   const { child, fee, payment } = notice;
+  if (notice.debt) return debtAlertText(recipient, child, fee, payment);
   const language = recipient.language;
   const lines = [
     ...(notice.reminder ? [t(language, reminderMarkerKeyOf(fee))] : []),

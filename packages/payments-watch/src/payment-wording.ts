@@ -13,7 +13,14 @@ export function wordingOf(fee: Fee): Wording {
   return fee.dueDay === null ? "nodate" : "verified";
 }
 
-/** The due date `YYYY-MM-DD` of a Payment, or an empty text when the Fee has no due day. */
+const pad = (value: number): string => String(value).padStart(2, "0");
+
+/** Formats grosze as a decimal amount, for example 15050 gives "150.50". */
+export function formatAmount(grosze: number): string {
+  return `${Math.trunc(grosze / 100)}.${pad(grosze % 100)}`;
+}
+
+/** The due date `YYYY-MM-DD' of a Payment, or an empty text when the Fee has no due day. */
 export const dueDateOf = (fee: Fee, month: string): string => (fee.dueDay === null ? "" : `${month}-${String(fee.dueDay).padStart(2, "0")}`);
 
 const TEXT: Record<Wording, { new: MessageKey; reminder: MessageKey }> = {

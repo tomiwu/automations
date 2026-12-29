@@ -4,7 +4,8 @@ import { deliverPending, type Messenger } from "@tomiwu/librus-watch";
 import { editCancelledMessages } from "./cancel-edit.ts";
 import type { Notifier, TelegramClient } from "./notifier.ts";
 import { deliverPaymentPhotos, withoutPaymentEntries } from "./payment-delivery.ts";
-import { retirePaymentEntries } from "./payment-outbox.ts";
+import { deliverDebtAlerts } from "./debt-delivery.ts";
+import { retirePaymentEntries, type RetireScope } from "./payment-outbox.ts";
 import { recordSent } from "./sent-journal.ts";
 import { runPayments } from "./engine.ts";
 import type { FeeSource } from "./fee-source.ts";
@@ -35,6 +36,14 @@ export interface RunDeps {
   journalPrimary?: boolean;
   /** Send QR photos when the rules allow it. When false, each Payment entry goes as text with the buttons. Default true. */
   sendQr?: boolean;
+  /**
+   * With `remindersEnabled` off, send one Telegram text a day for each Payment that is a debt or overdue (deployment
+   * config `debtAlertsEnabled`). It needs a `notifier`. Off or missing: nothing is sent. It has no effect when
+   * `remindersEnabled` is on.
+   */
+  debtAlertsEnabled?: boolean;
+  /** The Accounts whose saved ledger is fresh (from the ledger pass). A debt alert needs a fresh Account. */
+  freshAccountIds?: ReadonlySet<string>;
   /** Fees that the ledger pass derived from fresh saved ledgers. Only with `journalPrimary`. */
   derivedFees?: readonly Fee[];
 }
@@ -104,6 +113,8 @@ async function runEngine(deps: RunDeps, failures: string[]): Promise<void> {
       journalPrimary: deps.journalPrimary,
       derivedFees: deps.derivedFees,
       remindersEnabled: deps.remindersEnabled,
+      debtAlertsEnabled: deps.debtAlertsEnabled,
+      freshAccountIds: deps.freshAccountIds,
     });
   } catch (error) {
     failures.push(`payments: ${messageOf(error)}`);
@@ -111,10 +122,10 @@ async function runEngine(deps: RunDeps, failures: string[]): Promise<void> {
 }
 
 /** Reminders off: retires the queued payment entries without a send. The entries of the other watchers stay. */
-async function retireQueued(deps: RunDeps, failures: string[]): Promise<void> {
+async function retireQueued(deps: RunDeps, failures: string[], scope: RetireScope): Promise<void> {
   try {
-    const count = await retirePaymentEntries(deps.storage, deps.familyId);
-    deps.runtime.log("info", `reminders off: retired=${count}`);
+    const count = await retirePaymentEntries(deps.storage, deps.familyId, scope);
+    deps.runtime.log("info", `retired payment entries: ${count}`);
   } catch (error) {
     failures.push(`retire: ${messageOf(error)}`);
   }
@@ -152,6 +163,25 @@ async function deliverAll(deps: RunDeps, failures: string[]): Promise<void> {
   }
 }
 
+/** Reminders off, debt alerts on: sends the queued debt alerts as texts with Paid and Skip. The other payment entries are retired. */
+async function deliverDebtOnly(deps: RunDeps, failures: string[]): Promise<void> {
+  await retireQueued(deps, failures, "except-debt-alerts");
+  if (!deps.notifier) return;
+  try {
+    const { failure } = await deliverDebtAlerts({
+      storage: deps.storage,
+      familyId: deps.familyId,
+      notifier: deps.notifier,
+      journalPrimary: deps.journalPrimary,
+      log: (m) => deps.runtime.log("info", m),
+      now: () => deps.runtime.now(),
+    });
+    if (failure !== undefined) failures.push(`debt alerts: ${messageOf(failure)}`);
+  } catch (error) {
+    failures.push(`debt alerts: ${messageOf(error)}`);
+  }
+}
+
 /**
  * Runs one scheduled pass: the Payment engine, then the delivery of the Outbox to the Recipients.
  * With reminders off it stores the Payments and makes no Telegram call; see `RunDeps.remindersEnabled`.
@@ -162,7 +192,10 @@ export async function runPaymentsWatch(deps: RunDeps): Promise<string[]> {
   const failures: string[] = [];
   await runEngine(deps, failures);
   await editCancelled(deps, failures);
-  if (deps.remindersEnabled) await deliverAll(deps, failures);
-  else await retireQueued(deps, failures);
+  if (deps.remindersEnabled) {
+    await retireQueued(deps, failures, "debt-alerts");
+    await deliverAll(deps, failures);
+  } else if (deps.debtAlertsEnabled) await deliverDebtOnly(deps, failures);
+  else await retireQueued(deps, failures, "all");
   return reportFailures(deps.runtime, failures);
 }
