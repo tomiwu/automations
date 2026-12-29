@@ -11,6 +11,7 @@ import {
   type JournalEvent,
   type NewJournalEvent,
   type Payment,
+  type PaymentNoticeType,
   type PaymentStage,
   type StorageAdapter,
 } from "@automations/librus-data";
@@ -73,8 +74,6 @@ interface RunContext {
   now: Date;
 }
 
-export { formatAmount };
-
 function notificationText(recipient: Recipient, kind: "new" | "reminder", child: Child, fee: Fee, payment: Payment): string {
   return t(recipient.language, textKeyOf(fee, kind), {
     child: child.name,
@@ -85,16 +84,29 @@ function notificationText(recipient: Recipient, kind: "new" | "reminder", child:
   });
 }
 
-async function queue(context: RunContext, fee: Fee, payment: Payment, kind: "new" | "reminder"): Promise<void> {
+/** Queues one entry for each Recipient of the Child of the Fee. `parts` are the key parts before the chat ID. */
+async function queueForRecipients(
+  context: RunContext,
+  fee: Fee,
+  payment: Payment,
+  type: PaymentNoticeType,
+  parts: readonly string[],
+  textOf: (recipient: Recipient, child: Child) => string,
+): Promise<void> {
   const child = context.config.children.find((candidate) => candidate.id === fee.childId);
   if (!child) return;
   for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
-    await context.outbox.enqueue(kind === "reminder" ? "payment-reminder" : "payment", [payment.id, recipient.telegram_chat_id], {
+    await context.outbox.enqueue(type, [...parts, recipient.telegram_chat_id], {
       familyId: payment.familyId,
       chatId: recipient.telegram_chat_id,
-      text: notificationText(recipient, kind, child, fee, payment),
+      text: textOf(recipient, child),
     });
   }
+}
+
+function queue(context: RunContext, fee: Fee, payment: Payment, kind: "new" | "reminder"): Promise<void> {
+  const type = kind === "reminder" ? "payment-reminder" : "payment";
+  return queueForRecipients(context, fee, payment, type, [payment.id], (recipient, child) => notificationText(recipient, kind, child, fee, payment));
 }
 
 function isDue(context: RunContext, fee: Fee): boolean {
@@ -129,15 +141,8 @@ function planStages(context: RunContext, open: readonly PaymentStage[]): Stages 
 
 /** One debt alert for each Recipient of the Child, when the Payment is a debt or overdue. The key has the local day, so a repeated run in one day queues nothing. */
 async function queueDebtAlert(context: RunContext, fee: Fee, payment: Payment): Promise<void> {
-  const child = context.config.children.find((candidate) => candidate.id === fee.childId);
-  if (!context.debt || !child || !qualifiesForDebtAlert(payment, fee, context.debt)) return;
-  for (const recipient of context.config.recipients.filter((r) => r.child_ids.includes(fee.childId))) {
-    await context.outbox.enqueue("debt-alert", [payment.id, context.debt.today, recipient.telegram_chat_id], {
-      familyId: payment.familyId,
-      chatId: recipient.telegram_chat_id,
-      text: debtAlertText(recipient, child, fee, payment),
-    });
-  }
+  if (!context.debt || !qualifiesForDebtAlert(payment, fee, context.debt)) return;
+  await queueForRecipients(context, fee, payment, "debt-alert", [payment.id, context.debt.today], (recipient, child) => debtAlertText(recipient, child, fee, payment));
 }
 
 async function notifyPayment(context: RunContext, fee: Fee, payment: Payment, stages: Stages): Promise<void> {

@@ -20,7 +20,7 @@ export function formatAmount(grosze: number): string {
   return `${Math.trunc(grosze / 100)}.${pad(grosze % 100)}`;
 }
 
-/** The due date `YYYY-MM-DD' of a Payment, or an empty text when the Fee has no due day. */
+/** The due date `YYYY-MM-DD` of a Payment, or an empty text when the Fee has no due day. */
 export const dueDateOf = (fee: Fee, month: string): string => (fee.dueDay === null ? "" : `${month}-${String(fee.dueDay).padStart(2, "0")}`);
 
 const TEXT: Record<Wording, { new: MessageKey; reminder: MessageKey }> = {

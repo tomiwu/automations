@@ -54,13 +54,14 @@ const partsOf = (entry: OutboxEntry): { id: string; day: string } => {
 };
 
 /** The entries of the latest day for each Payment and Recipient (send), and the older ones (retire). */
-export function latestDay(queue: readonly OutboxEntry[]): { send: OutboxEntry[]; retire: OutboxEntry[] } {
+function latestDay(queue: readonly OutboxEntry[]): { send: OutboxEntry[]; retire: OutboxEntry[] } {
+  const slotOf = (entry: OutboxEntry): string => `${partsOf(entry).id}:${entry.chatId}`;
   const newest = new Map<string, string>();
   for (const entry of queue) {
-    const slot = `${partsOf(entry).id}:${entry.chatId}`;
-    if ((newest.get(slot) ?? "") < partsOf(entry).day) newest.set(slot, partsOf(entry).day);
+    const { day } = partsOf(entry);
+    if ((newest.get(slotOf(entry)) ?? "") < day) newest.set(slotOf(entry), day);
   }
-  const isLatest = (entry: OutboxEntry): boolean => newest.get(`${partsOf(entry).id}:${entry.chatId}`) === partsOf(entry).day;
+  const isLatest = (entry: OutboxEntry): boolean => newest.get(slotOf(entry)) === partsOf(entry).day;
   return { send: queue.filter(isLatest), retire: queue.filter((entry) => !isLatest(entry)) };
 }
 

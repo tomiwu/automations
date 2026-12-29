@@ -10,7 +10,9 @@ import { describe, expect, it } from "vitest";
 import { decidePayment } from "./decision.ts";
 import { listEffectiveFees } from "./effective-fees.ts";
 import { createConfigFeeSource } from "./fee-source.ts";
+import { runPayments } from "./engine.ts";
 import { prepareLedgerPass } from "./ledger-pass.ts";
+import { freshAccountIds } from "./ledger-view.ts";
 import { createTelegramNotifier, type TelegramClient } from "./notifier.ts";
 import { runPaymentsWatch } from "./run.ts";
 import {
@@ -56,7 +58,7 @@ async function scheduledPass(storage: MemoryStorage, flags: Partial<Flags>, now:
     familyId: FAMILY_ID,
     source: ledger.source,
     derivedFees: ledger.derivedFees,
-    freshAccountIds: new Set(ledger.states.filter((state) => state.fresh).map((state) => state.account.id)),
+    freshAccountIds: freshAccountIds(ledger.states),
     journalPrimary: true,
     notifier: remindersEnabled || flags.debtAlertsEnabled ? createTelegramNotifier(client) : undefined,
     sendQr: false,
@@ -118,6 +120,14 @@ async function prepare(kind: Kind): Promise<MemoryStorage> {
     await scheduledPass(storage, {});
     await decide(storage, kind.decision);
   }
+  return storage;
+}
+
+/** Queues the debt alert of the balance debt with the engine only, with no delivery. */
+async function queued(): Promise<MemoryStorage> {
+  const storage = await prepare(KINDS[0]!);
+  const ledger = await prepareLedgerPass({ runtime: fakeRuntime({ now: NOW }), storage, familyId: FAMILY_ID, remindersEnabled: false, journalPrimary: true, fallback: createConfigFeeSource() });
+  await runPayments({ debtAlertsEnabled: true, freshAccountIds: freshAccountIds(ledger.states), familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
   return storage;
 }
 
@@ -212,10 +222,7 @@ describe("debt alerts: at most one for a Payment and a Recipient in one day", ()
   });
 
   it("drops a queued alert at delivery when the Payment was paid in the meantime", async () => {
-    const storage = await prepare(KINDS[0]!);
-    const { runPayments } = await import("./engine.ts");
-    const ledger = await prepareLedgerPass({ runtime: fakeRuntime({ now: NOW }), storage, familyId: FAMILY_ID, remindersEnabled: false, journalPrimary: true, fallback: createConfigFeeSource() });
-    await runPayments({ debtAlertsEnabled: true, freshAccountIds: new Set([ACCOUNT_MONDO]), familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
+    const storage = await queued();
     expect(await storage.pendingNotifications(FAMILY_ID)).toHaveLength(1);
     await decide(storage, "paid");
     const { calls } = await scheduledPass(storage, { debtAlertsEnabled: true });
@@ -226,10 +233,7 @@ describe("debt alerts: at most one for a Payment and a Recipient in one day", ()
 
 describe("debt alerts: delivery checks again", () => {
   it("drops a queued alert at delivery when the ledger is not fresh any more", async () => {
-    const storage = await prepare(KINDS[0]!);
-    const { runPayments } = await import("./engine.ts");
-    const ledger = await prepareLedgerPass({ runtime: fakeRuntime({ now: NOW }), storage, familyId: FAMILY_ID, remindersEnabled: false, journalPrimary: true, fallback: createConfigFeeSource() });
-    await runPayments({ debtAlertsEnabled: true, freshAccountIds: new Set([ACCOUNT_MONDO]), familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
+    const storage = await queued();
     const later = new Date(NOW.getTime() + 2 * DAY);
     expect((await scheduledPass(storage, { debtAlertsEnabled: true }, later)).calls).toEqual([]);
     expect(await storage.pendingNotifications(FAMILY_ID)).toEqual([]);
@@ -249,14 +253,6 @@ describe("demo output", () => {
 });
 
 describe("debt alerts: failures and old entries", () => {
-  async function queued(): Promise<MemoryStorage> {
-    const storage = await prepare(KINDS[0]!);
-    const { runPayments } = await import("./engine.ts");
-    const ledger = await prepareLedgerPass({ runtime: fakeRuntime({ now: NOW }), storage, familyId: FAMILY_ID, remindersEnabled: false, journalPrimary: true, fallback: createConfigFeeSource() });
-    await runPayments({ debtAlertsEnabled: true, freshAccountIds: new Set([ACCOUNT_MONDO]), familyId: FAMILY_ID, storage, source: ledger.source, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
-    return storage;
-  }
-
   it("keeps the entry and reports the failure when Telegram fails, then sends it in the next run", async () => {
     const storage = await queued();
     const failing = fakeRuntime({ now: NOW });
