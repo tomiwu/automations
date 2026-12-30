@@ -52,6 +52,16 @@ export function duplicateEvents(summary: readonly string[]): string[] {
   return twice;
 }
 
+/** The count of the requests to a fake Supabase by method and table, for example `GET families`. */
+export function requestCounts(requests: readonly { method: string; url: string }[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { method, url } of requests) {
+    const key = `${method} ${new URL(url).pathname.replace("/rest/v1/", "")}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
 /** The count of each retry line by operation name, from the `warn` lines of a run. */
 export function retriesByOperation(lines: readonly string[]): Record<string, number> {
   const counts: Record<string, number> = {};

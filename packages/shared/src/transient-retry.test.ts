@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { D1_OVERLOAD_MESSAGE as D1_OVERLOAD } from "./transient-fault.test-fixtures.ts";
 import { HttpStatusError, errorClass, isTransientError, withTransientRetry } from "./transient-retry.ts";
-
-const D1_OVERLOAD = "D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.";
 
 function harness() {
   const delays: number[] = [];

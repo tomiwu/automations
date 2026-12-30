@@ -4,6 +4,8 @@ import type { KodyCredentialClient } from "kody:runtime";
 import { describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, string>();
+/** The count of the next package storage `get` calls that throw the D1 overload error. */
+const storageFaults = { get: 0 };
 const FAKE_VALUE = "sb_secret_FAKE0123456789";
 const credentialCalls: string[] = [];
 const fetchCalls: Array<{ input: unknown; init: unknown }> = [];
@@ -27,7 +29,10 @@ vi.mock("kody:runtime", () => ({
   },
   packageContext: { appBasePath: "/apps/example" },
   packageStorage: () => ({
-    get: async (key: string) => store.get(key),
+    get: async (key: string) => {
+      if (storageFaults.get-- > 0) throw new Error("D1_ERROR: D1 DB is overloaded.");
+      return store.get(key);
+    },
     set: async (key: string, value: string) => void store.set(key, value),
   }),
 }));
@@ -46,6 +51,7 @@ import {
   saveDeploymentConfig,
   type KodyHost,
 } from "./kody.ts";
+import { D1_OVERLOAD_MESSAGE as D1_OVERLOAD } from "./transient-fault.test-fixtures.ts";
 
 const credentialKey = btoa(String.fromCharCode(...new Uint8Array(32)));
 const config = { supabaseUrl: "https://example.supabase.co", familyId: "00000000-0000-0000-0000-000000000001", credentialKey };
@@ -200,8 +206,6 @@ describe("deployment config", () => {
   });
 });
 
-const D1_OVERLOAD = "D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.";
-
 describe("retryingStorage", () => {
   function flaky(failures: { get?: Error[]; set?: Error[] }) {
     const data = new Map<string, string>();
@@ -253,9 +257,15 @@ describe("retryingStorage", () => {
   });
 
   it("is what kodyStorage gives: the package storage retries a transient error", async () => {
-    const storage = kodyStorage();
+    const realSetTimeout = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", (callback: () => void) => realSetTimeout(callback, 0));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     store.set("config-key", "kept");
-    expect(await storage.get("config-key")).toBe("kept");
+    storageFaults.get = 1;
+    expect(await kodyStorage().get("config-key")).toBe("kept");
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^\[warn\] retry package storage get attempt=1\/3 error=D1Overload/));
+    log.mockRestore();
+    vi.unstubAllGlobals();
   });
 });
 

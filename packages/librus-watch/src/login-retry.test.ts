@@ -66,7 +66,7 @@ describe("Librus login retry after a transient timeout", () => {
     expect(fake.portalCalls()).toBe(2);
   });
 
-  it("makes at most 2 login attempts for the life of the session, even after a second call", async () => {
+  it("does not retry in a later login call after the session used its 2 attempts", async () => {
     const fake = librus(failFirst(5));
     const { made } = session(fake);
     await expect(made.login()).rejects.toBeInstanceOf(LibrusTimeoutError);
@@ -147,6 +147,12 @@ describe("loginRetryAllowed", () => {
     const allowed = loginRetryAllowed({ budget: createFetchBudget({ store: ledger(2300), now }), counter } as unknown as RunDeps)!;
     expect(await allowed()).toBe(true);
     total = 60;
+    expect(await allowed()).toBe(false);
+  });
+
+  it("counts the fetches of the run before the source was made (config reads, earlier Accounts)", async () => {
+    const counter = { count: () => ({ total: 60, hosts: {} }) };
+    const allowed = loginRetryAllowed({ budget: createFetchBudget({ store: ledger(2300), now }), counter } as unknown as RunDeps)!;
     expect(await allowed()).toBe(false);
   });
 });

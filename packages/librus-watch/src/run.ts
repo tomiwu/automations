@@ -70,13 +70,12 @@ export function createChargeFetch(remainingAtStart: number, countTotal: () => nu
 
 /**
  * Tells the Librus session if it may retry the login after a timeout. The retry is allowed only when the fetches that stay
- * in the week, after the fetches of this run so far, are not below the reserve. Without a budget there is no check.
+ * in the week, after all fetches of this run so far, are not below the reserve. Without a budget there is no check.
  */
 export function loginRetryAllowed(deps: RunDeps): (() => Promise<boolean>) | undefined {
   const { budget, counter } = deps;
   if (!budget) return undefined;
-  const startTotal = counter?.count().total ?? 0;
-  return async () => (await budget.remaining()) - ((counter?.count().total ?? 0) - startTotal) >= (deps.fetchReserve ?? DEFAULT_FETCH_RESERVE);
+  return async () => (await budget.remaining()) - (counter?.count().total ?? 0) >= (deps.fetchReserve ?? DEFAULT_FETCH_RESERVE);
 }
 
 /** Adds the fetches of the run to the ledger, and marks the day when a fetch failed on the plan limit. */

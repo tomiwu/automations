@@ -209,12 +209,16 @@ function toActivity(row: Row): Row {
 
 const isConflict = (error: unknown): boolean => error instanceof HttpStatusError && error.status === 409;
 
-/** The last event of each stream in a batch of events, by stream. */
+type HeadFields = Pick<NewJournalEvent, "familyId" | "stream" | "seq" | "contentHash">;
+
+const headKey = (event: HeadFields): string => `${event.familyId}|${event.stream}|${event.seq}|${event.contentHash}`;
+
+/** The last event of each stream in a batch of events. */
 function lastOfEachStream(events: readonly NewJournalEvent[]): NewJournalEvent[] {
   const last = new Map<string, NewJournalEvent>();
   for (const event of events) {
-    const known = last.get(`${event.familyId}|${event.stream}`);
-    if (!known || known.seq < event.seq) last.set(`${event.familyId}|${event.stream}`, event);
+    const key = `${event.familyId}|${event.stream}`;
+    if ((last.get(key)?.seq ?? -Infinity) < event.seq) last.set(key, event);
   }
   return [...last.values()];
 }
@@ -226,10 +230,10 @@ function lastOfEachStream(events: readonly NewJournalEvent[]): NewJournalEvent[]
 async function headsShowBatch(storage: StorageAdapter, events: readonly NewJournalEvent[]): Promise<boolean> {
   const last = lastOfEachStream(events);
   const families = [...new Set(last.map((event) => event.familyId))];
-  const heads = (
-    await Promise.all(families.map((familyId) => storage.listHeads(familyId, { streams: last.filter((event) => event.familyId === familyId).map((event) => event.stream) })))
-  ).flat();
-  return last.every((event) => heads.some((head) => head.familyId === event.familyId && head.stream === event.stream && head.seq === event.seq && head.contentHash === event.contentHash));
+  const streamsOf = (familyId: string) => last.filter((event) => event.familyId === familyId).map((event) => event.stream);
+  const heads = await Promise.all(families.map((familyId) => storage.listHeads(familyId, { streams: streamsOf(familyId) })));
+  const saved = new Set(heads.flat().map(headKey));
+  return last.every((event) => saved.has(headKey(event)));
 }
 
 /** StorageAdapter on top of the PostgREST API of Supabase. It uses plain fetch. */

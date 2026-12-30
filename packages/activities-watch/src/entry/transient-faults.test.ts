@@ -2,7 +2,7 @@ import { createFakePostgrest, type FakeFault, type FakePostgrest } from "@automa
 import { encryptCredential, importCredentialKey, newCredentialKey } from "@automations/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeKodyCredential } from "../../../shared/src/kody-fake.test-fixtures.ts";
-import { duplicateEvents, flakyPackageStorage, journalSummary, recordFaultDemo, retriesByOperation, type FlakyPackageStorage } from "../../../shared/src/transient-fault.test-fixtures.ts";
+import { duplicateEvents, flakyPackageStorage, journalSummary, recordFaultDemo, requestCounts, retriesByOperation, type FlakyPackageStorage } from "../../../shared/src/transient-fault.test-fixtures.ts";
 import { FAMILY_ID, SECRETS, danceActivity, eduskyAccount, testConfig } from "../test-fixtures.ts";
 
 const SUPABASE_SECRET = "sb_secret_FAKE0123456789";
@@ -96,13 +96,8 @@ async function runScheduled(faults: { storage: { get: number; set: number }; sup
   const { default: scheduled } = await import("./scheduled.ts");
   const result = await scheduled().catch((error: Error) => ({ error: error.message }));
   log.mockRestore();
-  const requests: Record<string, number> = {};
-  for (const { method, url } of server.requests) {
-    const key = `${method} ${new URL(url).pathname.replace("/rest/v1/", "")}`;
-    requests[key] = (requests[key] ?? 0) + 1;
-  }
   const warns = logs.filter((line) => line.startsWith("[warn] retry"));
-  return { result, events: await journalSummary(server.fetch, SUPABASE_SECRET), texts: world.texts, warns, storage, server, requests };
+  return { result, events: await journalSummary(server.fetch, SUPABASE_SECRET), texts: world.texts, warns, storage, server, requests: requestCounts(server.requests) };
 }
 
 const FIRST_READ: FakeFault = { method: "GET", status: 503 };
