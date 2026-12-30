@@ -23,13 +23,13 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 
 | Export | Result |
 | --- | --- |
-| `./scheduled` | One scheduled pass. It takes no input. It rejects when something failed. |
+| `./scheduled` | One scheduled pass. It takes no input. It does not reject for a partial failure: a failed Watcher, timetable, Account or delivery gives `{ ok: false, partialFailures: [{ part, service, outcome }] }` (names and codes only: no account ID, child name or URL) and logs one `error` line with the counts. The run keeps all data that it saved. `{ ok: true }` means that every part succeeded. (#366) |
 | `./upcoming` | `{ childId?, days? }`. Homework and tests with the Lesson they fall on. |
 | `./lessons` | `{ childId? }`. The Lessons of the next 14 days. |
 | `./calendar` | `{ childId? }`. The Lessons of the next 14 days and the homework and tests of the same days, in one read with one Librus login. Use it instead of `lessons` plus `upcoming`. |
 | `./children` | No input. `{ children }`: `id`, `name` and `calendar_id` of every Child. |
 | `./events` | `{ childId?, from?, to?, since? }`. The stored content of the Items (meetings, days off, trips, Terminarz entries, announcements, messages, grades) as `events`. `from` and `to` are `YYYY-MM-DD`; `since` is an ISO time for `firstSeen` (default 7 days ago). It reads Supabase only: no Librus login. |
-| `./stored-lessons` | `{ childId?, from?, to? }`. The Lessons and homework as the Journal stores them, with `lastSavedAt` and `lastCheck`. Each Lesson and homework entry has `childId` (the Journal `child_id`). `from` defaults to today, `to` to `from` + 13 (at most 60 days). Vanished entries stay with `vanished: true`. It reads Supabase only (4 fetches at most): no Librus login. |
+| `./stored-lessons` | `{ childId?, from?, to? }`. The Lessons and homework as the Journal stores them, with `lastSavedAt`, `lastTimetableOkAt`, `lastHomeworkOkAt` and `lastCheck`. Each Lesson and homework entry has `childId` (the Journal `child_id`). `from` defaults to today, `to` to `from` + 13 (at most 60 days). Vanished entries stay with `vanished: true`. It reads Supabase only (4 fetches at most): no Librus login. |
 | `./telegram` | The webhook `telegram`. A Telegram update, or the envelope `{ webhook, request }`. `{ ok: true }`. A `pay:` press goes unchanged to `kody:@tomiwu/payments-watch/telegram-update`. Other updates give one log line. It rejects when the forward fails. |
 | `./stream-history` | `{ stream }` (text, at most 300 characters). The Journal events of one stream, oldest first, and the state they give (`null` for an unknown stream). Works for `lesson:`, `homework:`, `session:`, `item:` and `check:` streams. It reads Supabase only (1 fetch). |
 
@@ -68,11 +68,13 @@ Use `./stored-lessons` and `./stream-history` for the calendar sync. They read S
 ### `./stored-lessons`
 
 - **Input:** `{ childId?, from?, to? }`. `from` and `to` are `YYYY-MM-DD`. `from` is today by default. `to` is `from` + 13 days by default. The range is at most 60 days. Other keys are rejected.
-- **Output:** `{ childId, child, timezone, from, to, lastSavedAt, lastCheck, lessons, homework, fetches? }`.
+- **Output:** `{ childId, child, timezone, from, to, lastSavedAt, lastTimetableOkAt, lastHomeworkOkAt, lastCheck, lessons, homework, fetches? }`.
 - `lessons` has the Lessons of the range. Each has `id`, `stream`, `date`, `period`, `start`, `end`, `subject`, `teacher`, `room`, `status`, `cancelled`, `substituteTeacher`, `homeworkGiven` and `testAtNextLesson`. A Lesson on a school or class day off of Librus (an Item of kind `dayOff`) has `status: "cancelled"`, `cancelled: true` and `cancelReason: { reason: "day_off", sourceStream, sourceId }`. A day off wins over the timetable. Other Items never cancel a Lesson. The Lesson stays in the list.
 - `homework` has the homework and tests of the range. Each has `id`, `stream`, `category`, `isTest`, `date`, `subject`, `content`, `teacher`, `lessonNo`, `start` and `end`.
 - Each entry also has `vanished`, `seq` and `lastChanged`. A vanished entry stays in the result with `vanished: true`.
-- `lastSavedAt` is the time of the last `CheckCompleted` event. It is `null` before the first save. `lastCheck` is `{ timetableOk, homeworkOk }` of that pass. Use them to find stale data.
+- `lastSavedAt` is the time of the last **check**, not of the last successful read: a run where both parts failed still appends a `CheckCompleted`, so `lastSavedAt` is fresh while the data is old. It is `null` before the first save. **Readers must use `lastTimetableOkAt` and `lastHomeworkOkAt`**: the time that the timetable or the homework part last succeeded (the run time of the last good run, kept from the previous head when a run failed). `lastCheck` is `{ timetableOk, homeworkOk, failedParts }` of the last pass; `failedParts` is for example `["timetable"]`. A head that was saved before #366 has none of the new fields: `lastTimetableOkAt` and `lastHomeworkOkAt` are `null` and `failedParts` is `null`. A part that never succeeded also gives `null`.
+- The same fields are in the payload of each new `CheckCompleted` of `check:librus-watch:<child>` (`timetableOkAt`, `homeworkOkAt`, `failedParts`). The old values come from the head that the run reads already, so there is no extra fetch.
+- **Offline proof:** `npx vitest run src/stored-lessons.test.ts src/journal-librus.test.ts`. With `PARTIAL_DEMO=1` the test writes the output of the failed-timetable case to `/tmp/partial-failure-demo.json` (`lastSavedAt` is newer than `lastTimetableOkAt`).
 - **Fetches:** the config, the heads of the Lessons and homework, and the head of the check stream, and the heads of the day-off Items. This is 4 Supabase fetches at most. There is no Librus fetch.
 
 ### `./stream-history`

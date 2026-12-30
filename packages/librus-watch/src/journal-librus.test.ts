@@ -1,6 +1,6 @@
 import { createMemoryStorage } from "@automations/librus-data";
 import { describe, expect, it } from "vitest";
-import { appendLibrusJournal } from "./journal-librus.ts";
+import { appendLibrusJournal, appendLibrusJournalReport } from "./journal-librus.ts";
 import { CHILD1, FAMILY_ID, fakeSource, lesson } from "./test-fixtures.ts";
 import type { HomeworkItem } from "./types.ts";
 
@@ -137,6 +137,61 @@ describe("appendLibrusJournal homework", () => {
     expect(await pass(null)).toBe(1);
     const events = await storage.listEvents(FAMILY_ID);
     expect(events.map((e) => e.eventType)).toEqual(["CheckCompleted"]);
-    expect(events[0]?.payload).toEqual({ timetableOk: false, homeworkOk: false, lessons: 0, homework: 0 });
+    expect(events[0]?.payload).toEqual({
+      timetableOk: false, homeworkOk: false, lessons: 0, homework: 0, timetableOkAt: null, homeworkOkAt: null, failedParts: ["timetable", "homework"],
+    });
+  });
+});
+
+describe("appendLibrusJournal part success times", () => {
+  const FIRST = new Date("2026-01-07T04:30:00Z");
+  const SECOND = new Date("2026-01-08T04:30:00Z");
+
+  async function passAt(ctx: ReturnType<typeof setup>, now: Date, items: HomeworkItem[] | undefined) {
+    const { storage, source } = ctx;
+    return appendLibrusJournal({ storage, familyId: FAMILY_ID, childId: CHILD1, source, timezone: "UTC", now, homework: items });
+  }
+  const lastCheck = async (ctx: ReturnType<typeof setup>) => {
+    const events = (await ctx.storage.listEvents(FAMILY_ID)).filter((e) => e.stream.startsWith("check:"));
+    return events[events.length - 1]!.payload;
+  };
+
+  it("sets both times and no failed part when both parts succeeded", async () => {
+    const ctx = setup();
+    await passAt(ctx, FIRST, []);
+    expect(await lastCheck(ctx)).toMatchObject({ timetableOkAt: FIRST.toISOString(), homeworkOkAt: FIRST.toISOString(), failedParts: [] });
+  });
+
+  it("keeps the time of the previous success for a failed timetable and names the part", async () => {
+    const ctx = setup();
+    await passAt(ctx, FIRST, []);
+    ctx.source.timetableError = "Librus down";
+    await passAt(ctx, SECOND, []);
+    expect(await lastCheck(ctx)).toMatchObject({
+      timetableOk: false, timetableOkAt: FIRST.toISOString(), homeworkOkAt: SECOND.toISOString(), failedParts: ["timetable"],
+    });
+  });
+
+  it("keeps the homework time for a failed homework part", async () => {
+    const ctx = setup();
+    await passAt(ctx, FIRST, []);
+    await passAt(ctx, SECOND, undefined);
+    expect(await lastCheck(ctx)).toMatchObject({ timetableOkAt: SECOND.toISOString(), homeworkOkAt: FIRST.toISOString(), failedParts: ["homework"] });
+  });
+
+  it("gives null for a part that never succeeded, also after an old head without the fields", async () => {
+    const ctx = setup();
+    await ctx.storage.appendEvents([
+      { familyId: FAMILY_ID, childId: CHILD1, stream: `check:librus-watch:${CHILD1}`, seq: 1, kind: "check", day: "2026-01-06", eventType: "CheckCompleted", payload: { timetableOk: true, homeworkOk: true }, contentHash: "old", source: "librus-watch" },
+    ]);
+    ctx.source.timetableError = "Librus down";
+    await passAt(ctx, SECOND, []);
+    expect(await lastCheck(ctx)).toMatchObject({ timetableOkAt: null, homeworkOkAt: SECOND.toISOString(), failedParts: ["timetable"] });
+  });
+
+  it("returns the failed parts of the run", async () => {
+    const ctx = setup();
+    ctx.source.timetableError = "Librus down";
+    expect(await appendLibrusJournalReport({ storage: ctx.storage, familyId: FAMILY_ID, childId: CHILD1, source: ctx.source, timezone: "UTC", now: FIRST, homework: [] })).toEqual({ count: 1, failedParts: ["timetable"] });
   });
 });

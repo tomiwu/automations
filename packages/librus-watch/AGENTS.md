@@ -16,11 +16,11 @@ import upcoming from "kody:@tomiwu/librus-watch/upcoming";
 | `./lessons` | `{ childId? }` | Lessons of the next 14 days | logs in to Librus, read-only |
 | `./calendar` | `{ childId? }` | Lessons and upcoming homework and tests of the next 14 days, one login | logs in to Librus, read-only |
 | `./upcoming` | `{ childId?, days? }` | homework and tests with their Lesson | logs in to Librus, read-only |
-| `./stored-lessons` | `{ childId?, from?, to? }` | `{ childId, child, timezone, from, to, lastSavedAt, lastCheck, lessons, homework }`. A Lesson on a Librus day off has `status: "cancelled"`, `cancelled: true` and `cancelReason: { reason: "day_off", sourceStream, sourceId }`. Each Lesson and homework entry has `childId` (the Journal `child_id`), `vanished`, `seq`, `lastChanged` | none (reads Supabase only, 4 fetches at most) |
+| `./stored-lessons` | `{ childId?, from?, to? }` | `{ childId, child, timezone, from, to, lastSavedAt, lastTimetableOkAt, lastHomeworkOkAt, lastCheck, lessons, homework }`. `lastSavedAt` is the time of the last check, NOT of the last good read: use `lastTimetableOkAt` and `lastHomeworkOkAt` (`null` for an old head or a part that never succeeded). `lastCheck` is `{ timetableOk, homeworkOk, failedParts }`. A Lesson on a Librus day off has `status: "cancelled"`, `cancelled: true` and `cancelReason: { reason: "day_off", sourceStream, sourceId }`. Each Lesson and homework entry has `childId` (the Journal `child_id`), `vanished`, `seq`, `lastChanged` | none (reads Supabase only, 4 fetches at most) |
 | `./stream-history` | `{ stream }` | `{ stream, events, state }`. `state` is `null` for an unknown stream | none (reads Supabase only, 1 fetch) |
 | `./events` | `{ childId?, from?, to?, since? }` | `{ childId, child, from, to, since, events }`. Each event: `id`, `kind`, `date`, `endDate`, `start`, `end`, `title`, `text`, `sender`, `subject`, `category`, `sourceUpdatedAt`, `firstSeen` | none (reads Supabase only, no Librus login) |
 | `./telegram` | Telegram update or webhook envelope | `{ ok: true }` | Webhook only. Forwards `pay:` presses to `payments-watch`. Do not call it as a live test. |
-| `./scheduled` | none | `{ ok: true }` | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
+| `./scheduled` | none | `{ ok: true, fetches }`, or `{ ok: false, partialFailures: [{ part, service, outcome }], fetches }` when a part failed (no throw, data stays saved) | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
 
 `./scheduled` is the only job in `package.json` (`kody.jobs`). Do not call it as a test: `./scheduled` can send real messages.
 
@@ -30,7 +30,7 @@ The Watchers store the full content of each new Item in the Supabase table `item
 
 ## Journal
 
-`./scheduled` appends Lesson and homework events to the append-only table `journal_events` (ADR 0006). It uses only data that the run read already. The calendar sync must use `./stored-lessons` (and `./stream-history` for one stream). It must not use `./lessons`, `./calendar` and `./upcoming`: those log in to Librus and stay for manual use. `from` defaults to today, `to` to `from` + 13 (at most 60 days). Check `lastSavedAt` and `lastCheck` for stale data. Nothing changes or deletes a Journal event.
+`./scheduled` appends Lesson and homework events to the append-only table `journal_events` (ADR 0006). It uses only data that the run read already. The calendar sync must use `./stored-lessons` (and `./stream-history` for one stream). It must not use `./lessons`, `./calendar` and `./upcoming`: those log in to Librus and stay for manual use. `from` defaults to today, `to` to `from` + 13 (at most 60 days). Check `lastTimetableOkAt`, `lastHomeworkOkAt` and `lastCheck.failedParts` for stale data. Do not use `lastSavedAt` for this: a failed run moves it. Nothing changes or deletes a Journal event.
 
 ## Config
 
@@ -53,7 +53,7 @@ Supabase requests go through the fetch of the Kody Key credential `supabase` (`c
 
 - Without `childId`, `lessons` and `upcoming` need a Family with exactly one Child with Librus; otherwise they reject.
 - The first run of each scope (`<watcher>:<child id>`) is a silent Baseline: nothing is sent.
-- A failing Account or Watcher does not stop the others. `./scheduled` rejects at the end with all failures joined by `; `.
+- A failing Account or Watcher does not stop the others. `./scheduled` does not reject for these failures. It returns `{ ok: false, partialFailures }` (service names and outcome codes only) and logs one `error` line with the count (#366). It rejects only for a fault that stops the run, for example a config fault.
 - Librus maintenance windows make the login fail; retry later instead of changing config.
 - A Librus login timeout gets one more login attempt after a backoff (at most 2 attempts for each Account in a run), but not below the fetch reserve. Supabase and package-storage faults that are transient get at most 3 attempts (`withTransientRetry`, #365). A retry shows as a `warn` line `retry <operation> attempt=<n>/3 ...`. A fault that is not transient is not retried.
 - Exports that take no input reject any non-empty object.

@@ -55,8 +55,14 @@ export interface StoredLessonsExport {
   timezone: string;
   from: string;
   to: string;
+  /** The time of the last check. It is NOT the time of the last successful read: a failed part still moves it. Use `lastTimetableOkAt` and `lastHomeworkOkAt`. */
   lastSavedAt: string | null;
-  lastCheck: { timetableOk: boolean; homeworkOk: boolean } | null;
+  /** The time that the timetable part last succeeded. `null` when it never did, or when the head is old (no field). */
+  lastTimetableOkAt: string | null;
+  /** The time that the homework part last succeeded. `null` as for `lastTimetableOkAt`. */
+  lastHomeworkOkAt: string | null;
+  /** The parts of the last check. `failedParts` is `null` for an old head without the field. */
+  lastCheck: { timetableOk: boolean; homeworkOk: boolean; failedParts: string[] | null } | null;
   lessons: StoredLesson[];
   homework: StoredHomework[];
 }
@@ -134,13 +140,23 @@ function withDaysOff(lessons: StoredLesson[], daysOff: DayOff[]): StoredLesson[]
   });
 }
 
-function checkOf(heads: JournalEvent[]): Pick<StoredLessonsExport, "lastSavedAt" | "lastCheck"> {
+type CheckFields = Pick<StoredLessonsExport, "lastSavedAt" | "lastTimetableOkAt" | "lastHomeworkOkAt" | "lastCheck">;
+
+const timeOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+function checkOf(heads: JournalEvent[]): CheckFields {
   const [head] = heads;
-  if (!head) return { lastSavedAt: null, lastCheck: null };
-  const payload = head.payload as { timetableOk?: boolean; homeworkOk?: boolean };
+  if (!head) return { lastSavedAt: null, lastTimetableOkAt: null, lastHomeworkOkAt: null, lastCheck: null };
+  const payload = head.payload as { timetableOk?: boolean; homeworkOk?: boolean; timetableOkAt?: unknown; homeworkOkAt?: unknown; failedParts?: unknown };
   return {
     lastSavedAt: head.recordedAt.toISOString(),
-    lastCheck: { timetableOk: payload.timetableOk === true, homeworkOk: payload.homeworkOk === true },
+    lastTimetableOkAt: timeOrNull(payload.timetableOkAt),
+    lastHomeworkOkAt: timeOrNull(payload.homeworkOkAt),
+    lastCheck: {
+      timetableOk: payload.timetableOk === true,
+      homeworkOk: payload.homeworkOk === true,
+      failedParts: Array.isArray(payload.failedParts) ? payload.failedParts.map(String) : null,
+    },
   };
 }
 

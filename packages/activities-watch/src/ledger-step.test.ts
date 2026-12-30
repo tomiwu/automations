@@ -3,7 +3,7 @@ import { createMemoryStorage, ledgerCheckStream, ledgerStream } from "@automatio
 import { createFetchBudget, fakeRuntime, LEDGER_KEY, type Account, type Config } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { newActiveNowRun } from "./activenow-source.ts";
-import { runActivitiesWatch } from "./run.ts";
+import { runActivitiesWatch, runActivitiesWatchReport } from "./run.ts";
 import { isLedgerDue, runLedgerStep, LEDGER_DUE_AFTER_MS } from "./ledger-step.ts";
 import { activityTargets } from "./targets.ts";
 import { CHILD2, FAMILY_ID, NOW_ACCOUNT, SECRETS, activeNowAccount, card, month, testConfig } from "./test-fixtures.ts";
@@ -104,7 +104,7 @@ describe("runLedgerStep cadence", () => {
   it.each(["ok", "error", "login_redirect", "block"])("sends no request when the check head with outcome %s is 2 hours old", async (outcome) => {
     const { storage, step, paths, runtime } = setup();
     await seedCheck(storage, 2, outcome);
-    expect(await step()).toEqual({ accounts: 1, due: 0, read: 0, changed: 0, failed: 0 });
+    expect(await step()).toEqual({ accounts: 1, due: 0, read: 0, changed: 0, failed: 0, partialFailures: [] });
     expect(paths).toEqual([]);
     expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=0 read=0 changed=0 failed=0");
   });
@@ -112,7 +112,7 @@ describe("runLedgerStep cadence", () => {
   it("reads once and saves events when the head is 21 hours old", async () => {
     const { storage, step, checks, snapshots, requests } = setup();
     await seedCheck(storage, 21, "ok");
-    expect(await step()).toEqual({ accounts: 1, due: 1, read: 1, changed: 1, failed: 0 });
+    expect(await step()).toEqual({ accounts: 1, due: 1, read: 1, changed: 1, failed: 0, partialFailures: [] });
     expect(requests("/users/sign_in")).toBe(2);
     expect((await snapshots()).map((event) => event.eventType)).toEqual(["LedgerObserved"]);
     expect((await checks()).map((event) => [event.seq, event.payload.outcome])).toEqual([[1, "ok"], [2, "ok"]]);
@@ -150,7 +150,7 @@ describe("runLedgerStep cadence", () => {
   it("has nothing to do without an ActiveNow Account, and does not read the heads", async () => {
     const { step, storage } = setup(happy(), { ...activeNowOnly(), accounts: [] });
     storage.listHeads = async () => Promise.reject(new Error("read"));
-    expect(await step()).toEqual({ accounts: 0, due: 0, read: 0, changed: 0, failed: 0 });
+    expect(await step()).toEqual({ accounts: 0, due: 0, read: 0, changed: 0, failed: 0, partialFailures: [] });
   });
 });
 
@@ -163,6 +163,22 @@ describe("runLedgerStep failures", () => {
     expect(await checks(SECOND_ACCOUNT)).toEqual([]);
     expect(await snapshots()).toEqual([]);
     expect(paths.filter((entry) => entry === "GET /users/sign_in")).toHaveLength(1);
+  });
+
+  it("lists the failed Account and the Account that the block stopped, by service and outcome only", async () => {
+    const answers = { ...happy(), "GET /client_panel/settlements/index": { status: 403, body: BLOCKED } };
+    const config = twoAccounts();
+    const { step } = setup(answers, config);
+    const summary = await step({ targets: activityTargets(config).targets });
+    expect(summary.partialFailures).toEqual([
+      { part: "ledger", service: "activenow", outcome: "block" },
+      { part: "ledger", service: "activenow", outcome: "block" },
+    ]);
+  });
+
+  it("lists no partial failure when every due ledger was read", async () => {
+    const { step } = setup();
+    expect((await step()).partialFailures).toEqual([]);
   });
 
   it("saves outcome login_redirect when the settlements index is the login form, and keeps the older snapshot", async () => {
@@ -269,6 +285,24 @@ describe("the ledger step in the scheduled run", () => {
     const { pass, checks } = runSetup(answers);
     expect(await pass()).toEqual([]);
     expect((await checks())[0]?.payload.outcome).toBe("login_redirect");
+  });
+
+  it("reports a failed ledger as a partial failure with one error log line, and no Account ID", async () => {
+    const answers = { ...happy(), "GET /client_panel/settlements/index": { body: LOGIN_FORM } };
+    const { runtime, storage } = setup(answers);
+    const messenger = { send: async () => undefined };
+    const report = await runActivitiesWatchReport({ runtime, storage, messenger, familyId: FAMILY_ID });
+    expect(report.failures).toEqual([]);
+    expect(report.partialFailures).toEqual([{ part: "ledger", service: "activenow", outcome: "login_redirect" }]);
+    expect(runtime.logs.filter((log) => log.level === "error").map((log) => log.message)).toEqual(["partial failure: 1 of 1 ledgers not read"]);
+    expect(JSON.stringify(report.partialFailures)).not.toContain(NOW_ACCOUNT);
+  });
+
+  it("reports no partial failure when every part succeeded", async () => {
+    const { runtime, storage } = setup();
+    const report = await runActivitiesWatchReport({ runtime, storage, messenger: { send: async () => undefined }, familyId: FAMILY_ID });
+    expect(report).toMatchObject({ failures: [], partialFailures: [] });
+    expect(runtime.logs.filter((log) => log.level === "error")).toEqual([]);
   });
 
   it("skips the ledger when the Sessions step got a block page and sends no ledger request", async () => {

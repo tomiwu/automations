@@ -1,5 +1,6 @@
 import { createMemoryStorage } from "@automations/librus-data";
 import { countFetches, fakeRuntime, type Config } from "@automations/shared";
+import { readScheduledOutcomes } from "../scheduled-outcomes.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const FAMILY_ID = "00000000-0000-4000-8000-000000000001";
@@ -35,6 +36,7 @@ storage.setFee({
 const photoCalls: string[] = [];
 let paymentPhotos = false;
 let remindersEnabled = true;
+let journalPrimary = false;
 
 const ledgerStore = { data: new Map<string, string>(), async get(key: string) { return this.data.get(key); }, async set(key: string, value: string) { this.data.set(key, value); } };
 
@@ -46,6 +48,7 @@ vi.mock("./common.ts", () => ({
     counter: countFetches(async () => new Response("")),
     paymentPhotos,
     remindersEnabled,
+    journalPrimary,
     counters: ledgerStore,
   }),
   telegramMessenger: { send: async (chatId: string, text: string) => void sent.push(`${chatId}|${text}`) },
@@ -80,6 +83,35 @@ describe("scheduled entry", () => {
     expect(photoCalls).toEqual([]);
     expect(sent).toEqual([]);
     paymentPhotos = false;
+  });
+
+  it("returns ok false with the ledgers that could not be checked, records the run as failed and does not throw", async () => {
+    const config = await storage.loadConfig(FAMILY_ID);
+    const account = (id: string, service: string) => ({ id, family_id: FAMILY_ID, child_id: CHILD1, service, enabled: true }) as never;
+    config.accounts.push(account("00000000-0000-4000-8000-0000000000a2", "edusky"), account("00000000-0000-4000-8000-0000000000a3", "mondo"));
+    journalPrimary = true;
+    try {
+      expect(await scheduled()).toEqual({
+        ok: false,
+        partialFailures: [{ part: "ledger", service: "edusky", outcome: "missing" }, { part: "ledger", service: "mondo", outcome: "missing" }],
+      });
+      expect((await readScheduledOutcomes(ledgerStore)).at(-1)).toMatchObject({ ok: false });
+    } finally {
+      config.accounts.length = 0;
+      journalPrimary = false;
+    }
+  });
+
+  it("returns ok false and does not throw when a step of the pass failed", async () => {
+    const original = storage.listFees.bind(storage);
+    vi.spyOn(storage, "listFees").mockImplementationOnce(original).mockRejectedValueOnce(new Error("db down"));
+    const result = await scheduled();
+    expect(result).toMatchObject({ ok: false, partialFailures: [{ part: expect.any(String), service: "supabase", outcome: "error" }] });
+    expect(JSON.stringify(result)).not.toContain("db down");
+  });
+
+  it("returns ok true with no partialFailures key when every ledger is fresh and no step failed", async () => {
+    expect(await scheduled()).toStrictEqual({ ok: true });
   });
 
   it("rejects when the pass failed", async () => {

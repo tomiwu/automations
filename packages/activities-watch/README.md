@@ -54,7 +54,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 
 | Export | Result |
 | --- | --- |
-| `./scheduled` | One scheduled pass. It takes no input. It rejects when something failed. |
+| `./scheduled` | One scheduled pass. It takes no input. It does not reject for a partial failure: a failed Account, ledger (read, or stopped by a block or login redirect), Journal write or delivery gives `{ ok: false, partialFailures: [{ part, service, outcome }] }` (names and codes only: no account ID, child name or URL) and logs one `error` line with the counts. The run keeps all data that it saved. `{ ok: true }` means that every part succeeded. A due ledger that was not read has `part: "ledger"` and the service of its Account, for example `partial failure: 3 of 6 ledgers not read` in the log. A deliberate skip below the fetch reserve is not a failure. (#366) |
 | `./sessions` | No input. `{ sessions, errors }`: every Session of every Child for the next 14 days, ordered by start. |
 | `./stored-sessions` | `{ childId?, from?, to? }`. `{ timezone, from, to, accounts, sessions, fetches }`: the Sessions as the Journal stores them, ordered by start, with `lastSavedAt` of each Account (null before the first save). Each Session and Account has `childId` (the Journal `child_id`). `from` defaults to today, `to` to `from` + 13 (at most 60 days). Vanished Sessions stay with `vanished: true`. It reads Supabase only (3 fetches at most): no app login. |
 | `./after-school` | `{ childId, day, language? }`. `{ text }`: the after-school section of one Child. |

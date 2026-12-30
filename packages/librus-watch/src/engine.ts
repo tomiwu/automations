@@ -1,4 +1,4 @@
-import type { Child, Language, Recipient } from "@automations/shared";
+import { failureOutcome, type Child, type Language, type PartialFailure, type Recipient } from "@automations/shared";
 import type { NewItemDetail, NewNotification, StorageAdapter } from "@automations/librus-data";
 import {
   formatAbsence,
@@ -236,6 +236,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** The failure texts of a Check, and the homework Items when the `homework` Watcher ran without a failure. */
 export interface ChildCheckResult {
   failures: string[];
+  /** One entry for each failed Watcher: the Watcher name, the service `librus` and an outcome code. No error text. */
+  partialFailures: PartialFailure[];
   homework?: HomeworkItem[];
 }
 
@@ -244,7 +246,7 @@ export interface ChildCheckResult {
  * Returns one failure text for each failed Watcher, and the homework Items that the run read.
  */
 export async function checkChild(check: ChildCheck, watchers: readonly WatcherName[] = WATCHERS_IN_ORDER): Promise<ChildCheckResult> {
-  const result: ChildCheckResult = { failures: [] };
+  const result: ChildCheckResult = { failures: [], partialFailures: [] };
   for (const watcher of watchers) {
     try {
       const items = await runWatcher(check, watcher);
@@ -253,6 +255,7 @@ export async function checkChild(check: ChildCheck, watchers: readonly WatcherNa
     } catch (error) {
       check.log?.(`watcher ${watcher}: fail`);
       result.failures.push(`${watcher}: ${messageOf(error)}`);
+      result.partialFailures.push({ part: watcher, service: "librus", outcome: failureOutcome(messageOf(error)) });
     }
   }
   return result;

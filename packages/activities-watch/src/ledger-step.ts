@@ -1,6 +1,6 @@
 import { ledgerCheckStream } from "@automations/librus-data";
 import type { JournalEvent, LedgerCheckOutcome, StorageAdapter } from "@automations/librus-data";
-import { belowReserve, formatReserveSkip, type FetchBudget, type Runtime } from "@automations/shared";
+import { belowReserve, formatReserveSkip, type FetchBudget, type PartialFailure, type Runtime } from "@automations/shared";
 import { ledgerFailureOutcome, readActiveNowLedger, type ActiveNowLedgerRead } from "./activenow-ledger.ts";
 import { loginOf, messageOf, type ActiveNowRun } from "./activenow-source.ts";
 import { createEduskyLedgerReader, type EduskyLedgerReader } from "./edusky-ledger.ts";
@@ -34,7 +34,11 @@ export interface LedgerSummary {
   read: number;
   changed: number;
   failed: number;
+  /** One entry for each due ledger that was not read: the failed read and the reads that a block or login redirect stopped. No account ID. */
+  partialFailures: PartialFailure[];
 }
+
+const ledgerFailure = (target: ActivityTarget, outcome: string): PartialFailure => ({ part: "ledger", service: target.account.service, outcome });
 
 export const formatLedgerSummary = (s: LedgerSummary): string =>
   `ledger: accounts=${s.accounts} due=${s.due} read=${s.read} changed=${s.changed} failed=${s.failed}`;
@@ -112,7 +116,7 @@ export async function runLedgerStep(deps: LedgerStepDeps): Promise<LedgerSummary
   const heads = await readCheckHeads(deps, deps.targets);
   const now = deps.runtime.now();
   const due = deps.targets.filter((target) => isLedgerDue(headOfAccount(heads, target), now));
-  const summary: LedgerSummary = { accounts: deps.targets.length, due: due.length, read: 0, changed: 0, failed: 0 };
+  const summary: LedgerSummary = { accounts: deps.targets.length, due: due.length, read: 0, changed: 0, failed: 0, partialFailures: [] };
   if (due.length > 0 && (await mayRead(deps, due))) await readDue(deps, due, heads, summary);
   deps.runtime.log("info", formatLedgerSummary(summary));
   return summary;
@@ -136,7 +140,11 @@ interface Stops {
   logins: Set<string>;
 }
 
-const isStopped = (stops: Stops, target: ActivityTarget): boolean => stops.blocked.has(target.account.service) || stops.logins.has(loginKey(target));
+/** The outcome that stopped the reads of the target, or undefined when nothing stops it. */
+function stopOutcome(stops: Stops, target: ActivityTarget): string | undefined {
+  if (stops.blocked.has(target.account.service)) return "block";
+  return stops.logins.has(loginKey(target)) ? "login_redirect" : undefined;
+}
 
 function noteStop(stops: Stops, target: ActivityTarget, failure: Failure | null): void {
   if (failure?.outcome === "block") stops.blocked.add(target.account.service);
@@ -157,8 +165,9 @@ async function readDue(deps: LedgerStepDeps, due: readonly ActivityTarget[], hea
   const stops = initialStops(deps, due);
   const readers = readersOf(deps);
   for (const target of due) {
-    if (isStopped(stops, target)) continue;
-    noteStop(stops, target, await readAndSave(deps, readers, target, headOfAccount(heads, target) ?? null, summary));
+    const stopped = stopOutcome(stops, target);
+    if (stopped !== undefined) summary.partialFailures.push(ledgerFailure(target, stopped));
+    else noteStop(stops, target, await readAndSave(deps, readers, target, headOfAccount(heads, target) ?? null, summary));
   }
 }
 
@@ -173,6 +182,7 @@ async function readAndSave(deps: LedgerStepDeps, readers: Readers, target: Activ
     if (failure.outcome === "error") deps.runtime.log("warn", `ledger: read failed: ${failure.message}`);
     await appendLedgerFailure(deps.storage, deps.familyId, { account, outcome: failure.outcome, error: failure.message, now: deps.runtime.now(), checkHead });
     summary.failed += 1;
+    summary.partialFailures.push(ledgerFailure(target, failure.outcome));
     return failure;
   }
   const count = await appendLedger(deps.storage, deps.familyId, { account, snapshot: { ...read, accountId: account.id }, now: deps.runtime.now(), checkHead });

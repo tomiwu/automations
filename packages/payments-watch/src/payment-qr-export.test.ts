@@ -94,6 +94,11 @@ describe("paymentQrExport", () => {
     expect(out).toEqual(JSON.parse(readFileSync(FIXTURE, "utf8")));
   });
 
+  it("sets partial true when a ledger of a requested Child is not fresh, and false when all are fresh", async () => {
+    expect((await paymentQrExport(await setup())).partial).toBe(false);
+    expect((await paymentQrExport(await setup({ eduskyReadAt: hoursBefore(30) }))).partial).toBe(true);
+  });
+
   it("returns pending Payments of 13 months, ordered by due date with null last, then paymentId", async () => {
     const out = await paymentQrExport(await setup());
     expect(out.payments.map((p) => p.dueDate)).toEqual([

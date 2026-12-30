@@ -123,7 +123,7 @@ describe("the parent session contract: ledger reader", () => {
     const config = twoAccounts();
     const storage = createMemoryStorage({ configs: [config], now: () => NOW });
     const server = parentServer();
-    expect(await stepOf(server, storage, config)).toEqual({ accounts: 2, due: 2, read: 2, changed: 2, failed: 0 });
+    expect(await stepOf(server, storage, config)).toEqual({ accounts: 2, due: 2, read: 2, changed: 2, failed: 0, partialFailures: [] });
     const [childTwo] = await savedLedger(storage, eduskyAccount.id);
     expect(childTwo?.entries.map((entry) => [entry.date, entry.kind, entry.amount])).toEqual([
       ["2026-10-02", "payment", 12050],

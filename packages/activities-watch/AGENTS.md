@@ -17,7 +17,7 @@ import afterSchool from "kody:@tomiwu/activities-watch/after-school";
 | `./activenow-ledger` | `{ monthsBack?: 1..6 }` (default 3; other keys are errors) | `{ today, from, accounts, fetches }`. Each Account has `accountId`, `childId`, `child`, `group`, `banner`, `transfer` (with `payuOnly`), `entries` (`{ date, title, amount, kind, upcoming }`, only `date >= from`), `olderEntries`, `error` and `outcome` (`ok`, `login_redirect`, `block`, `error`) | logs in to ActiveNow, read-only, writes nothing (no event, no cache). It ignores the 20 hour rule. A block page or a login redirect stops the later Accounts. For diagnostics: do not call it on a day when the scheduled run read the ledger already, if you can avoid it |
 | `./edusky-billing-shape` | none | `{ accounts, fetches? }`: shapes of the Edusky agreement and balance answers per Account (no values) | logs in to Edusky, read-only, 6 requests at most per Account |
 | `./mondo-billing-shape` | none | `{ accounts, fetches? }`: masked navigation, up to 3 billing-page skeletons per Account (no values) | logs in to Mondo, read-only, 5 requests at most per Account |
-| `./scheduled` | none | `{ ok: true }` | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
+| `./scheduled` | none | `{ ok: true }`, or `{ ok: false, partialFailures: [{ part, service, outcome }] }` when an Account or a ledger failed (no throw, data stays saved) | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
 
 `./scheduled` is the job in `package.json` (`kody.jobs`). Do not call it as a test: it can send real messages.
 
@@ -45,7 +45,7 @@ Supabase requests go through the fetch of the Kody Key credential `supabase` (`c
 
 ## Edge cases
 
-- One failing Account shows up in `errors` (for `./sessions`) or as a failure (for `./scheduled`); the other Accounts still run.
+- One failing Account shows up in `errors` (for `./sessions`) or as a `partialFailures` entry (for `./scheduled`, no throw); the other Accounts still run. A ledger that failed or that a block stopped also gives an entry with `part: "ledger"`.
 - An Account without an enabled Activity is an error.
 - The first run of each scope (`<service>:<account id>`) is a silent Baseline: nothing is sent.
 - Only updates that become `cancelled` or `moved` are sent. A change that starts within 24 hours is marked urgent.

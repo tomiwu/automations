@@ -145,6 +145,37 @@ const planWith = <S,>(
   classify: Classifier<S>,
 ) => planEvents({ familyId: deps.familyId, source: SOURCE, heads, observed, inVanishScope, classify });
 
+/** The part names in `failedParts` and the time fields of the check payload. */
+type PartName = "timetable" | "homework";
+
+/** The time that a part last succeeded: this run when it succeeded, else the time of the previous head, else null. */
+function okAt(ok: boolean, now: Date, head: JournalEvent | undefined, field: "timetableOkAt" | "homeworkOkAt"): string | null {
+  if (ok) return now.toISOString();
+  const previous = head?.payload?.[field];
+  return typeof previous === "string" ? previous : null;
+}
+
+/** The parts of this run that failed or did not run. */
+export function failedPartsOf(down: Downloads): PartName[] {
+  const parts: PartName[] = [];
+  if (down.lessons === undefined) parts.push("timetable");
+  if (down.homework === undefined) parts.push("homework");
+  return parts;
+}
+
+function checkPayload(deps: LibrusJournalDeps, down: Downloads, head: JournalEvent | undefined, counts: { lessons: number; homework: number }) {
+  const timetableOk = down.lessons !== undefined;
+  const homeworkOk = down.homework !== undefined;
+  return {
+    timetableOk,
+    homeworkOk,
+    ...counts,
+    timetableOkAt: okAt(timetableOk, deps.now, head, "timetableOkAt"),
+    homeworkOkAt: okAt(homeworkOk, deps.now, head, "homeworkOkAt"),
+    failedParts: failedPartsOf(down),
+  };
+}
+
 async function planParts(deps: LibrusJournalDeps, today: string, down: Downloads, heads: Map<string, JournalEvent>) {
   const { childId } = deps;
   const lessonScope = (head: JournalEvent) => inDays(head, today, addDays(today, TIMETABLE_DAYS - 1));
@@ -155,19 +186,29 @@ async function planParts(deps: LibrusJournalDeps, today: string, down: Downloads
     ...(down.lessons ? await planWith(deps, headsOf(heads, "lesson"), lessons, lessonScope, LESSON_TYPES) : []),
     ...(down.homework ? await planWith(deps, headsOf(heads, "homework"), homework, homeworkScope, HOMEWORK_TYPES) : []),
   ];
-  const payload = { timetableOk: down.lessons !== undefined, homeworkOk: down.homework !== undefined, lessons: lessons.length, homework: homework.length };
   const head = heads.get(checkStream(childId));
+  const payload = checkPayload(deps, down, head, { lessons: lessons.length, homework: homework.length });
   const check = await checkEvent({ familyId: deps.familyId, childId, stream: checkStream(childId), source: SOURCE, day: today, head, payload });
   return [...events, check];
+}
+
+/** The result of one Journal pass. */
+export interface JournalReport {
+  /** The number of appended events. */
+  count: number;
+  /** The parts that failed or did not run in this pass. */
+  failedParts: PartName[];
 }
 
 /**
  * Appends the Lesson and homework Journal events of one Child. It uses only data that the run read
  * already: the memoized timetable and the homework Items. A failed part gives no event and no vanished
  * event. When both parts failed, it still appends one failed `CheckCompleted`, so readers see the outage.
- * Returns the number of appended events.
+ * The `CheckCompleted` also stores `timetableOkAt` and `homeworkOkAt` (the last time that the part
+ * succeeded, from the previous head when this run failed) and `failedParts`. The head is read already,
+ * so this costs no fetch.
  */
-export async function appendLibrusJournal(deps: LibrusJournalDeps): Promise<number> {
+export async function appendLibrusJournalReport(deps: LibrusJournalDeps): Promise<JournalReport> {
   const today = localDate(deps.now, deps.timezone);
   const timetable = await deps.source.fullTimetable();
   const down: Downloads = { lessons: timetable.error === undefined ? timetable.lessons : undefined, homework: deps.homework };
@@ -175,5 +216,10 @@ export async function appendLibrusJournal(deps: LibrusJournalDeps): Promise<numb
   const heads = await readHeads(deps, today, streams);
   const count = await deps.storage.appendEvents(await planParts(deps, today, down, heads));
   deps.log?.(`journal: +${count} events`);
-  return count;
+  return { count, failedParts: failedPartsOf(down) };
+}
+
+/** Like `appendLibrusJournalReport`, but returns only the number of appended events. */
+export async function appendLibrusJournal(deps: LibrusJournalDeps): Promise<number> {
+  return (await appendLibrusJournalReport(deps)).count;
 }
