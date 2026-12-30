@@ -81,6 +81,8 @@ export interface JournalFilter {
   to?: string;
   /** First `day` after the range, not included (half-open range). Use `monthRange` for a month. */
   before?: string;
+  /** True: an event with no `day` also matches when a `from`, `to` or `before` bound is set. Default false. */
+  includeNoDay?: boolean;
   streams?: readonly string[];
   /** Only events recorded at or after this time. */
   since?: Date;

@@ -1,6 +1,7 @@
 import { createSupabaseStorage, type NewJournalEvent } from "@automations/librus-data";
 import { createFakePostgrest } from "@automations/librus-data/fake-postgrest";
 import { exampleConfig, FAMILY_ID } from "@automations/librus-data/fixtures";
+import { writeFileSync } from "node:fs";
 import { countFetches, fakeRuntime } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import { storedPaymentsExport } from "./stored-payments.ts";
@@ -21,6 +22,13 @@ const payment = (childId: string, month: string, dueDay: number, extra: Record<s
     account: "61109010140000071219812874", nip: "1234563218", title: "Example title", recipient: "Example Recipient", sourceUrl: "https://x.example.org",
     ...extra,
   },
+});
+
+/** A balance-only debt: the Fee has no due date, so the Payment has no day. */
+const balanceDebt = (childId: string, month: string, extra: Record<string, unknown> = {}): NewJournalEvent => ({
+  ...payment(childId, month, 1, { dueDay: null, feeId: "ledger-balance-abc123", amount: 15000, organizer: "Example Balance Service", ...extra }),
+  stream: `payment:${childId}:ledger-balance-abc123:${month}`,
+  day: null,
 });
 
 const check = (childId: string): NewJournalEvent => ({
@@ -121,5 +129,46 @@ describe("storedPaymentsExport month range", () => {
   it("defaults to November 2026 without a 400 (the reported bug)", async () => {
     const deps = await setup([payment(CHILD1, "2026-11", 30)], new Date("2026-11-10T03:07:00Z"));
     await expect(storedPaymentsExport(deps)).resolves.toMatchObject({ month: "2026-11", payments: [{ dueDay: 30 }] });
+  });
+});
+
+describe("storedPaymentsExport payments with no due day (#368)", () => {
+  it("returns a pending balance debt and a paid charge of the same month", async () => {
+    const charge = payment(CHILD1, "2026-12", 1);
+    const paid: NewJournalEvent = { ...charge, seq: 2, eventType: "PaymentPaid", contentHash: "paid1", payload: { ...charge.payload, status: "paid", decidedBy: "organizer:activenow" } };
+    const deps = await setup([charge, paid, balanceDebt(CHILD1, "2026-12")]);
+    const out = await storedPaymentsExport(deps);
+    expect(out.payments.map((p) => [p.feeId, p.dueDay, p.status])).toEqual([
+      ["fee1", 1, "paid"],
+      ["ledger-balance-abc123", null, "pending"],
+    ]);
+    if (process.env.STORED_PAYMENTS_DEMO === "1") writeFileSync("/tmp/stored-payments-demo.json", JSON.stringify(out, null, 2));
+  });
+
+  it("returns a settled balance debt with its status and the service", async () => {
+    const debt = balanceDebt(CHILD1, "2026-12");
+    const paid: NewJournalEvent = { ...debt, seq: 2, eventType: "PaymentPaid", contentHash: "paid2", payload: { ...debt.payload, status: "paid", decidedBy: "organizer:mondo" } };
+    const out = await storedPaymentsExport(await setup([debt, paid]));
+    expect(out.payments).toMatchObject([{ dueDay: null, status: "paid", decidedBy: "organizer:mondo" }]);
+  });
+
+  it("returns a balance debt of another month only for that month", async () => {
+    const deps = await setup([balanceDebt(CHILD1, "2026-11"), balanceDebt(CHILD1, "2026-12", { feeId: "ledger-balance-def456" })]);
+    expect((await storedPaymentsExport(deps, { month: "2026-11" })).payments.map((p) => p.month)).toEqual(["2026-11"]);
+    expect((await storedPaymentsExport(deps)).payments.map((p) => [p.month, p.feeId])).toEqual([["2026-12", "ledger-balance-def456"]]);
+  });
+
+  it("keeps the Child filter for a balance debt and puts it last", async () => {
+    const deps = await setup([balanceDebt(CHILD1, "2026-12"), payment(CHILD2, "2026-12", 9), payment(CHILD1, "2026-12", 20)]);
+    expect((await storedPaymentsExport(deps, { childId: CHILD2 })).payments.map((p) => p.dueDay)).toEqual([9]);
+    expect((await storedPaymentsExport(deps)).payments.map((p) => p.dueDay)).toEqual([9, 20, null]);
+  });
+
+  it("stays within the 3 Supabase fetches of the export (the limit is 4)", async () => {
+    const deps = await setup([balanceDebt(CHILD1, "2026-12"), check(CHILD1)]);
+    const out = await storedPaymentsExport(deps);
+    expect(out.payments).toHaveLength(1);
+    expect(out.fetches!.total).toBeLessThanOrEqual(3);
+    expect(Object.keys(out.fetches!.hosts)).toEqual(["project.example.test"]);
   });
 });

@@ -298,7 +298,8 @@ describe("the scheduled run", () => {
     const preview = await previewPayments({ storage, familyId: FAMILY_ID, now: () => NOW });
     const names = stored.payments.map((payment) => payment.organizer).sort();
     const concrete = ["Dance December", "Example School - Piano"];
-    expect(names).toEqual(concrete);
+    // The Mondo balance Payment has no due day. `./stored-payments` returns it too (#368).
+    expect(names).toEqual([...concrete, "Mondo"]);
     expect(preview.items.map((item) => item.organizer).sort()).toEqual([...concrete, "Mondo"]);
     expect(fees.filter((fee) => fee.id.startsWith("ledger-")).map((fee) => fee.organizer).sort()).toEqual([...concrete, "Mondo"]);
   });

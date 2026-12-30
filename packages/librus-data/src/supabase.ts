@@ -151,17 +151,32 @@ function toJournalEvent(row: Row): JournalEvent {
 const inList = (values: readonly string[]): string =>
   encodeURIComponent(`(${values.map((value) => `"${value.replace(/(["\\])/g, "\\$1")}"`).join(",")})`);
 
+/** The day bounds of a filter: operator and day, in the order `gte`, `lte`, `lt`. */
+function dayBounds(where: JournalFilter): [string, string][] {
+  const bounds: [string, string | undefined][] = [["gte", where.from], ["lte", where.to], ["lt", where.before]];
+  return bounds.flatMap(([operator, day]) => (day === undefined ? [] : [[operator, encodeURIComponent(day)] as [string, string]]));
+}
+
+/**
+ * The day filter. By default each bound is one `day=<op>.<day>` parameter, so an event with no day does not match.
+ * With `includeNoDay` it is one `or=(and(<bounds>),day.is.null)` parameter: the same request, the same fetch count.
+ */
+function dayParts(where: JournalFilter): string[] {
+  const bounds = dayBounds(where);
+  if (bounds.length === 0) return [];
+  if (where.includeNoDay !== true) return bounds.map(([operator, day]) => `day=${operator}.${day}`);
+  const terms = bounds.map(([operator, day]) => `day.${operator}.${day}`).join(",");
+  return [`or=(and(${terms}),day.is.null)`];
+}
+
 function journalQuery(familyId: string, where: JournalFilter): string[] {
   const optional: [string | undefined, string][] = [
     [where.childId, "child_id=eq."],
-    [where.from, "day=gte."],
-    [where.to, "day=lte."],
-    [where.before, "day=lt."],
     [where.since?.toISOString(), "recorded_at=gte."],
   ];
   const parts = optional.flatMap(([value, prefix]) => (value === undefined ? [] : [prefix + encodeURIComponent(value)]));
   if (where.kinds !== undefined) parts.push(`kind=in.${inList(where.kinds)}`);
-  return [filter("family_id", "eq", familyId), ...parts];
+  return [filter("family_id", "eq", familyId), ...dayParts(where), ...parts];
 }
 
 /** The streams of a filter in groups of at most `DETAIL_BATCH_SIZE`. One group with no stream filter if unset. */
