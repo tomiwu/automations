@@ -26,17 +26,12 @@ export interface StoredShape {
   shape: ShapeRecord;
 }
 
-function parseRecords(stored: unknown): StoredShape[] {
-  const value = typeof stored === "string" ? (JSON.parse(stored) as unknown) : stored;
-  return Array.isArray(value) ? (value as StoredShape[]) : [];
-}
-
 /** The stored records, the oldest first. A missing or damaged value gives an empty list. */
 export async function loadShapes(store: DiagnosticsStore): Promise<StoredShape[]> {
   const stored = await store.get(DIAGNOSTICS_KEY);
-  if (stored == null || stored === "") return [];
   try {
-    return parseRecords(stored);
+    const value: unknown = typeof stored === "string" ? JSON.parse(stored) : stored;
+    return Array.isArray(value) ? (value as StoredShape[]) : [];
   } catch {
     return [];
   }

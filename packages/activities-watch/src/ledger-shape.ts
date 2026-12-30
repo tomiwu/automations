@@ -4,7 +4,7 @@
  */
 import { isObject } from "./billing-redact-json.ts";
 import { LedgerReadFailure } from "./ledger-failure.ts";
-import { AMOUNT_PATTERN } from "./money.ts";
+import { AMOUNT_TEXT } from "./money.ts";
 
 export type ValueClass = "null" | "boolean" | "number" | "array" | "object" | "string:date" | "string:amount" | "string:empty" | "string:text";
 
@@ -29,7 +29,6 @@ export interface ShapeRecord {
 }
 
 const DATE_START = /^\d{4}-\d{2}-\d{2}/;
-const AMOUNT_TEXT = new RegExp(`^\\s*${AMOUNT_PATTERN}\\s*(?:zł|PLN)?\\s*$`, "i");
 /** A key name is cut to this size, and a record holds this number of keys at most. */
 const KEY_MAX_CHARS = 40;
 const KEYS_MAX = 60;

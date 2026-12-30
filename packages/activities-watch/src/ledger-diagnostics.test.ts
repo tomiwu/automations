@@ -125,10 +125,9 @@ describe("the ledger step with one bad agreement in a login", () => {
     const good = setup({ ...answers(), [`GET ${API}ext/agreements`]: json({ data: [{ id: 90211 }] }) });
     await good.step();
     expect(good.diagnostics.map.size).toBe(0);
-    const runtime = fakeRuntime({ now: NOW, secrets: SECRETS, respond: () => new Response("", { status: 500 }) });
-    const storage = createMemoryStorage({ configs: [configOf()], now: () => NOW });
+    const { runtime, storage } = setup();
     const targets = activityTargets(configOf()).targets;
-    await expect(runLedgerStep({ runtime, storage, familyId: FAMILY_ID, targets, run: newActiveNowRun() })).resolves.toMatchObject({ failed: 2 });
+    await expect(runLedgerStep({ runtime, storage, familyId: FAMILY_ID, targets, run: newActiveNowRun() })).resolves.toMatchObject({ read: 1, failed: 1 });
   });
 
   it("logs a fault of the diagnostics storage and still saves the failed outcome", async () => {

@@ -9,7 +9,7 @@ import type { LedgerRowInput, LedgerTransfer } from "@automations/librus-data";
 import { isValidNip, isValidNrb } from "@automations/shared";
 import { isObject } from "./billing-redact-json.ts";
 import { ShapeFailure, shapeRecord, type Documents, type ShapeSite } from "./ledger-shape.ts";
-import { AMOUNT_PATTERN, signedGrosze } from "./money.ts";
+import { AMOUNT_TEXT, signedGrosze } from "./money.ts";
 
 type Obj = Record<string, unknown>;
 
@@ -35,10 +35,8 @@ const shapeError = (documents: Documents, site: ShapeSite): ShapeFailure => new 
 /** Makes the failure of one row: it knows the documents, the part, the place of the row and the row. */
 type RowFail = () => ShapeFailure;
 
-const TEXT_AMOUNT = new RegExp(`^\\s*${AMOUNT_PATTERN}\\s*(?:zł|PLN)?\\s*$`, "i");
-
 function textGrosze(text: string): number | null {
-  const match = TEXT_AMOUNT.exec(text);
+  const match = AMOUNT_TEXT.exec(text);
   return match ? signedGrosze(match) : null;
 }
 
