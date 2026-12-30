@@ -28,6 +28,28 @@ export function failureOutcome(message: string): string {
   return isFetchCapError(message) ? "fetch_cap" : "error";
 }
 
+/** The failure texts of a run, or of one step of a run, and its partial failures. */
+export interface RunReport {
+  failures: string[];
+  partialFailures: PartialFailure[];
+}
+
+/** The report of a storage or delivery step that failed: the text `<part>: <message>` and one entry with the code `error`. */
+export function stepFault(part: string, service: string, error: unknown): RunReport {
+  const message = error instanceof Error ? error.message : String(error);
+  return { failures: [`${part}: ${message}`], partialFailures: [{ part, service, outcome: "error" }] };
+}
+
+/** The report of the bad Accounts of the config: the texts, and one entry for each Account with no Account ID. */
+export function configReport(errors: readonly string[]): RunReport {
+  return { failures: [...errors], partialFailures: errors.map(() => ({ part: "account", service: "config", outcome: "invalid" })) };
+}
+
+/** Joins the reports of the steps of a run, in their order. */
+export function joinReports(reports: readonly RunReport[]): RunReport {
+  return { failures: reports.flatMap((report) => report.failures), partialFailures: reports.flatMap((report) => report.partialFailures) };
+}
+
 /** Keeps the first entry of each `part` and `service` pair. */
 export function dedupeParts(failures: readonly PartialFailure[]): PartialFailure[] {
   const seen = new Set<string>();

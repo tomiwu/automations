@@ -1,14 +1,18 @@
 import {
   DEFAULT_FETCH_RESERVE,
   belowReserve,
+  configReport,
   dedupeParts,
   formatPartialSummary,
   formatFetchCount,
   formatReserveSkip,
   isFetchCapError,
+  joinReports,
   localDate,
+  stepFault,
   validateConfig,
   type PartialFailure,
+  type RunReport,
   type Account,
   type Child,
   type Config,
@@ -133,12 +137,6 @@ async function notifyFailure(deps: RunDeps, target: LibrusTarget, failures: stri
   await deps.storage.enqueueNotifications(entries);
 }
 
-/** What one step of a run gives: the failure texts and the structured partial failures. */
-interface StepResult {
-  failures: string[];
-  partialFailures: PartialFailure[];
-}
-
 const librusPart = (part: string): PartialFailure => ({ part, service: "librus", outcome: "error" });
 
 /** Appends the Journal events. A failed timetable is a partial failure, even when the Journal pass succeeded. */
@@ -149,7 +147,7 @@ async function journalStep(
   source: LibrusSource,
   homework: HomeworkItem[] | undefined,
   log: (message: string) => void,
-): Promise<StepResult> {
+): Promise<RunReport> {
   try {
     const { failedParts } = await appendLibrusJournalReport({
       storage: deps.storage,
@@ -163,8 +161,7 @@ async function journalStep(
     });
     return { failures: [], partialFailures: failedParts.map(librusPart) };
   } catch (error) {
-    const failure: PartialFailure = { part: "journal", service: "supabase", outcome: "error" };
-    return { failures: [`journal: ${error instanceof Error ? error.message : String(error)}`], partialFailures: [failure] };
+    return stepFault("journal", "supabase", error);
   }
 }
 
@@ -210,7 +207,7 @@ async function morningReportStep(
   }
 }
 
-async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, watchers: readonly WatcherName[]): Promise<StepResult> {
+async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, watchers: readonly WatcherName[]): Promise<RunReport> {
   const { runtime, storage, familyId } = deps;
   const timezone = config.family.timezone;
   const source = sourceForTarget(deps, target, timezone);
@@ -228,8 +225,8 @@ async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, wa
   };
 }
 
-/** Delivers the Outbox to the Recipients. Returns the failure text, or no text. */
-async function deliverAll(deps: RunDeps, config: Config): Promise<StepResult> {
+/** Delivers the Outbox to the Recipients. */
+async function deliverAll(deps: RunDeps, config: Config): Promise<RunReport> {
   try {
     await deliverPending({
       storage: deps.storage,
@@ -240,26 +237,8 @@ async function deliverAll(deps: RunDeps, config: Config): Promise<StepResult> {
     });
     return { failures: [], partialFailures: [] };
   } catch (error) {
-    const failure: PartialFailure = { part: "deliver", service: "telegram", outcome: "error" };
-    return { failures: [`deliver: ${error instanceof Error ? error.message : String(error)}`], partialFailures: [failure] };
+    return stepFault("deliver", "telegram", error);
   }
-}
-
-/** The failure texts of a run and its structured partial failures. */
-export interface RunReport {
-  failures: string[];
-  partialFailures: PartialFailure[];
-}
-
-/** One partial failure for each bad Account of the config. The Account ID stays out. */
-const configFailure = (): PartialFailure => ({ part: "account", service: "config", outcome: "invalid" });
-
-/** Joins the steps of a run into one report. */
-function joinSteps(first: RunReport, steps: readonly StepResult[]): RunReport {
-  return {
-    failures: [...first.failures, ...steps.flatMap((step) => step.failures)],
-    partialFailures: [...first.partialFailures, ...steps.flatMap((step) => step.partialFailures)],
-  };
 }
 
 /** Logs each failure, and one `error` line with the counts when a part failed. */
@@ -280,10 +259,10 @@ export async function runLibrusWatchReport(deps: RunDeps): Promise<RunReport> {
   const config = await deps.storage.loadConfig(deps.familyId);
   const { targets, errors } = librusTargets(config);
   const watchers = await watchersFor(deps);
-  const steps: StepResult[] = [];
+  const steps = [configReport(errors)];
   for (const target of targets) steps.push(await runTarget(deps, config, target, watchers));
   steps.push(await deliverAll(deps, config));
-  const report = joinSteps({ failures: errors, partialFailures: errors.map(configFailure) }, steps);
+  const report = joinReports(steps);
   logReport(deps, report);
   await recordFetches(deps, report.failures);
   return report;

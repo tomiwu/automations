@@ -156,7 +156,7 @@ function okAt(ok: boolean, now: Date, head: JournalEvent | undefined, field: "ti
 }
 
 /** The parts of this run that failed or did not run. */
-export function failedPartsOf(down: Downloads): PartName[] {
+function failedPartsOf(down: Downloads): PartName[] {
   const parts: PartName[] = [];
   if (down.lessons === undefined) parts.push("timetable");
   if (down.homework === undefined) parts.push("homework");

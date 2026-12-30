@@ -1,15 +1,19 @@
 import {
   belowReserve,
+  configReport,
   failureOutcome,
   formatPartialSummary,
   formatReserveSkip,
   isFetchCapError,
+  joinReports,
   localDate,
+  stepFault,
   t,
   type Config,
   type FetchBudget,
   type FetchCounter,
   type PartialFailure,
+  type RunReport,
   type Runtime,
 } from "@automations/shared";
 import type { StorageAdapter } from "@automations/librus-data";
@@ -89,20 +93,6 @@ async function notifyFailure(deps: RunDeps, target: ActivityTarget, message: str
 /** The result of one Account: the Sessions it read, or the failure text with its partial failure. */
 type TargetResult = { sessions: Session[]; failure?: undefined } | { failure: string; partial: PartialFailure; sessions?: undefined };
 
-/** The failure texts of one step of a run, and its structured partial failures. */
-interface StepResult {
-  failures: string[];
-  partialFailures: PartialFailure[];
-}
-
-const OK: StepResult = { failures: [], partialFailures: [] };
-
-/** A fault of a storage or delivery step. The text goes to `failures`; the partial failure holds the part, the service and a code. */
-const stepFault = (part: string, service: string, error: unknown): StepResult => ({
-  failures: [`${part}: ${messageOf(error)}`],
-  partialFailures: [{ part, service, outcome: "error" }],
-});
-
 async function runTarget(deps: RunDeps, config: Config, target: ActivityTarget, organizers: OrganizerRun): Promise<TargetResult> {
   const { runtime } = deps;
   const timezone = config.family.timezone;
@@ -129,7 +119,7 @@ async function runTarget(deps: RunDeps, config: Config, target: ActivityTarget, 
 }
 
 /** Appends the Journal events once for all Accounts. */
-async function journalStep(deps: RunDeps, config: Config, accounts: AccountSessions[]): Promise<StepResult> {
+async function journalStep(deps: RunDeps, config: Config, accounts: AccountSessions[]): Promise<RunReport> {
   try {
     await appendSessionsJournal({
       storage: deps.storage,
@@ -139,14 +129,14 @@ async function journalStep(deps: RunDeps, config: Config, accounts: AccountSessi
       now: deps.runtime.now(),
       log: (message) => deps.runtime.log("info", message),
     });
-    return OK;
+    return { failures: [], partialFailures: [] };
   } catch (error) {
     return stepFault("journal", "supabase", error);
   }
 }
 
 /** The ledger step: the failed and stopped reads are partial failures, a storage error is a failure text. */
-interface LedgerResult extends StepResult {
+interface LedgerResult extends RunReport {
   /** The number of ledgers of the run, for the summary line. */
   accounts: number;
 }
@@ -161,7 +151,7 @@ async function ledgerStep(deps: RunDeps, targets: ActivityTarget[], run: ActiveN
   }
 }
 
-async function deliverStep(deps: RunDeps, config: Config): Promise<StepResult> {
+async function deliverStep(deps: RunDeps, config: Config): Promise<RunReport> {
   try {
     await deliverPending({
       storage: deps.storage,
@@ -170,21 +160,15 @@ async function deliverStep(deps: RunDeps, config: Config): Promise<StepResult> {
       chatIds: config.recipients.map((recipient) => recipient.telegram_chat_id),
       log: (message) => deps.runtime.log("info", message),
     });
-    return OK;
+    return { failures: [], partialFailures: [] };
   } catch (error) {
     return stepFault("deliver", "telegram", error);
   }
 }
 
-/** The failure texts of a run and its structured partial failures. */
-export interface RunReport {
-  failures: string[];
-  partialFailures: PartialFailure[];
-}
-
 /** The Sessions step of all targets. */
-async function sessionsStep(deps: RunDeps, config: Config, targets: ActivityTarget[], organizers: OrganizerRun): Promise<StepResult & { read: AccountSessions[] }> {
-  const result: StepResult & { read: AccountSessions[] } = { failures: [], partialFailures: [], read: [] };
+async function sessionsStep(deps: RunDeps, config: Config, targets: ActivityTarget[], organizers: OrganizerRun): Promise<RunReport & { read: AccountSessions[] }> {
+  const result: RunReport & { read: AccountSessions[] } = { failures: [], partialFailures: [], read: [] };
   for (const target of targets) {
     const one = await runTarget(deps, config, target, organizers);
     if (one.failure === undefined) result.read.push({ target, sessions: one.sessions });
@@ -210,15 +194,13 @@ export async function runActivitiesWatchReport(input: RunDeps): Promise<RunRepor
   const config = await deps.storage.loadConfig(deps.familyId);
   const { targets, errors } = activityTargets(config);
   const sessions = await sessionsStep(deps, config, targets, organizers);
-  const steps = [sessions, await journalStep(deps, config, sessions.read)];
+  const journal = await journalStep(deps, config, sessions.read);
   const ledger = await ledgerStep(deps, targets, run, organizers);
-  steps.push(ledger, await deliverStep(deps, config));
-  const failures = [...errors, ...steps.flatMap((step) => step.failures)];
-  const partialFailures = [...errors.map(() => ({ part: "account", service: "config", outcome: "invalid" })), ...steps.flatMap((step) => step.partialFailures)];
-  for (const failure of failures) deps.runtime.log("error", failureReason(failure));
-  if (partialFailures.length > 0) deps.runtime.log("error", formatPartialSummary(partialFailures, ledger.accounts));
-  await recordFetches(deps, failures);
-  return { failures, partialFailures };
+  const report = joinReports([configReport(errors), sessions, journal, ledger, await deliverStep(deps, config)]);
+  for (const failure of report.failures) deps.runtime.log("error", failureReason(failure));
+  if (report.partialFailures.length > 0) deps.runtime.log("error", formatPartialSummary(report.partialFailures, ledger.accounts));
+  await recordFetches(deps, report.failures);
+  return report;
 }
 
 /** Like `runActivitiesWatchReport`, but returns only the failure texts. */

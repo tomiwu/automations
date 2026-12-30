@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dedupeParts, formatPartialSummary, failureOutcome, scheduledResult, type PartialFailure } from "./partial-failure.ts";
+import { configReport, dedupeParts, failureOutcome, formatPartialSummary, joinReports, scheduledResult, stepFault, type PartialFailure } from "./partial-failure.ts";
 
 const part = (name: string, outcome = "error"): PartialFailure => ({ part: name, service: "librus", outcome });
 
@@ -44,5 +44,28 @@ describe("formatPartialSummary", () => {
   it("counts the other parts apart from the ledgers", () => {
     expect(formatPartialSummary([part("grades"), ledger("edusky")], 2)).toBe("partial failure: 1 of 2 ledgers not read; parts not ok: 1");
     expect(formatPartialSummary([part("grades")])).toBe("partial failure: parts not ok: 1");
+  });
+});
+
+describe("run reports", () => {
+  it("gives the text and an error entry for a failed step, with no message in the entry", () => {
+    expect(stepFault("deliver", "telegram", new Error("telegram down"))).toEqual({
+      failures: ["deliver: telegram down"],
+      partialFailures: [{ part: "deliver", service: "telegram", outcome: "error" }],
+    });
+    expect(stepFault("journal", "supabase", "db down").failures).toEqual(["journal: db down"]);
+  });
+
+  it("gives one config entry for each bad Account, with no Account ID", () => {
+    expect(configReport(["account bad: unknown service"])).toEqual({
+      failures: ["account bad: unknown service"],
+      partialFailures: [{ part: "account", service: "config", outcome: "invalid" }],
+    });
+  });
+
+  it("joins the reports in their order", () => {
+    const one = { failures: ["a"], partialFailures: [part("grades")] };
+    const two = { failures: ["b"], partialFailures: [part("timetable")] };
+    expect(joinReports([one, { failures: [], partialFailures: [] }, two])).toEqual({ failures: ["a", "b"], partialFailures: [part("grades"), part("timetable")] });
   });
 });
