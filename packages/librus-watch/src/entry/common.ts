@@ -37,7 +37,7 @@ export async function entryDeps() {
   const { supabaseUrl, familyId, credentialKey, fetchReserve } = await loadDeploymentConfig(kodyStorage());
   const counter = countFetches(kodyHost.fetch);
   const opened = await openSupabaseFetch();
-  const supabase = { url: supabaseUrl, fetch: counter.wrap(opened.fetch, opened.defaultHost) };
+  const supabase = { url: supabaseUrl, fetch: counter.wrap(opened.fetch, opened.defaultHost), log: kodyHost.log };
   const resolve = createCredentialResolver(createSupabaseCredentialStore(supabase), await importCredentialKey(credentialKey), familyId);
   const runtime = createKodyRuntime({ ...kodyHost, fetch: counter.fetch }, resolve);
   const budget = createFetchBudget({ store: kodyStorage(), now: () => new Date() });

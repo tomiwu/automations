@@ -18,6 +18,10 @@ describe("Kody manifest of activities-watch", () => {
     });
   });
 
+  it("starts scheduled-check at minute 40, ten minutes after librus-watch, so the two jobs do not start in the same minute", () => {
+    expect(staged.manifest.kody.jobs?.["scheduled-check"]?.schedule).toEqual({ type: "cron", expression: "40 4,12 * * *" });
+  });
+
   it("does not vendor the job entries of librus-watch (they call credential(\"telegram-bot\"), which this package does not declare)", () => {
     expect(existsSync(join(staged.dir, "vendor", "librus-watch", "src", "index.ts"))).toBe(true);
     expect(existsSync(join(staged.dir, "vendor", "librus-watch", "src", "entry"))).toBe(false);

@@ -11,7 +11,7 @@ Four packages run as Kody packages. All are private.
 | Package | Jobs (in `package.json`, `kody.jobs`) |
 | --- | --- |
 | `@tomiwu/librus-watch` | `scheduled-check` (04:30 and 12:30 UTC) |
-| `@tomiwu/activities-watch` | The scheduled pass and the exports. See its README. |
+| `@tomiwu/activities-watch` | `scheduled-check` (04:40 and 12:40 UTC). See its README. |
 | `@tomiwu/payments-watch` | `scheduled-check` (05:00 and 13:00 UTC, after the ledger step of `activities-watch`) |
 
 Kody reads cron expressions in UTC. Do not set a cron time zone.
@@ -64,7 +64,7 @@ Payment reminders are time-critical, so `payments-watch` must not lose the weekl
 - `paymentPhotos` (boolean, default `false`) in the deployment config makes `payments-watch` send the Payment Notifications and reminders as QR photos when `remindersEnabled` is on (it does nothing when `remindersEnabled` is off) with the Paid and Skip buttons (see `packages/payments-watch/README.md`). Turn it on only after the owner approves the preview list (#309). `sendPhoto` is a `multipart/form-data` upload through the fetch of the Kody URL credential `telegram-bot` to the relative path `/sendPhoto` (parts `chat_id`, `caption`, `reply_markup` when present, and `photo` with `filename="qr.png"` and `Content-Type: image/png`). Kody adds the path to the stored URL `https://api.telegram.org/bot<token>`. The code never sees the token. The `request` export of the `telegram` package takes JSON only and cannot carry the PNG, so it serves the other methods only. One test upload delivered a QR PNG (#190).
 - The reserve is `fetchReserve` in the deployment config (`./configure`), a whole number from 0 to 2500. The default is 150.
 - When a fetch of `payments-watch` fails on the plan limit, the pass does not fail. A Fee page is not read again in the pass, the amounts come from the config (`fees.amounts`), the Payments and Notifications are still made, and each Recipient gets at most one "page source skipped: fetch cap" notice a day. `CheckCompleted` is appended only when the pass finished.
-- Owner option (not done by the code): move the `payments-watch` job before the other jobs, for example `0 4 * * *` UTC, so it runs before `librus-watch` and `activities-watch` (`30 4,12 * * *` UTC) use the budget of the day. This is a Kody job change. Only the owner does it.
+- Owner option (not done by the code): move the `payments-watch` job before the other jobs, for example `0 4 * * *` UTC, so it runs before `librus-watch` (`30 4,12 * * *` UTC) and `activities-watch` (`40 4,12 * * *` UTC) use the budget of the day. This is a Kody job change. Only the owner does it.
 
 ## Telegram
 

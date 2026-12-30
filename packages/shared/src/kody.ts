@@ -1,6 +1,7 @@
 import { credential, packageContext, packageStorage } from "kody:runtime";
 import type { FetchFn, LogLevel, Runtime } from "./runtime.ts";
 import { DEPLOYMENT_CONFIG_KEYS, permittedKeysText } from "./input-keys.ts";
+import { withTransientRetry } from "./transient-retry.ts";
 
 /**
  * The names that `kody:runtime` really exports (seen on Kody on 2026-10-22).
@@ -227,7 +228,27 @@ export const kodyHost: KodyHost = {
   log: (level, message) => console.log(`[${level}] ${message}`),
 };
 
-export const kodyStorage = (): KodyStorage => packageStorage();
+export interface RetryingStorageOptions {
+  sleep?: (ms: number) => Promise<void>;
+  log?: (level: LogLevel, message: string) => void;
+}
+
+/**
+ * Wraps a storage so `get` and `set` try again after a transient fault (the D1 overload error of Kody). `set` of one key
+ * with one value is idempotent, so a second attempt is safe. The log line has the operation only, never the key or the value.
+ */
+export function retryingStorage(inner: KodyStorage, options: RetryingStorageOptions = {}): KodyStorage {
+  function retry<T>(name: string, operation: () => Promise<T>): Promise<T> {
+    return withTransientRetry(operation, { name, ...options });
+  }
+  return {
+    get: (key) => retry("package storage get", () => inner.get(key)),
+    set: (key, value) => retry("package storage set", () => inner.set(key, value)),
+  };
+}
+
+/** The package storage with the retry of transient faults. This is the only place that calls `packageStorage()`. */
+export const kodyStorage = (): KodyStorage => retryingStorage(packageStorage(), { log: kodyHost.log });
 
 /** The mount path of the package app (`packageContext.appBasePath` of `kody:runtime`). It is empty outside the app. */
 export const kodyAppBasePath = (): string => packageContext?.appBasePath ?? "";

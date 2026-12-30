@@ -37,6 +37,10 @@ Do not call `./scheduled` or `./telegram-update` as a live test. They can messag
 5. Deploy `librus-watch`, `activities-watch` and `payments-watch` together (#344). With `remindersEnabled` off, the Payments are stored and nothing is sent.
 6. After the owner approves, set `remindersEnabled: true` and `paymentPhotos: true`, and apply `0019_payments_projection.sql`.
 
+## Transient faults
+
+Supabase reads, the upsert of Payments and the append of Journal events, and the package storage `get` and `set`, get at most 3 attempts for a transient fault (#365, `withTransientRetry` of `@automations/shared`). A `PATCH` is not retried. A retry is one `warn` line. The job runs at 05:00 and 13:00 UTC, after `activities-watch` (04:40 and 12:40 UTC).
+
 ## Secrets
 
 Supabase requests go through the fetch of the Kody Key credential `supabase` (`credential("supabase")`, opened one time for each run). `SUPABASE_KEY` is a dedicated Supabase secret key (`sb_secret_...`) that Kody sends as the `apikey` header. The code sets no `apikey` and no `Authorization` header, and has no `{{secret:...}}` placeholder. Telegram messages use the literal secret name `TELEGRAM_BOT_TOKEN`. The `sendPhoto` upload uses the fetch of the Kody URL credential `telegram-bot` (`credential("telegram-bot")` in `entry/common.ts`, opened only when a photo goes out; it holds `https://api.telegram.org/bot<token>` and Kody adds `/sendPhoto`). Do not change secrets. Never log or return a secret.

@@ -60,8 +60,8 @@ A database leak alone gives only ciphertext. A package config leak alone gives a
 | Package / job | Cron (`package.json`) | What it does |
 | --- | --- | --- |
 | librus-watch `scheduled-check` | `30 4,12 * * *` | New Librus items to Telegram |
-| activities-watch `scheduled-check` | `30 4,12 * * *` | Cancelled or moved after-school classes to Telegram |
-| payments-watch `scheduled-check` | `0 8 * * *` | Due fees to Telegram with a ZBP QR code |
+| activities-watch `scheduled-check` | `40 4,12 * * *` | Cancelled or moved after-school classes to Telegram |
+| payments-watch `scheduled-check` | `0 5,13 * * *` | Due fees to Telegram with a ZBP QR code |
 | librus-watch webhook `telegram` | Owner taps Paid / Skip | Forwards the `pay:` press to payments-watch, which marks the fee in Supabase |
 | payments-watch app (dashboard) | Owner opens it and logs in | Shows fees and payments |
 
@@ -69,9 +69,21 @@ Kody reads the cron expressions in UTC. The jobs set no cron time zone. The tabl
 
 | Cron (UTC) | Warsaw, winter (UTC+1) | Warsaw, summer (UTC+2) | Job |
 | --- | --- | --- | --- |
-| 04:30 | 05:30 | 06:30 | librus-watch and activities-watch, morning run |
-| 12:30 | 13:30 | 14:30 | librus-watch and activities-watch, afternoon run |
-| 08:00 | 09:00 | 10:00 | payments-watch |
+| 04:30 | 05:30 | 06:30 | librus-watch, morning run |
+| 04:40 | 05:40 | 06:40 | activities-watch, morning run |
+| 12:30 | 13:30 | 14:30 | librus-watch, afternoon run |
+| 12:40 | 13:40 | 14:40 | activities-watch, afternoon run |
+| 05:00 | 06:00 | 07:00 | payments-watch, morning run |
+| 13:00 | 14:00 | 15:00 | payments-watch, afternoon run |
+
+### Retry of transient faults (#365)
+
+A short platform fault must not make a run lose its data until the next run. `withTransientRetry` (`packages/shared/src/transient-retry.ts`) runs an operation at most 3 times, with a backoff of 500 ms and 1.5 s and a jitter. It retries only the D1 overload error of the Kody package storage, HTTP 429, 502, 503 and 504, a fetch timeout or abort, and a network `TypeError` of fetch. Any other error (HTTP 4xx, a parse error, a fetch cap error, `LedgerReadFailure`) is final. Each retry writes one `warn` line with the operation, the attempt and the error class, and no value.
+
+- `kodyStorage()` retries `get` and `set` of the package storage. Only `kody.ts` may name `packageStorage` (a test checks it).
+- Supabase: every read is retried. A write is retried only when it is idempotent: an upsert with an `on_conflict` key, or the append of Journal events (after a lost answer, the retry reads the stream heads and takes "same stream, seq and content hash" as saved). A `PATCH` is not retried.
+- Librus: a login timeout gets one more full login after a backoff (at most 2 login attempts for each Account in a run), but not below the fetch reserve.
+- The organizer reads (Edusky, ActiveNow, Mondo) are not retried. Each retry is one counted fetch.
 
 ## 6. How results get back to the assistant and into Google Calendar
 

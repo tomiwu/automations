@@ -15,7 +15,7 @@ export interface CredentialNeed {
 
 export interface StagedPackage {
   dir: string;
-  manifest: { kody: { credentials?: Record<string, CredentialNeed> } };
+  manifest: { kody: { credentials?: Record<string, CredentialNeed>; jobs?: Record<string, { schedule?: { type: string; expression: string } }> } };
   /** The code lines of every staged source file (`src/` and `vendor/`), without comment lines and `.d.ts` files. */
   lines: string[];
 }

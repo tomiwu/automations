@@ -1,5 +1,5 @@
 import type { Account, FetchFn, Runtime } from "@automations/shared";
-import { formBody } from "@automations/shared";
+import { formBody, withTransientRetry } from "@automations/shared";
 import type { AttachmentFile } from "./types.ts";
 
 const USER_AGENT =
@@ -17,8 +17,20 @@ export class LibrusTimeoutError extends Error {
   override name = "LibrusTimeoutError";
 }
 
+/** The most login attempts of one session: the first one and one retry after a timeout. */
+export const LOGIN_ATTEMPTS = 2;
+/** The wait before the second login attempt, in milliseconds (before the jitter). */
+export const LOGIN_RETRY_DELAY_MS = 2_000;
+
 export interface SessionOptions {
   timeoutMs?: number;
+  /**
+   * Called before the second login attempt. It returns false to skip the retry, for example when the fetch budget is
+   * below the reserve. Without it the retry is always allowed.
+   */
+  allowLoginRetry?: () => boolean | Promise<boolean>;
+  /** The wait between two login attempts. Tests replace it, so they do not wait. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 interface Cookie {
@@ -84,14 +96,15 @@ function banner(random: number, now: number): string {
 
 /** A logged-in HTTP session with Librus. The secrets come from the Runtime and are never logged. */
 export class LibrusSession {
-  private readonly jar = new CookieJar();
+  private jar = new CookieJar();
   private readonly fetchFn: FetchFn;
   private readonly timeoutMs: number;
+  private loginAttempts = 0;
 
   constructor(
     private readonly runtime: Runtime,
     private readonly account: Pick<Account, "origin" | "login_secret" | "password_secret">,
-    options: SessionOptions = {},
+    private readonly options: SessionOptions = {},
   ) {
     this.fetchFn = runtime.fetch;
     this.timeoutMs = options.timeoutMs ?? LIBRUS_TIMEOUT_MS;
@@ -165,10 +178,33 @@ export class LibrusSession {
     return landingUrl(await post.response.text(), post.response.status, formUrl);
   }
 
-  async login(): Promise<void> {
+  private async loginOnce(): Promise<void> {
+    this.loginAttempts += 1;
+    this.jar = new CookieJar();
     const formUrl = await this.loginFormUrl();
     const landing = await this.submitLogin(formUrl);
     await this.request(landing, { headers: { referer: formUrl } });
+  }
+
+  /** True after a `LibrusTimeoutError` while the session has a login attempt left and the caller allows the retry. */
+  private async retryLogin(error: unknown): Promise<boolean> {
+    if (!(error instanceof LibrusTimeoutError) || this.loginAttempts >= LOGIN_ATTEMPTS) return false;
+    return (await this.options.allowLoginRetry?.()) ?? true;
+  }
+
+  /**
+   * Logs in. After a Librus timeout it tries the full login one more time after a backoff: at most 2 attempts for each
+   * session. Any other error is final. Each request of the retry goes through the counted fetch of the Runtime.
+   */
+  async login(): Promise<void> {
+    await withTransientRetry(() => this.loginOnce(), {
+      name: "librus login",
+      attempts: LOGIN_ATTEMPTS,
+      baseDelayMs: LOGIN_RETRY_DELAY_MS,
+      isTransient: (error) => this.retryLogin(error),
+      sleep: this.options.sleep,
+      log: (level, message) => this.runtime.log(level, message),
+    });
   }
 
   /** Returns the HTML of a Synergia page. It throws when the session is not logged in. */

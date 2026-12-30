@@ -258,7 +258,7 @@ describe("LibrusSource", () => {
         throw Object.assign(new Error("slow"), { name: "TimeoutError" });
       },
     });
-    const source = createLibrusSource(runtime, account, { timezone: "UTC" });
+    const source = createLibrusSource(runtime, account, { timezone: "UTC", sleep: async () => undefined });
     await expect(source.currentItems("grades")).rejects.toBeInstanceOf(LibrusTimeoutError);
     const count = runtime.requests.length;
     await expect(source.currentItems("grades")).rejects.toBeInstanceOf(LibrusTimeoutError);
