@@ -36,6 +36,8 @@ export interface PreviewSummary {
 
 export interface PaymentsPreview {
   generatedAt: string;
+  /** True when a ledger is not fresh and valid: the list is not complete. The items with `could_not_check` name them. */
+  partial: boolean;
   items: PreviewItem[];
   summary: PreviewSummary;
 }
@@ -163,5 +165,5 @@ export async function previewPayments(deps: PreviewDeps, input: unknown = {}): P
   const context: Context = { config, month: today.slice(0, 7), day: Number(today.slice(8)), today, states, realFees };
   const derived = deriveNamedFees(freshSnapshots(states), config, realFees, today);
   const items = [...uncheckedItems(context), ...derivedItems(context, derived), ...scheduledItems(context), ...(await accountFeeItems(context, derived))].sort(byDue);
-  return { generatedAt: now.toISOString(), items, summary: summaryOf(items) };
+  return { generatedAt: now.toISOString(), partial: states.some((state) => !state.fresh), items, summary: summaryOf(items) };
 }

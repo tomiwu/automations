@@ -90,7 +90,7 @@ const seedCheck = async (storage: ReturnType<typeof setup>["storage"], accountId
 describe("the ledger step with Edusky and Mondo", () => {
   it("saves the snapshot and an ok check for each Account, with the saved content", async () => {
     const { step, events } = setup(happy(), configOf(eduskyAccount, mondoAccount));
-    expect(await step()).toEqual({ accounts: 2, due: 2, read: 2, changed: 2, failed: 0 });
+    expect(await step()).toEqual({ accounts: 2, due: 2, read: 2, changed: 2, failed: 0, partialFailures: [] });
     const edusky = (await events(ledgerStream(EDUSKY_ACCOUNT)))[0]!;
     expect(edusky.payload).toMatchObject({ service: "edusky", banner: { debt: true, debtAmount: 10000 }, transfer: { recipientName: "Example Foundation", nip: NIP, account: NRB } });
     const mondo = (await events(ledgerStream(MONDO_ACCOUNT)))[0]!;
@@ -103,7 +103,7 @@ describe("the ledger step with Edusky and Mondo", () => {
     const { step, storage, paths } = setup(happy(), configOf(eduskyAccount, mondoAccount));
     await seedCheck(storage, EDUSKY_ACCOUNT, 2, outcome);
     await seedCheck(storage, MONDO_ACCOUNT, 2, outcome);
-    expect(await step()).toEqual({ accounts: 2, due: 0, read: 0, changed: 0, failed: 0 });
+    expect(await step()).toEqual({ accounts: 2, due: 0, read: 0, changed: 0, failed: 0, partialFailures: [] });
     expect(paths).toEqual([]);
   });
 

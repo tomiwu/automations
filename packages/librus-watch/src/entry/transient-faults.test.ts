@@ -156,7 +156,11 @@ describe("librus-watch scheduled entry with transient faults", () => {
 
   it("transient faults: two Librus login timeouts fail the run after exactly 2 login attempts", async () => {
     const down = await runScheduled({ storage: { get: 0, set: 0 }, supabase: [], loginTimeouts: 2 });
-    expect(down.result).toEqual({ error: expect.stringContaining("timed out") });
+    expect(down.result).toEqual({
+      ok: false,
+      partialFailures: expect.arrayContaining([{ part: "grades", service: "librus", outcome: "timeout" }, { part: "timetable", service: "librus", outcome: "error" }]),
+      fetches: expect.anything(),
+    });
     expect(down.portalCalls).toBe(2);
   });
 

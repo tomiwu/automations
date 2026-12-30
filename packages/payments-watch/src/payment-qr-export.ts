@@ -39,6 +39,8 @@ export interface PaymentQrItem {
 export interface PaymentQrExport {
   version: 1;
   generatedAt: string;
+  /** True when a ledger of a requested Child is not fresh and valid: the list can miss Payments, and a Payment of that ledger has no QR. */
+  partial: boolean;
   /** The time of the last saved payments check of each requested Child, or null. */
   lastSavedAt: Record<string, string | null>;
   timezone: string;
@@ -201,5 +203,6 @@ export async function paymentQrExport(deps: PaymentQrDeps, input: unknown = {}):
   const context = contextOf({ config, realFees, states, now, today, maxAgeHours, profiles });
   const wanted = heads.filter((head) => isWanted(head, scope, { from: firstMonth(today), to: today.slice(0, 7) }));
   const payments = (await Promise.all(wanted.map((head) => itemOf(context, head)))).sort(byDue);
-  return withFetches(deps, { version: 1, generatedAt: now.toISOString(), lastSavedAt: savedAt(scope, checks), timezone: config.family.timezone, payments });
+  const partial = states.some((state) => !state.fresh && scope.includes(state.account.child_id));
+  return withFetches(deps, { version: 1, generatedAt: now.toISOString(), partial, lastSavedAt: savedAt(scope, checks), timezone: config.family.timezone, payments });
 }

@@ -1,11 +1,18 @@
 import {
   DEFAULT_FETCH_RESERVE,
   belowReserve,
+  configReport,
+  dedupeParts,
+  formatPartialSummary,
   formatFetchCount,
   formatReserveSkip,
   isFetchCapError,
+  joinReports,
   localDate,
+  stepFault,
   validateConfig,
+  type PartialFailure,
+  type RunReport,
   type Account,
   type Child,
   type Config,
@@ -18,7 +25,7 @@ import {
 import type { StorageAdapter } from "@automations/librus-data";
 import { deliverPending, redactSecretPlaceholders, type Messenger } from "./deliver.ts";
 import { checkChild, WATCHERS_IN_ORDER, type ChildCheck } from "./engine.ts";
-import { appendLibrusJournal } from "./journal-librus.ts";
+import { appendLibrusJournalReport } from "./journal-librus.ts";
 import { formatAccountError, formatLoginError } from "./format.ts";
 import { nameOptionsFor, type NameStore } from "./names-cache.ts";
 import { runMorningReport, type AfterSchool } from "./morning-report.ts";
@@ -130,7 +137,9 @@ async function notifyFailure(deps: RunDeps, target: LibrusTarget, failures: stri
   await deps.storage.enqueueNotifications(entries);
 }
 
-/** Appends the Journal events. Returns the failure text, or no text. */
+const librusPart = (part: string): PartialFailure => ({ part, service: "librus", outcome: "error" });
+
+/** Appends the Journal events. A failed timetable is a partial failure, even when the Journal pass succeeded. */
 async function journalStep(
   deps: RunDeps,
   config: Config,
@@ -138,9 +147,9 @@ async function journalStep(
   source: LibrusSource,
   homework: HomeworkItem[] | undefined,
   log: (message: string) => void,
-): Promise<string[]> {
+): Promise<RunReport> {
   try {
-    await appendLibrusJournal({
+    const { failedParts } = await appendLibrusJournalReport({
       storage: deps.storage,
       familyId: deps.familyId,
       childId: target.child.id,
@@ -150,9 +159,9 @@ async function journalStep(
       homework,
       log,
     });
-    return [];
+    return { failures: [], partialFailures: failedParts.map(librusPart) };
   } catch (error) {
-    return [`journal: ${error instanceof Error ? error.message : String(error)}`];
+    return stepFault("journal", "supabase", error);
   }
 }
 
@@ -198,27 +207,26 @@ async function morningReportStep(
   }
 }
 
-async function runTarget(
-  deps: RunDeps,
-  config: Config,
-  target: LibrusTarget,
-  watchers: readonly WatcherName[],
-): Promise<string[]> {
+async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, watchers: readonly WatcherName[]): Promise<RunReport> {
   const { runtime, storage, familyId } = deps;
   const timezone = config.family.timezone;
   const source = sourceForTarget(deps, target, timezone);
   const log = (message: string) => runtime.log("info", `account ${target.account.id}: ${message}`);
   const chargeFetch = await chargeFetchForRun(deps);
   const check: ChildCheck = { familyId, child: target.child, recipients: target.recipients, storage, source, log, chargeFetch };
-  const { failures, homework } = await checkChild(check, watchers);
-  failures.push(...(await journalStep(deps, config, target, source, homework, log)));
+  const { failures, partialFailures, homework } = await checkChild(check, watchers);
+  const journal = await journalStep(deps, config, target, source, homework, log);
+  failures.push(...journal.failures);
   if (failures.length > 0) await notifyFailure(deps, target, failures, localDate(runtime.now(), timezone));
   await morningReportStep(deps, target, source, timezone, log);
-  return failures.map((failure) => `${target.child.name}: ${failure}`);
+  return {
+    failures: failures.map((failure) => `${target.child.name}: ${failure}`),
+    partialFailures: dedupeParts([...partialFailures, ...journal.partialFailures]),
+  };
 }
 
-/** Delivers the Outbox to the Recipients. Returns the failure text, or no text. */
-async function deliverAll(deps: RunDeps, config: Config): Promise<string[]> {
+/** Delivers the Outbox to the Recipients. */
+async function deliverAll(deps: RunDeps, config: Config): Promise<RunReport> {
   try {
     await deliverPending({
       storage: deps.storage,
@@ -227,26 +235,40 @@ async function deliverAll(deps: RunDeps, config: Config): Promise<string[]> {
       chatIds: config.recipients.map((recipient) => recipient.telegram_chat_id),
       log: (message) => deps.runtime.log("info", message),
     });
-    return [];
+    return { failures: [], partialFailures: [] };
   } catch (error) {
-    return [`deliver: ${error instanceof Error ? error.message : String(error)}`];
+    return stepFault("deliver", "telegram", error);
   }
+}
+
+/** Logs each failure, and one `error` line with the counts when a part failed. */
+function logReport(deps: RunDeps, report: RunReport): void {
+  for (const failure of report.failures) deps.runtime.log("error", redactSecretPlaceholders(failure));
+  if (report.partialFailures.length > 0) deps.runtime.log("error", formatPartialSummary(report.partialFailures));
+  if (deps.counter) deps.runtime.log("info", formatFetchCount(deps.counter.count()));
 }
 
 /**
  * Runs one scheduled pass. It loads the config from storage, runs the Watchers of each Librus Account,
  * queues the Morning report on report runs, and delivers the Outbox. A bad Account gives one error and the
- * other Accounts still run. Returns all failure texts. The caller rejects when the list is not empty.
+ * other Accounts still run. Returns all failure texts and the partial failures (part, service, outcome).
+ * A failed timetable is a partial failure but gives no failure text: the Journal stores the failed check.
+ * With a partial failure the run logs one `error` line with the count.
  */
-export async function runLibrusWatch(deps: RunDeps): Promise<string[]> {
+export async function runLibrusWatchReport(deps: RunDeps): Promise<RunReport> {
   const config = await deps.storage.loadConfig(deps.familyId);
   const { targets, errors } = librusTargets(config);
-  const failures = [...errors];
   const watchers = await watchersFor(deps);
-  for (const target of targets) failures.push(...(await runTarget(deps, config, target, watchers)));
-  failures.push(...(await deliverAll(deps, config)));
-  for (const failure of failures) deps.runtime.log("error", redactSecretPlaceholders(failure));
-  if (deps.counter) deps.runtime.log("info", formatFetchCount(deps.counter.count()));
-  await recordFetches(deps, failures);
-  return failures;
+  const steps = [configReport(errors)];
+  for (const target of targets) steps.push(await runTarget(deps, config, target, watchers));
+  steps.push(await deliverAll(deps, config));
+  const report = joinReports(steps);
+  logReport(deps, report);
+  await recordFetches(deps, report.failures);
+  return report;
+}
+
+/** Like `runLibrusWatchReport`, but returns only the failure texts. */
+export async function runLibrusWatch(deps: RunDeps): Promise<string[]> {
+  return (await runLibrusWatchReport(deps)).failures;
 }

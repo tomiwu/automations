@@ -51,3 +51,5 @@ export type { FetchBudget, FetchBudgetOptions, FetchLedger, LedgerStore } from "
 export { postTelegramMultipart } from "./telegram-api.ts";
 export { HttpStatusError, RETRY_ATTEMPTS, RETRY_BASE_DELAY_MS, errorClass, isTransientError, withTransientRetry } from "./transient-retry.ts";
 export type { TransientRetryOptions } from "./transient-retry.ts";
+export { configReport, dedupeParts, failureOutcome, formatPartialSummary, joinReports, scheduledResult, stepFault } from "./partial-failure.ts";
+export type { PartialFailure, RunReport, ScheduledResult } from "./partial-failure.ts";

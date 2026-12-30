@@ -65,6 +65,14 @@ describe("previewPayments", () => {
     expect(NRB).toHaveLength(26);
   });
 
+  it("sets partial true when a ledger is not fresh, and false when every ledger is fresh", async () => {
+    const storage = await setup();
+    expect((await previewPayments({ storage, familyId: FAMILY_ID, now: () => NOW })).partial).toBe(true);
+    const fresh = memoryWith([account(ACCOUNT_ACTIVENOW, "activenow")], []);
+    await seedLedger(fresh, { accountId: ACCOUNT_ACTIVENOW, snapshot: snapshot(ACCOUNT_ACTIVENOW, { entries: [entry("2026-12-05", "Dance", 5000)] }) });
+    expect((await previewPayments({ storage: fresh, familyId: FAMILY_ID, now: () => NOW })).partial).toBe(false);
+  });
+
   it("takes the amount of a real Fee with an Account from the fresh ledger, and no item for a settled month", async () => {
     const storage = memoryWith([account(ACCOUNT_ACTIVENOW, "activenow")], [realFee({ accountId: ACCOUNT_ACTIVENOW, title: "Dance" })]);
     await seedLedger(storage, { accountId: ACCOUNT_ACTIVENOW, snapshot: snapshot(ACCOUNT_ACTIVENOW, { entries: [entry("2026-12-05", "Dance", 5000)] }) });

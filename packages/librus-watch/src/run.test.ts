@@ -2,7 +2,7 @@ import { createMemoryStorage } from "@automations/librus-data";
 import { countFetches, createFetchBudget, fakeRuntime, LEDGER_KEY, type LedgerStore } from "@automations/shared";
 import { describe, expect, it } from "vitest";
 import type { Messenger } from "./deliver.ts";
-import { createChargeFetch, librusTargets, OPTIONAL_WATCHERS, runLibrusWatch, type RunDeps } from "./run.ts";
+import { createChargeFetch, librusTargets, OPTIONAL_WATCHERS, runLibrusWatch, runLibrusWatchReport, type RunDeps } from "./run.ts";
 import { ACCOUNT1, CHILD1, CHILD2, FAMILY_ID, fakeSource, lesson, testConfig } from "./test-fixtures.ts";
 
 function setup(mutate: (config: ReturnType<typeof testConfig>) => void = () => {}) {
@@ -117,7 +117,7 @@ describe("runLibrusWatch", () => {
     await runLibrusWatch(deps);
     const events = await storage.listEvents(FAMILY_ID);
     expect(events.map((e) => [e.eventType, e.payload])).toEqual([
-      ["CheckCompleted", { timetableOk: false, homeworkOk: false, lessons: 0, homework: 0 }],
+      ["CheckCompleted", { timetableOk: false, homeworkOk: false, lessons: 0, homework: 0, timetableOkAt: null, homeworkOkAt: null, failedParts: ["timetable", "homework"] }],
     ]);
   });
 
@@ -227,5 +227,54 @@ describe("runLibrusWatch fetch reserve", () => {
     const counter = countFetches(async () => new Response("ok"));
     expect(await runLibrusWatch({ ...deps, budget, counter })).toEqual([]);
     expect(runtime.logs.map((l) => l.message)).toContain("fetch ledger: storage down");
+  });
+});
+
+describe("runLibrusWatchReport partial failures", () => {
+  it("gives no partial failure when every part succeeded", async () => {
+    const { deps } = setup();
+    expect(await runLibrusWatchReport(deps)).toEqual({ failures: [], partialFailures: [] });
+  });
+
+  it("names a failed timetable by part, service and outcome only", async () => {
+    const { deps, source, runtime } = setup();
+    source.timetableError = "Librus: timetable page broke for Child One at https://example.test/x";
+    const report = await runLibrusWatchReport(deps);
+    expect(report.failures).toEqual([]);
+    expect(report.partialFailures).toEqual([{ part: "timetable", service: "librus", outcome: "error" }]);
+    expect(JSON.stringify(report.partialFailures)).not.toMatch(/Child One|example\.test/);
+    expect(runtime.logs.filter((l) => l.level === "error").map((l) => l.message)).toEqual(["partial failure: parts not ok: 1"]);
+  });
+
+  it("names a failed Watcher with the login outcome and adds no duplicate for the same part", async () => {
+    const { deps, source } = setup();
+    source.currentItems = async (watcher) => {
+      if (watcher === "homework") throw new Error("Librus: login rejected (check credentials)");
+      return [];
+    };
+    const report = await runLibrusWatchReport(deps);
+    expect(report.partialFailures).toEqual([{ part: "homework", service: "librus", outcome: "login_rejected" }]);
+  });
+
+  it("names a failed journal and a failed delivery", async () => {
+    const { deps, storage } = setup();
+    storage.listHeads = async () => {
+      throw new Error("heads down");
+    };
+    deps.messenger = { send: async () => { throw new Error("telegram down"); } };
+    const report = await runLibrusWatchReport(deps);
+    expect(report.partialFailures).toEqual(
+      expect.arrayContaining([
+        { part: "journal", service: "supabase", outcome: "error" },
+        { part: "deliver", service: "telegram", outcome: "error" },
+      ]),
+    );
+  });
+
+  it("names a bad Account as a config part", async () => {
+    const { deps } = setup((config) => {
+      config.accounts = [{ ...config.accounts[0]!, id: "bad", service: "unknown" as never }];
+    });
+    expect((await runLibrusWatchReport(deps)).partialFailures).toEqual([{ part: "account", service: "config", outcome: "invalid" }]);
   });
 });

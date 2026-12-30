@@ -114,7 +114,7 @@ Where each kind of `./events` event goes in the calendar:
 
 Data in `item_details`, `journal_events` and the Outbox is kept forever. No job deletes rows (the `daily-purge` job was removed in #154).
 
-The calendar sync must use the stored exports `./stored-lessons`, `./stored-sessions` and `./stream-history`. They read the Journal in Supabase and make no Librus or app request. Do not use `./lessons`, `./calendar`, `./upcoming` and `./sessions` for the sync. They log in to the Services and stay for manual use. Check `lastSavedAt` in the result: an old time means stale data. See ADR 0006.
+The calendar sync must use the stored exports `./stored-lessons`, `./stored-sessions` and `./stream-history`. They read the Journal in Supabase and make no Librus or app request. Do not use `./lessons`, `./calendar`, `./upcoming` and `./sessions` for the sync. They log in to the Services and stay for manual use. For `./stored-lessons`, `lastSavedAt` is the time of the last check, not of the last good read: use `lastTimetableOkAt`, `lastHomeworkOkAt` and `lastCheck.failedParts` to find stale data. For `./stored-sessions`, an old `lastSavedAt` means stale data. See ADR 0006.
 
 Fetch budget: the Kody free plan allows 2500 outbound fetches in a UTC week. Each run logs its fetch count. Names are cached for 7 days, config loads in one request and writes are batched (`packages/librus-watch/README.md`). `./events` and the stored exports read Supabase only. The journal step adds about 2 to 4 Supabase fetches for each Child and pass.
 

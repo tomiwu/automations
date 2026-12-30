@@ -100,6 +100,9 @@ async function runScheduled(faults: { storage: { get: number; set: number }; sup
   return { result, events: await journalSummary(server.fetch, SUPABASE_SECRET), texts: world.texts, warns, storage, server, requests: requestCounts(server.requests) };
 }
 
+/** The fake Edusky serves the Sessions and no ledger (HTTP 404), so every run reports the failed Edusky ledger. */
+const LEDGER_404 = { ok: false, partialFailures: [{ part: "ledger", service: "edusky", outcome: "error" }] };
+
 const FIRST_READ: FakeFault = { method: "GET", status: 503 };
 const FIRST_UPSERT: FakeFault = { method: "POST", table: "items", status: 503, applied: true };
 const FIRST_APPEND_LOST: FakeFault = { method: "POST", table: "journal_events", status: 503, applied: true };
@@ -120,10 +123,10 @@ afterEach(() => {
 describe("activities-watch scheduled entry with transient faults", () => {
   it("transient faults: a run with D1 overload and Supabase 503 saves the same Journal events as a run with no fault", async () => {
     const clean = await runScheduled({ storage: { get: 0, set: 0 }, supabase: [] });
-    expect(clean.result).toEqual({ ok: true });
+    expect(clean.result).toEqual(LEDGER_404);
     expect(clean.events.length).toBeGreaterThan(0);
     const faulty = await runScheduled({ storage: { get: 1, set: 1 }, supabase: [FIRST_READ, FIRST_UPSERT, FIRST_APPEND_LOST] });
-    expect(faulty.result).toEqual({ ok: true });
+    expect(faulty.result).toEqual(LEDGER_404);
     expect(faulty.events).toEqual(clean.events);
     expect(duplicateEvents(faulty.events)).toEqual([]);
     expect(faulty.texts).toEqual(clean.texts);
@@ -132,7 +135,7 @@ describe("activities-watch scheduled entry with transient faults", () => {
     expect(faulty.warns.join("\n")).not.toMatch(/sb_secret|login-two|password&two|client-secret|\?/);
     recordFaultDemo("activities-watch", {
       faults: "D1 overload on the first get and the first set; HTTP 503 on the first read, a lost answer on the first items upsert and on the first Journal append",
-      result: "ok",
+      result: "ok for the Sessions; the fake Edusky serves no ledger, so the result lists one failed Edusky ledger",
       retriesByOperation: retriesByOperation(faulty.warns),
       packageStorageCalls: faulty.storage.calls,
       supabaseRequests: faulty.requests,
@@ -143,7 +146,7 @@ describe("activities-watch scheduled entry with transient faults", () => {
   it("transient faults: an HTTP 429 or a network error of Supabase is retried too", async () => {
     const clean = await runScheduled({ storage: { get: 0, set: 0 }, supabase: [] });
     const faulty = await runScheduled({ storage: { get: 0, set: 0 }, supabase: [{ method: "GET", status: 429 }, { method: "POST", table: "outbox", kind: "network" }] });
-    expect(faulty.result).toEqual({ ok: true });
+    expect(faulty.result).toEqual(LEDGER_404);
     expect(faulty.events).toEqual(clean.events);
     expect(faulty.warns.some((line) => line.includes("error=HTTP 429"))).toBe(true);
   });

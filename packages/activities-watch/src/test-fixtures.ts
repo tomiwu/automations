@@ -169,3 +169,9 @@ export function readOnlyStorage(config: Config): StorageAdapter {
     },
   });
 }
+
+/** Only the ActiveNow Account and its Activity, so that a run has no Edusky request. */
+export function activeNowOnlyConfig(): Config {
+  const config = testConfig();
+  return { ...config, accounts: [activeNowAccount], activities: config.activities.filter((activity) => activity.account_id === NOW_ACCOUNT) };
+}

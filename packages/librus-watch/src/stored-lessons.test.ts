@@ -2,6 +2,7 @@ import { createSupabaseStorage, type NewJournalEvent } from "@automations/librus
 import { createFakePostgrest } from "@automations/librus-data/fake-postgrest";
 import { exampleConfig, FAMILY_ID } from "@automations/librus-data/fixtures";
 import { countFetches, fakeRuntime } from "@automations/shared";
+import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { storedLessonsExport } from "./stored-lessons.ts";
 
@@ -124,7 +125,7 @@ describe("storedLessonsExport", () => {
     const one = await storedLessonsExport(deps, { childId: childIds[0] });
     expect(one.lessons.map((l) => l.subject)).toEqual(["Math"]);
     expect(one.homework).toEqual([]);
-    expect(one.lastCheck).toEqual({ timetableOk: true, homeworkOk: true });
+    expect(one.lastCheck).toEqual({ timetableOk: true, homeworkOk: true, failedParts: null });
     const two = await storedLessonsExport(deps, { childId: childIds[1] });
     expect(two).toMatchObject({ child: "Child Two", lastSavedAt: null, lastCheck: null });
     expect(two.lessons.map((l) => l.subject)).toEqual(["Art"]);
@@ -158,7 +159,8 @@ describe("storedLessonsExport", () => {
     ].map((e, i) => ({ ...e, seq: i + 1 })));
     const result = await storedLessonsExport(deps, {});
     expect(result.lastSavedAt).toBe(NOW.toISOString());
-    expect(result.lastCheck).toEqual({ timetableOk: false, homeworkOk: true });
+    expect(result.lastCheck).toEqual({ timetableOk: false, homeworkOk: true, failedParts: null });
+    expect(result).toMatchObject({ lastTimetableOkAt: null, lastHomeworkOkAt: null });
   });
 
   it("reports a failed check after a good one and keeps the stored data", async () => {
@@ -168,13 +170,36 @@ describe("storedLessonsExport", () => {
       { ...check(c!, { timetableOk: false, homeworkOk: false, lessons: 0, homework: 0 }), seq: 2 },
     ]);
     const result = await storedLessonsExport(deps, {});
-    expect(result.lastCheck).toEqual({ timetableOk: false, homeworkOk: false });
+    expect(result.lastCheck).toEqual({ timetableOk: false, homeworkOk: false, failedParts: null });
     expect(result.lessons.map((l) => l.vanished)).toEqual([false]);
+  });
+
+  it("gives the last success time of each part when the newest run failed the timetable", async () => {
+    const goodAt = "2026-01-09T04:30:00.000Z";
+    const { deps } = await setup(([c]) => [
+      lessonEvent(c!, "2026-01-10", 1),
+      check(c!, { timetableOk: true, homeworkOk: true, timetableOkAt: goodAt, homeworkOkAt: goodAt, failedParts: [] }),
+      { ...check(c!, { timetableOk: false, homeworkOk: true, timetableOkAt: goodAt, homeworkOkAt: NOW.toISOString(), failedParts: ["timetable"] }), seq: 2 },
+    ]);
+    const result = await storedLessonsExport(deps, {});
+    expect(result.lastSavedAt).toBe(NOW.toISOString());
+    expect(result.lastTimetableOkAt).toBe(goodAt);
+    expect(result.lastHomeworkOkAt).toBe(NOW.toISOString());
+    expect(result.lastCheck).toEqual({ timetableOk: false, homeworkOk: true, failedParts: ["timetable"] });
+    expect(Date.parse(result.lastSavedAt!)).toBeGreaterThan(Date.parse(result.lastTimetableOkAt!));
+    if (process.env.PARTIAL_DEMO === "1") writeFileSync("/tmp/partial-failure-demo.json", JSON.stringify(result, null, 2));
+  });
+
+  it("gives null for the new fields when the head is old", async () => {
+    const { deps } = await setup(([c]) => [check(c!, { timetableOk: true, homeworkOk: true })]);
+    expect(await storedLessonsExport(deps, {})).toMatchObject({ lastTimetableOkAt: null, lastHomeworkOkAt: null, lastCheck: { failedParts: null } });
   });
 
   it("gives null with no check event and no data", async () => {
     const { deps } = await setup(() => []);
-    expect(await storedLessonsExport(deps, { childId: "00000000-0000-4000-8000-0000000000c1" })).toMatchObject({ lastSavedAt: null, lastCheck: null, lessons: [], homework: [] });
+    expect(await storedLessonsExport(deps, { childId: "00000000-0000-4000-8000-0000000000c1" })).toMatchObject({
+      lastSavedAt: null, lastTimetableOkAt: null, lastHomeworkOkAt: null, lastCheck: null, lessons: [], homework: [],
+    });
   });
 
   it.each([
