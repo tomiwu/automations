@@ -123,6 +123,19 @@ describe("runPayments from a saved ledger", () => {
     expect((await heads(storage))[0]?.payload).toMatchObject({ status: "paid", decidedBy: "organizer:mondo" });
   });
 
+  it("uses organizer:unknown, never a fixed organizer, when the source does not know the service", async () => {
+    const storage = memoryWith([mondo]);
+    await seedLedger(storage, { accountId: ACCOUNT_MONDO, snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo", balance: -15000 }) });
+    const first = await pass(storage);
+    await storage.appendEvents([
+      { familyId: FAMILY_ID, childId: (await heads(storage))[0]!.childId, stream: `ledger:${ACCOUNT_MONDO}`, seq: 2, kind: "ledger", day: null, eventType: "LedgerChanged", payload: { ...snapshot(ACCOUNT_MONDO, { service: "mondo", balance: 0 }) }, contentHash: "h2", source: "activities-watch" },
+    ]);
+    const ledger = await prepareLedgerPass({ runtime: first.runtime, storage, familyId: FAMILY_ID, remindersEnabled: true, journalPrimary: true, fallback: createConfigFeeSource() });
+    const { serviceOf: _unknown, ...withoutService } = ledger.source;
+    await runPayments({ remindersEnabled: true, familyId: FAMILY_ID, storage, source: withoutService, now: NOW, journalPrimary: true, derivedFees: ledger.derivedFees });
+    expect((await heads(storage))[0]?.payload).toMatchObject({ status: "paid", decidedBy: "organizer:unknown" });
+  });
+
   it("does not make a Payment for a zero balance", async () => {
     const storage = memoryWith([mondo]);
     await seedLedger(storage, { accountId: ACCOUNT_MONDO, snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo", balance: 0 }) });

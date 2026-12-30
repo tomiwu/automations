@@ -61,8 +61,42 @@ function predicateFor(column: string, filter: string): Predicate {
   return build(column, filter.slice(dot + 1));
 }
 
+const DEPTH_CHANGE: Record<string, number> = { "(": 1, ")": -1 };
+
+/** Splits `a,and(b,c),d` at the commas that are not inside brackets. */
+function splitTerms(text: string): string[] {
+  const terms: string[] = [];
+  let depth = 0;
+  let start = 0;
+  [...text].forEach((char, index) => {
+    depth += DEPTH_CHANGE[char] ?? 0;
+    if (char === "," && depth === 0) {
+      terms.push(text.slice(start, index));
+      start = index + 1;
+    }
+  });
+  return [...terms, text.slice(start)];
+}
+
+/** One term of `or=(...)` or `and(...)`: `and(...)`, `or(...)` or `<column>.<operator>.<operand>`. */
+function termPredicate(term: string): Predicate {
+  const group = /^(and|or)\((.*)\)$/.exec(term);
+  if (group) return groupPredicate(group[1] as "and" | "or", group[2] ?? "");
+  const dot = term.indexOf(".");
+  return predicateFor(term.slice(0, dot), term.slice(dot + 1));
+}
+
+function groupPredicate(kind: "and" | "or", body: string): Predicate {
+  const parts = splitTerms(body).map(termPredicate);
+  return (row) => (kind === "and" ? parts.every((part) => part(row)) : parts.some((part) => part(row)));
+}
+
+/** A query parameter: `or=(...)` and `and=(...)` are groups, other names are columns. */
+const paramPredicate = (name: string, value: string): Predicate =>
+  name === "or" || name === "and" ? termPredicate(name + value) : predicateFor(name, value);
+
 function predicatesOf(params: URLSearchParams): Predicate[] {
-  return [...params].filter(([name]) => !CONTROL_PARAMS.has(name)).map(([name, value]) => predicateFor(name, value));
+  return [...params].filter(([name]) => !CONTROL_PARAMS.has(name)).map(([name, value]) => paramPredicate(name, value));
 }
 
 function compareColumn(a: Row, b: Row, term: string): number {

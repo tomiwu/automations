@@ -163,10 +163,11 @@ const afterFrom = (day: string, from?: string): boolean => from === undefined ||
 const beforeTo = (day: string, to?: string): boolean => to === undefined || day <= to;
 const beforeEnd = (day: string, before?: string): boolean => before === undefined || day < before;
 
-/** True if the day is inside the optional bounds. An event with no day is outside any bound. */
+/** True if the day is inside the optional bounds. An event with no day is outside any bound, unless `includeNoDay` is set. */
 function inRange(day: string | null, filter: JournalFilter): boolean {
   if ([filter.from, filter.to, filter.before].every((bound) => bound === undefined)) return true;
-  return day !== null && afterFrom(day, filter.from) && beforeTo(day, filter.to) && beforeEnd(day, filter.before);
+  if (day === null) return filter.includeNoDay === true;
+  return afterFrom(day, filter.from) && beforeTo(day, filter.to) && beforeEnd(day, filter.before);
 }
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;

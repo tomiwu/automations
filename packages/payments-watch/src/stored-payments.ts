@@ -58,6 +58,10 @@ function paymentOf(head: JournalEvent): StoredPayment {
   };
 }
 
+/** A head in the day range, or a head with no day that the Payment `month` names (the stream also ends with `:YYYY-MM`). */
+const isOfMonth = (month: string) => (head: JournalEvent): boolean =>
+  head.day !== null || (head.payload as { month?: unknown }).month === month;
+
 const byDueDay = (a: StoredPayment, b: StoredPayment): number => (a.dueDay ?? 99) - (b.dueDay ?? 99) || a.stream.localeCompare(b.stream);
 
 /** The time of the last saved check of each Child, or null. */
@@ -72,7 +76,9 @@ export function savedAt(childIds: readonly string[], checks: readonly JournalEve
 
 /**
  * Read-only export: the Payments of one month as the Journal stores them, and the time of the last check of each
- * Child. It reads Supabase only (3 fetches at most). It never returns an account, NIP, title or source URL.
+ * Child. A Payment with no due day (a balance-only debt) is included when its `month` is the month. It reads Supabase
+ * only: the config, the payment heads and the check heads (3 fetches; 4 is the limit). It never returns an account,
+ * NIP, title or source URL.
  */
 export async function storedPaymentsExport(deps: ExportDeps, input: unknown = {}): Promise<StoredPaymentsExport & { fetches?: FetchCount }> {
   const object = inputObject(input);
@@ -84,9 +90,9 @@ export async function storedPaymentsExport(deps: ExportDeps, input: unknown = {}
   const childIds = config.children.map((child) => child.id);
   if (childId !== undefined && !childIds.includes(childId)) throw new Error(UNKNOWN_CHILD_MESSAGE);
   const scope = childId === undefined ? childIds : [childId];
-  const heads = await deps.storage.listHeads(deps.familyId, { childId, kinds: ["payment"], ...monthRange(month) });
+  const heads = await deps.storage.listHeads(deps.familyId, { childId, kinds: ["payment"], ...monthRange(month), includeNoDay: true });
   const checks = await deps.storage.listHeads(deps.familyId, { streams: scope.map((id) => `check:payments-watch:${id}`) });
   return withFetches(deps, {
-    timezone, month, lastSavedAt: savedAt(scope, checks), payments: heads.map(paymentOf).sort(byDueDay),
+    timezone, month, lastSavedAt: savedAt(scope, checks), payments: heads.filter(isOfMonth(month)).map(paymentOf).sort(byDueDay),
   });
 }

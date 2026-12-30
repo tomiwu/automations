@@ -385,7 +385,7 @@ async function markFeeSettled(context: RunContext, run: PaymentRun, fee: Fee, pa
     payment,
     fee,
     decision: "paid",
-    decidedBy: `organizer:${run.source.serviceOf?.(fee) ?? "activenow"}`,
+    decidedBy: `organizer:${run.source.serviceOf?.(fee) ?? "unknown"}`,
     confirmationSource: "organizer_ledger",
     paidOn: run.source.paidOnFor?.(fee, context.month) ?? null,
     at: context.now,

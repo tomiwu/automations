@@ -36,6 +36,16 @@ describe("day bounds", () => {
     expect(url).not.toContain("day=lte.");
   });
 
+  it("sends includeNoDay as one or=(and(bounds),day.is.null) parameter in one request", async () => {
+    const { server, storage } = setup();
+    const before = server.requests.length;
+    await storage.listHeads(FAMILY_ID, { from: "2026-11-01", before: "2026-12-01", includeNoDay: true });
+    expect(server.requests.length - before).toBe(1);
+    const url = decodeURIComponent(server.requests.at(-1)?.url ?? "");
+    expect(url).toContain("or=(and(day.gte.2026-11-01,day.lt.2026-12-01),day.is.null)");
+    expect(url).not.toContain("day=gte.");
+  });
+
   it("answers 400 for a day that does not exist, like Postgres", async () => {
     const { storage } = setup();
     for (const day of ["2026-11-31", "2027-02-29", "2028-02-30"]) {

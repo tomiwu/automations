@@ -214,6 +214,25 @@ function journalTests(create: () => Promise<ContractHarness>): void {
     expect(await names({ since: new Date("2025-01-02T00:00:00Z") })).toEqual(["e"]);
   });
 
+  it("includes the heads with no day in a day range only when includeNoDay is set", async () => {
+    const { storage } = await detailHarness(create);
+    await storage.appendEvents([
+      event({ stream: "a", day: "2025-01-10" }),
+      event({ stream: "b", day: "2025-02-03" }),
+      event({ stream: "c", day: null }),
+      event({ stream: "d", day: null, kind: "check" }),
+    ]);
+    const names = async (filter: Parameters<typeof storage.listHeads>[1]): Promise<string[]> =>
+      (await storage.listHeads(FAMILY_ID, filter)).map((row) => row.stream).sort();
+    const january = { from: "2025-01-01", before: "2025-02-01" };
+    expect(await names(january)).toEqual(["a"]);
+    expect(await names({ ...january, includeNoDay: false })).toEqual(["a"]);
+    expect(await names({ ...january, includeNoDay: true })).toEqual(["a", "c", "d"]);
+    expect(await names({ ...january, includeNoDay: true, kinds: ["lesson"] })).toEqual(["a", "c"]);
+    expect(await names({ to: "2025-01-10", includeNoDay: true })).toEqual(["a", "c", "d"]);
+    expect(await names({ includeNoDay: true })).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("gives the last event of each stream as the head", async () => {
     const { storage } = await detailHarness(create);
     await storage.appendEvents([event(), event({ stream: "b" })]);
