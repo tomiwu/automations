@@ -42,7 +42,10 @@ const fake = vi.hoisted(() => {
   return { accounts, smoke, differences, big };
 });
 
-vi.mock("../../../packages/activities-watch/src/entry/common.ts", () => ({ entryDeps: async () => ({}) }));
+vi.mock("../../../packages/activities-watch/src/entry/common.ts", () => ({ entryDeps: async () => ({}), diagnosticsStore: () => ({}) }));
+vi.mock("../../../packages/activities-watch/src/ledger-diagnostics.ts", () => ({
+  ledgerDiagnosticsExport: async () => ({ records: Array.from({ length: 10 }, (_, n) => ({ at: fake.big(`at-${n}`), accountId: fake.big("account"), shape: { part: fake.big("part"), keys: { [fake.big("key")]: fake.big("class") } } })) }),
+}));
 vi.mock("../../../packages/payments-watch/src/entry/common.ts", () => ({ entryDeps: async () => ({ counters: {} }) }));
 vi.mock("../../../packages/activities-watch/src/activenow-billing-shape.ts", () => ({
   activenowBillingShapeExport: async () => ({ accounts: fake.accounts() }),
@@ -73,6 +76,7 @@ const DIAGNOSTIC: Record<string, Driver> = {
   "activities-watch ./activenow-billing-shape": { accounts: true },
   "activities-watch ./edusky-billing-shape": { accounts: true },
   "activities-watch ./mondo-billing-shape": { accounts: true },
+  "activities-watch ./ledger-diagnostics": { accounts: false },
   "payments-watch ./deploy-smoke": { accounts: false },
   "payments-watch ./scheduled-smoke": { accounts: false },
   "payments-watch ./payments-consistency": { accounts: false, input: { month: "2026-12" } },

@@ -21,6 +21,7 @@ import { deliverPending, type Messenger } from "@tomiwu/librus-watch";
 import { newActiveNowRun, type ActiveNowOptions, type ActiveNowRun } from "./activenow-source.ts";
 import { runWatcher } from "./engine.ts";
 import { newOrganizerRun, type OrganizerRun } from "./organizer-run.ts";
+import type { DiagnosticsStore } from "./ledger-diagnostics.ts";
 import { runLedgerStep } from "./ledger-step.ts";
 import { appendSessionsJournal, type AccountSessions } from "./journal-sessions.ts";
 import type { Session } from "./sessions.ts";
@@ -44,6 +45,8 @@ export interface RunDeps {
   budget?: FetchBudget;
   /** Fetches to keep free in the week. The default is 150. */
   fetchReserve?: number;
+  /** The package storage for the shape diagnostics of unknown ledger rows (#367). */
+  diagnostics?: DiagnosticsStore;
 }
 
 /** The time between two ActiveNow fetches when the budget is below the reserve: one week. */
@@ -144,7 +147,7 @@ interface LedgerResult extends RunReport {
 /** Reads the ledgers after the Sessions step. A failed read is saved as an outcome and is a partial failure. */
 async function ledgerStep(deps: RunDeps, targets: ActivityTarget[], run: ActiveNowRun, organizers: OrganizerRun): Promise<LedgerResult> {
   try {
-    const summary = await runLedgerStep({ runtime: deps.runtime, storage: deps.storage, familyId: deps.familyId, targets, run, organizers, budget: deps.budget, fetchReserve: deps.fetchReserve });
+    const summary = await runLedgerStep({ runtime: deps.runtime, storage: deps.storage, familyId: deps.familyId, targets, run, organizers, budget: deps.budget, fetchReserve: deps.fetchReserve, diagnostics: deps.diagnostics });
     return { failures: [], partialFailures: summary.partialFailures, accounts: summary.accounts };
   } catch (error) {
     return { ...stepFault("ledger", "supabase", error), accounts: targets.length };

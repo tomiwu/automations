@@ -13,6 +13,9 @@ export const telegramMessenger: Messenger = {
   },
 };
 
+/** The package storage, for the shape diagnostics of the ledger. It needs no config and makes no request. */
+export const diagnosticsStore = () => kodyStorage();
+
 /**
  * The deployment serves one Family. The Supabase URL, the Family ID and the credential key are config in the
  * package storage (set with `./configure`). Supabase requests go through the fetch of the Kody Key credential `supabase` (a Supabase secret key that Kody sends as the `apikey` header; the code sets no auth header). It is opened one time for each run. The service logins are
@@ -27,5 +30,5 @@ export async function entryDeps() {
   const runtime = createKodyRuntime({ ...kodyHost, fetch: counter.fetch }, resolve);
   const activeNow = { store: kodyStorage(), ...(activenowCacheHours === undefined ? {} : { ttlMs: activenowCacheHours * 3_600_000 }) };
   const budget = createFetchBudget({ store: kodyStorage(), now: () => new Date() });
-  return { runtime, storage: createSupabaseStorage(supabase), familyId, activeNow, counter, budget, fetchReserve };
+  return { runtime, storage: createSupabaseStorage(supabase), familyId, activeNow, counter, budget, fetchReserve, diagnostics: diagnosticsStore() };
 }
