@@ -151,11 +151,11 @@ function toJournalEvent(row: Row): JournalEvent {
 const inList = (values: readonly string[]): string =>
   encodeURIComponent(`(${values.map((value) => `"${value.replace(/(["\\])/g, "\\$1")}"`).join(",")})`);
 
-/** The day bounds of a filter: operator and day, in the order `gte`, `lte`, `lt`. */
-function dayBounds(where: JournalFilter): [string, string][] {
-  const bounds: [string, string | undefined][] = [["gte", where.from], ["lte", where.to], ["lt", where.before]];
-  return bounds.flatMap(([operator, day]) => (day === undefined ? [] : [[operator, encodeURIComponent(day)] as [string, string]]));
-}
+const DAY_BOUNDS = [["gte", "from"], ["lte", "to"], ["lt", "before"]] as const;
+
+/** The day bounds of a filter as `<op>.<day>`, in the order `gte`, `lte`, `lt`. */
+const dayBounds = (where: JournalFilter): string[] =>
+  DAY_BOUNDS.flatMap(([operator, key]) => (where[key] === undefined ? [] : [`${operator}.${encodeURIComponent(where[key])}`]));
 
 /**
  * The day filter. By default each bound is one `day=<op>.<day>` parameter, so an event with no day does not match.
@@ -164,9 +164,8 @@ function dayBounds(where: JournalFilter): [string, string][] {
 function dayParts(where: JournalFilter): string[] {
   const bounds = dayBounds(where);
   if (bounds.length === 0) return [];
-  if (where.includeNoDay !== true) return bounds.map(([operator, day]) => `day=${operator}.${day}`);
-  const terms = bounds.map(([operator, day]) => `day.${operator}.${day}`).join(",");
-  return [`or=(and(${terms}),day.is.null)`];
+  if (where.includeNoDay !== true) return bounds.map((bound) => `day=${bound}`);
+  return [`or=(and(${bounds.map((bound) => `day.${bound}`).join(",")}),day.is.null)`];
 }
 
 function journalQuery(familyId: string, where: JournalFilter): string[] {

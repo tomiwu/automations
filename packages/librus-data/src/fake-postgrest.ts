@@ -91,10 +91,9 @@ function groupPredicate(kind: "and" | "or", body: string): Predicate {
   return (row) => (kind === "and" ? parts.every((part) => part(row)) : parts.some((part) => part(row)));
 }
 
-function paramPredicate(name: string, value: string): Predicate {
-  if (name === "or" || name === "and") return groupPredicate(name, value.replace(/^\((.*)\)$/, "$1"));
-  return predicateFor(name, value);
-}
+/** A query parameter: `or=(...)` and `and=(...)` are groups, other names are columns. */
+const paramPredicate = (name: string, value: string): Predicate =>
+  name === "or" || name === "and" ? termPredicate(name + value) : predicateFor(name, value);
 
 function predicatesOf(params: URLSearchParams): Predicate[] {
   return [...params].filter(([name]) => !CONTROL_PARAMS.has(name)).map(([name, value]) => paramPredicate(name, value));

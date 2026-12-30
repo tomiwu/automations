@@ -123,19 +123,6 @@ describe("runPayments from a saved ledger", () => {
     expect((await heads(storage))[0]?.payload).toMatchObject({ status: "paid", decidedBy: "organizer:mondo" });
   });
 
-  it("names the service of the Account in decidedBy for a settled balance Payment of a non-ActiveNow service", async () => {
-    const storage = memoryWith([mondo]);
-    await seedLedger(storage, { accountId: ACCOUNT_MONDO, snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo", balance: -15000 }) });
-    await pass(storage);
-    await storage.appendEvents([
-      { familyId: FAMILY_ID, childId: (await heads(storage))[0]!.childId, stream: `ledger:${ACCOUNT_MONDO}`, seq: 2, kind: "ledger", day: null, eventType: "LedgerChanged", payload: { ...snapshot(ACCOUNT_MONDO, { service: "mondo", balance: 0 }) }, contentHash: "h2", source: "activities-watch" },
-    ]);
-    await pass(storage);
-    const decidedBy = (await heads(storage))[0]?.payload.decidedBy;
-    expect(decidedBy).toBe("organizer:mondo");
-    expect(decidedBy).not.toBe("organizer:activenow");
-  });
-
   it("uses organizer:unknown, never a fixed organizer, when the source does not know the service", async () => {
     const storage = memoryWith([mondo]);
     await seedLedger(storage, { accountId: ACCOUNT_MONDO, snapshot: snapshot(ACCOUNT_MONDO, { service: "mondo", balance: -15000 }) });
