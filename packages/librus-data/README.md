@@ -23,6 +23,14 @@
 | `listPayments(familyId)` | Payments of the Family, oldest first |
 | `setPaymentStatus(id, status, decidedBy)` | Sets `paid` or `skipped`, `decidedAt` and `decidedBy` of a `pending` Payment. Returns `false` if nothing changed |
 
+## Transient faults (#365)
+
+`createSupabaseStorage` and `createSupabaseCredentialStore` retry with `withTransientRetry` (`@automations/shared`): at most 3 attempts for HTTP 429, 502, 503 and 504, a timeout and a network error. They retry every read (GET) and these writes only: an upsert with an `on_conflict` key (`insertNew`) and the append of Journal events. A PATCH, a DELETE and the attachment upload are not retried. Each attempt is one call of `options.fetch`, so the fetch counter and the fetch budget see it. `options.log` gets the `warn` line of each retry. `options.sleep` replaces the wait in tests.
+
+Journal append: one request saves a batch as a whole. After a transient fault, the retry can meet a `409` because the first attempt saved the batch and only the answer was lost. The adapter then reads `journal_heads` for the streams of the batch. If the head of each stream has the seq and the content hash of the last event of the batch for that stream, the batch counts as saved. Any other `409` is an error. A `409` on the first attempt is an error too (optimistic concurrency, ADR 0006). After a retried upsert, the count of new rows can be lower than the rows that the call saved, because the first attempt saved some.
+
+`fake-postgrest` has `inject(fault)` (a status, a network error, or a lost answer after the write) and `faultsServed()` for the tests.
+
 ## Journal
 
 `src/journal.ts` holds the pure core of the event journal (ADR 0006). It has no network code.

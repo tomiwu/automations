@@ -93,6 +93,22 @@ function headsOf(events: Row[]): Row[] {
 
 class DuplicateKeyError extends Error {}
 
+/** A fault that the fake serves in place of a normal answer. */
+export interface FakeFault {
+  /** The HTTP method of the requests that the fault hits. */
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  /** The table of the requests that the fault hits. Without it, every table. */
+  table?: string;
+  /** The HTTP status of the fault answer. The default is 503. */
+  status?: number;
+  /** `network`: the fetch rejects with a network `TypeError`, with no answer. It replaces the status. */
+  kind?: "status" | "network";
+  /** True: the fake applies the request first, then loses the answer (the write is saved, the caller sees the fault). */
+  applied?: boolean;
+  /** How many requests the fault hits. The default is 1. */
+  times?: number;
+}
+
 /** A fake of the PostgREST API of Supabase. It keeps the tables in memory and uses no network. */
 export interface FakePostgrest {
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
@@ -101,6 +117,10 @@ export interface FakePostgrest {
   seedConfig(config: Config): void;
   seedFee(fee: Fee): void;
   advanceDays(days: number): void;
+  /** Makes the next matching requests fail (see `FakeFault`). Each fault is used up after its `times`. */
+  inject(fault: FakeFault): void;
+  /** The faults that the fake served so far. */
+  faultsServed(): number;
 }
 
 /**
@@ -112,6 +132,15 @@ export function createFakePostgrest(startTime: Date, expectedKey: string, auth: 
   let current = startTime;
   const tables = new Map<string, Row[]>();
   const requests: FakePostgrest["requests"] = [];
+  const faults: { fault: FakeFault; left: number }[] = [];
+  let served = 0;
+  const takeFault = (method: string, name: string): FakeFault | undefined => {
+    const entry = faults.find(({ fault, left }) => left > 0 && fault.method === method && (fault.table ?? name) === name);
+    if (!entry) return undefined;
+    entry.left -= 1;
+    served += 1;
+    return entry.fault;
+  };
   const table = (name: string): Row[] => {
     const rows = tables.get(name) ?? [];
     tables.set(name, rows);
@@ -186,8 +215,13 @@ export function createFakePostgrest(startTime: Date, expectedKey: string, auth: 
       if (headers.get("apikey") !== expectedKey || !authorization) {
         return json({ message: "Invalid API key" }, 401);
       }
+      const name = url.pathname.replace("/rest/v1/", "");
       try {
-        return handle(method, url.pathname.replace("/rest/v1/", ""), url.searchParams, init);
+        const fault = takeFault(method, name);
+        if (fault?.applied) handle(method, name, url.searchParams, init);
+        if (fault?.kind === "network") throw new TypeError("fetch failed");
+        if (fault) return json({ message: "Service unavailable" }, fault.status ?? 503);
+        return handle(method, name, url.searchParams, init);
       } catch (error) {
         if (error instanceof DuplicateKeyError) return json({ code: "23505", message: error.message }, 409);
         if (error instanceof FakeBadRequest) return json({ code: "22008", message: error.message }, 400);
@@ -232,5 +266,7 @@ export function createFakePostgrest(startTime: Date, expectedKey: string, auth: 
     advanceDays: (days) => {
       current = new Date(current.getTime() + days * DAY_MS);
     },
+    inject: (fault) => void faults.push({ fault, left: fault.times ?? 1 }),
+    faultsServed: () => served,
   };
 }

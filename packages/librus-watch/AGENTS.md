@@ -55,5 +55,6 @@ Supabase requests go through the fetch of the Kody Key credential `supabase` (`c
 - The first run of each scope (`<watcher>:<child id>`) is a silent Baseline: nothing is sent.
 - A failing Account or Watcher does not stop the others. `./scheduled` rejects at the end with all failures joined by `; `.
 - Librus maintenance windows make the login fail; retry later instead of changing config.
+- A Librus login timeout gets one more login attempt after a backoff (at most 2 attempts for each Account in a run), but not below the fetch reserve. Supabase and package-storage faults that are transient get at most 3 attempts (`withTransientRetry`, #365). A retry shows as a `warn` line `retry <operation> attempt=<n>/3 ...`. A fault that is not transient is not retried.
 - Exports that take no input reject any non-empty object.
 - Delivery uses the external package `@tomiwu/telegram` (`send-message`). It must be installed in the same account.

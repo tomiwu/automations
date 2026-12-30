@@ -1,4 +1,5 @@
 import {
+  DEFAULT_FETCH_RESERVE,
   belowReserve,
   formatFetchCount,
   formatReserveSkip,
@@ -42,6 +43,8 @@ export interface RunDeps {
   budget?: FetchBudget;
   /** Fetches to keep free in the week. The default is 150. */
   fetchReserve?: number;
+  /** The wait before the second Librus login attempt. Tests replace it, so they do not wait. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -63,6 +66,17 @@ export async function watchersFor(deps: RunDeps): Promise<readonly WatcherName[]
  */
 export function createChargeFetch(remainingAtStart: number, countTotal: () => number, startTotal: number): () => boolean {
   return () => remainingAtStart > countTotal() - startTotal;
+}
+
+/**
+ * Tells the Librus session if it may retry the login after a timeout. The retry is allowed only when the fetches that stay
+ * in the week, after the fetches of this run so far, are not below the reserve. Without a budget there is no check.
+ */
+export function loginRetryAllowed(deps: RunDeps): (() => Promise<boolean>) | undefined {
+  const { budget, counter } = deps;
+  if (!budget) return undefined;
+  const startTotal = counter?.count().total ?? 0;
+  return async () => (await budget.remaining()) - ((counter?.count().total ?? 0) - startTotal) >= (deps.fetchReserve ?? DEFAULT_FETCH_RESERVE);
 }
 
 /** Adds the fetches of the run to the ledger, and marks the day when a fetch failed on the plan limit. */
@@ -149,6 +163,8 @@ function sourceForTarget(deps: RunDeps, target: LibrusTarget, timezone: string):
     createLibrusSource(deps.runtime, target.account, {
       timezone,
       names: nameOptionsFor(deps.nameStore, target.account.id),
+      allowLoginRetry: loginRetryAllowed(deps),
+      sleep: deps.sleep,
     })
   );
 }

@@ -47,6 +47,12 @@ The Supabase URL and the Family ID are plain config set with `./configure` (`{ s
 
 The portal page `portal.librus.pl/rodzina/synergia/loguj` is a JS app since 2026-11. `loginIframeSource` finds the login URL in this order: an iframe with `id="caLoginIframe"`, an iframe whose src has `/loguj/`, then `VITE_SYNERGIA_LOGIN_URL_FAMILY` in `window.__PORTAL_CONFIG__`. The JS bundle does not run. The fixture is `src/fixtures/portal-spa-2026-11.html`.
 
+### Retry of transient faults (#365)
+
+- A `LibrusTimeoutError` during the login makes `LibrusSession.login()` run the full login one more time after a backoff of about 2 s. A session makes at most 2 login attempts. Any other Librus error is final. The retry does not run when the fetch budget (after the fetches of this run) is below the reserve. Each request of the retry goes through the counted fetch, so the fetch counter and `createChargeFetch` see it.
+- Supabase reads and the idempotent writes (an upsert with an `on_conflict` key, the append of Journal events) and the package storage `get` and `set` try again after a transient fault (see `@automations/shared` `withTransientRetry`). A retried append that meets a conflict reads the stream heads. If the head has the same seq and content hash as the last event of each stream of the batch, the batch is saved. The job never appends an event twice.
+- The retry lines are `warn` lines. The fault-injection tests are in `src/entry/transient-faults.test.ts` and `src/login-retry.test.ts`. `FAULT_DEMO=1 npx vitest run -t "transient"` writes the run summary to `/tmp/transient-retry-demo.json`.
+
 ## Journal events (`scheduled-check`)
 
 - After the Watchers, `scheduled-check` appends Lesson and homework events to `journal_events` (ADR 0006). It uses only data that the run read already: the timetable is memoized in the source, and the `homework` Watcher gives its Items. It makes no new Librus request.
@@ -115,7 +121,7 @@ The Kody free plan allows 2500 outbound fetches in a UTC week. This package keep
 ## Not in this package
 
 The Telegram bot commands (`/librus_*`), the pause state and the `grades` and `messages` exports are not ported.
-The schedule is in `package.json` (`kody.jobs`). Cron is in UTC: `scheduled-check` runs at 04:30 and 12:30 UTC. There is no purge job.
+The schedule is in `package.json` (`kody.jobs`). Cron is in UTC: `scheduled-check` runs at 04:30 and 12:30 UTC. `activities-watch` starts 10 minutes later (04:40 and 12:40 UTC). There is no purge job.
 
 ## Telegram update router
 

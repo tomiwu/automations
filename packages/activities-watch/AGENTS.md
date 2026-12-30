@@ -50,6 +50,7 @@ Supabase requests go through the fetch of the Kody Key credential `supabase` (`c
 - The first run of each scope (`<service>:<account id>`) is a silent Baseline: nothing is sent.
 - Only updates that become `cancelled` or `moved` are sent. A change that starts within 24 hours is marked urgent.
 - Mondo Sessions have no ID; a new time is a new Item.
+- A transient Supabase or package-storage fault gets at most 3 attempts (`withTransientRetry`, #365). The organizer reads (Edusky, ActiveNow, Mondo) are never retried. The job runs at 04:40 and 12:40 UTC.
 - The status rules were not seen on a real cancellation or move yet (see README, "Not verified").
 - Delivery uses the external package `@tomiwu/telegram` (`send-message`). It must be installed in the same account.
 - ActiveNow shows a profile picker after the login (profile forms or links). The reader selects the profile with the configured name (`group`, or the name of the Child). A missing, ambiguous or unsafe profile control is an error that names `profile selection` or `profile picker`; the reader never takes a default profile. `./activenow-billing-shape` gives `pageType` (`login`, `picker`, `panel`, `unknown`) and the redacted `finalPath`, also on an error.

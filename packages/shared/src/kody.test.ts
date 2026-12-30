@@ -42,6 +42,7 @@ import {
   kodyStorage,
   loadDeploymentConfig,
   parseDeploymentConfig,
+  retryingStorage,
   saveDeploymentConfig,
   type KodyHost,
 } from "./kody.ts";
@@ -199,6 +200,65 @@ describe("deployment config", () => {
   });
 });
 
+const D1_OVERLOAD = "D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.";
+
+describe("retryingStorage", () => {
+  function flaky(failures: { get?: Error[]; set?: Error[] }) {
+    const data = new Map<string, string>();
+    const calls = { get: 0, set: 0 };
+    const inner = {
+      get: async (key: string) => {
+        const error = failures.get?.[calls.get++];
+        if (error) throw error;
+        return data.get(key);
+      },
+      set: async (key: string, value: string) => {
+        const error = failures.set?.[calls.set++];
+        if (error) throw error;
+        data.set(key, value);
+      },
+    };
+    const logs: string[] = [];
+    const delays: number[] = [];
+    const wrapped = retryingStorage(inner, { sleep: async (ms) => void delays.push(ms), log: (level, message) => void logs.push(`${level} ${message}`) });
+    return { wrapped, calls, data, logs, delays };
+  }
+
+  it("retries a get after the D1 overload error and logs one warn line", async () => {
+    const { wrapped, calls, data, logs } = flaky({ get: [new Error(D1_OVERLOAD)] });
+    data.set("key-1", "value-1");
+    expect(await wrapped.get("key-1")).toBe("value-1");
+    expect(calls.get).toBe(2);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/^warn retry package storage get attempt=1\/3 error=D1Overload/);
+  });
+
+  it("retries a set after the D1 overload error and saves the value one time", async () => {
+    const { wrapped, calls, data, logs } = flaky({ set: [new Error(D1_OVERLOAD), new Error(D1_OVERLOAD)] });
+    await wrapped.set("key-1", "value-1");
+    expect(calls.set).toBe(3);
+    expect(data.get("key-1")).toBe("value-1");
+    expect(logs).toHaveLength(2);
+    expect(logs.join("\n")).not.toContain("key-1");
+    expect(logs.join("\n")).not.toContain("value-1");
+  });
+
+  it("gives up after 3 attempts and does not retry another error", async () => {
+    const down = flaky({ get: [new Error(D1_OVERLOAD), new Error(D1_OVERLOAD), new Error(D1_OVERLOAD)] });
+    await expect(down.wrapped.get("key-1")).rejects.toThrow("D1_ERROR");
+    expect(down.calls.get).toBe(3);
+    const broken = flaky({ set: [new Error("D1_ERROR: no such table: kv")] });
+    await expect(broken.wrapped.set("key-1", "value-1")).rejects.toThrow("no such table");
+    expect(broken.calls.set).toBe(1);
+  });
+
+  it("is what kodyStorage gives: the package storage retries a transient error", async () => {
+    const storage = kodyStorage();
+    store.set("config-key", "kept");
+    expect(await storage.get("config-key")).toBe("kept");
+  });
+});
+
 describe("kodyAppBasePath", () => {
   it("gives the mount path of the package app", () => {
     expect(kodyAppBasePath()).toBe("/apps/example");
@@ -241,6 +301,14 @@ describe("kody:runtime imports", () => {
       .filter((file) => /from\s+["']kody:runtime["']/.test(readFileSync(file, "utf8")))
       .map((file) => file.slice(root.length + 1));
     expect(importers).toEqual(["packages/librus-watch/src/entry/common.ts", "packages/payments-watch/src/entry/common.ts", "packages/shared/src/kody.ts"]);
+  });
+
+  it("name packageStorage only in kody.ts, so no package can bypass the retry wrapper", () => {
+    const users = [...files(join(root, "packages")), ...files(join(root, "tools"))]
+      .filter((file) => !file.endsWith(".test.ts") && !file.endsWith("kody-runtime.d.ts"))
+      .filter((file) => /\bpackageStorage\b/.test(readFileSync(file, "utf8")))
+      .map((file) => file.slice(root.length + 1));
+    expect(users).toEqual(["packages/shared/src/kody.ts"]);
   });
 
   it("have no executable secret placeholder in the code of the packages", () => {

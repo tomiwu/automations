@@ -1,4 +1,4 @@
-import { decryptCredential, type FetchFn } from "@automations/shared";
+import { decryptCredential, HttpStatusError, withTransientRetry, type FetchFn, type LogLevel } from "@automations/shared";
 import { supabaseAuthHeaders } from "./supabase-auth.ts";
 
 /** Reads the encrypted service credentials of a Family. */
@@ -12,6 +12,10 @@ export interface SupabaseCredentialStoreOptions {
   /** Leave it out in Kody mode: `fetch` is then the fetch of the Kody credential `supabase` (see `supabase-auth.ts`). */
   key?: string;
   fetch: FetchFn;
+  /** Gets the `warn` line of each retry of a transient fault. */
+  log?: (level: LogLevel, message: string) => void;
+  /** The wait between two attempts. Tests replace it. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -24,12 +28,14 @@ export function createSupabaseCredentialStore(options: SupabaseCredentialStoreOp
 
   async function loadAll(familyId: string): Promise<Map<string, string>> {
     const query = `select=name,ciphertext&family_id=eq.${encodeURIComponent(familyId)}`;
-    const response = await options.fetch(`${base}?${query}`, {
-      method: "GET",
-      headers: supabaseAuthHeaders(options.key),
-    });
-    if (!response.ok) throw new Error(`Supabase GET credentials failed: ${response.status}`);
-    const rows = (await response.json()) as { name?: unknown; ciphertext?: unknown }[];
+    const rows = await withTransientRetry(
+      async () => {
+        const response = await options.fetch(`${base}?${query}`, { method: "GET", headers: supabaseAuthHeaders(options.key) });
+        if (!response.ok) throw new HttpStatusError(`Supabase GET credentials failed: ${response.status}`, response.status);
+        return (await response.json()) as { name?: unknown; ciphertext?: unknown }[];
+      },
+      { name: "supabase GET credentials", log: options.log, sleep: options.sleep },
+    );
     const sealed = new Map<string, string>();
     for (const { name, ciphertext } of rows) {
       if (typeof name === "string" && typeof ciphertext === "string") sealed.set(name, ciphertext);

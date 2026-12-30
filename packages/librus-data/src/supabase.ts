@@ -1,4 +1,4 @@
-import type { Config, FetchFn, Runtime } from "@automations/shared";
+import { HttpStatusError, withTransientRetry, type Config, type FetchFn, type LogLevel, type Runtime } from "@automations/shared";
 import { supabaseAuthHeaders } from "./supabase-auth.ts";
 import { appendItemEvents, DETAIL_BATCH_SIZE, detailsFromJournal, uniqueDetails } from "./details.ts";
 import type { Fee, JournalEvent, JournalFilter, NewJournalEvent, NewItemDetail, NewNotification, NewPayment, OutboxEntry, OutboxKind, Payment, StorageAdapter, StoredItem } from "./storage.ts";
@@ -19,6 +19,10 @@ export interface SupabaseStorageOptions {
   key?: string;
   fetch: FetchFn;
   now?: () => Date;
+  /** Gets the `warn` line of each retry of a transient fault (HTTP 429, 502, 503, 504, a timeout or a network error). */
+  log?: (level: LogLevel, message: string) => void;
+  /** The wait between two attempts. Tests replace it, so they do not wait. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface SupabaseStorage extends StorageAdapter {
@@ -203,6 +207,31 @@ function toActivity(row: Row): Row {
   return { ...row, start_time: String(row.start_time).slice(0, 5), end_time: String(row.end_time).slice(0, 5) };
 }
 
+const isConflict = (error: unknown): boolean => error instanceof HttpStatusError && error.status === 409;
+
+/** The last event of each stream in a batch of events, by stream. */
+function lastOfEachStream(events: readonly NewJournalEvent[]): NewJournalEvent[] {
+  const last = new Map<string, NewJournalEvent>();
+  for (const event of events) {
+    const known = last.get(`${event.familyId}|${event.stream}`);
+    if (!known || known.seq < event.seq) last.set(`${event.familyId}|${event.stream}`, event);
+  }
+  return [...last.values()];
+}
+
+/**
+ * True when the heads show a batch of events as saved: in each stream, the head has the seq and the content hash of the
+ * last event of the batch. One request saves a batch as a whole, so this is true only when an earlier attempt saved it.
+ */
+async function headsShowBatch(storage: StorageAdapter, events: readonly NewJournalEvent[]): Promise<boolean> {
+  const last = lastOfEachStream(events);
+  const families = [...new Set(last.map((event) => event.familyId))];
+  const heads = (
+    await Promise.all(families.map((familyId) => storage.listHeads(familyId, { streams: last.filter((event) => event.familyId === familyId).map((event) => event.stream) })))
+  ).flat();
+  return last.every((event) => heads.some((head) => head.familyId === event.familyId && head.stream === event.stream && head.seq === event.seq && head.contentHash === event.contentHash));
+}
+
 /** StorageAdapter on top of the PostgREST API of Supabase. It uses plain fetch. */
 export function createSupabaseStorage(options: SupabaseStorageOptions): SupabaseStorage {
   const base = `${options.url.replace(/\/+$/, "")}/rest/v1`;
@@ -219,18 +248,42 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
   async function request(method: string, table: string, query: string, init: RequestInit = {}): Promise<Response> {
     const response = await options.fetch(`${base}/${table}?${query}`, { ...init, method });
     if (!response.ok) {
-      throw new Error(`Supabase ${method} ${table} failed: ${response.status} ${await response.text()}`);
+      throw new HttpStatusError(`Supabase ${method} ${table} failed: ${response.status} ${await response.text()}`, response.status);
     }
     return response;
   }
 
-  const select = async (table: string, query: string): Promise<Row[]> =>
-    (await (await request("GET", table, query, { headers: headers() })).json()) as Row[];
+  /** Runs a read or an idempotent write again after a transient fault. Each attempt is one fetch of `options.fetch`. */
+  function retried<T>(name: string, operation: (attempt: number) => Promise<T>): Promise<T> {
+    return withTransientRetry(operation, { name, log: options.log, sleep: options.sleep });
+  }
 
-  /** Inserts rows and returns the rows that are new. */
+  const select = async (table: string, query: string): Promise<Row[]> =>
+    retried(`supabase GET ${table}`, async () => (await (await request("GET", table, query, { headers: headers() })).json()) as Row[]);
+
+  /**
+   * Inserts rows and returns the rows that are new. The `on_conflict` key with `ignore-duplicates` makes a retry safe: a
+   * row that an earlier attempt saved is skipped. After such a retry the answer lists only the rows that the last attempt added.
+   */
   async function insertNew(table: string, conflict: string, rows: Row[]): Promise<Row[]> {
     const init = { headers: headers({ ...JSON_HEADERS, prefer: INSERT_NEW }), body: JSON.stringify(rows) };
-    return (await (await request("POST", table, `on_conflict=${conflict}`, init)).json()) as Row[];
+    return retried(`supabase POST ${table}`, async () => (await (await request("POST", table, `on_conflict=${conflict}`, init)).json()) as Row[]);
+  }
+
+  /**
+   * Appends one batch of Journal events. After a transient fault the retry may meet a conflict, because the first attempt
+   * saved the batch and only the answer got lost. If the heads show the last event of each stream (same seq and content
+   * hash), the batch is saved. Any other conflict is an error, as before. A batch is never appended twice.
+   */
+  async function appendBatch(events: NewJournalEvent[]): Promise<void> {
+    const init = { headers: headers({ ...JSON_HEADERS, prefer: "return=minimal" }), body: JSON.stringify(events.map(toJournalRow)) };
+    await retried("supabase POST journal_events", async (attempt) => {
+      try {
+        await request("POST", "journal_events", "", init);
+      } catch (error) {
+        if (attempt === 1 || !isConflict(error) || !(await headsShowBatch(storage, events))) throw error;
+      }
+    });
   }
 
   async function readJournal(table: string, order: string, familyId: string, where: JournalFilter): Promise<JournalEvent[]> {
@@ -310,10 +363,7 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
     },
     listDetails: async (familyId, where = {}) => detailsFromJournal(storage, familyId, where),
     appendEvents: async (events) => {
-      for (let start = 0; start < events.length; start += DETAIL_BATCH_SIZE) {
-        const body = JSON.stringify(events.slice(start, start + DETAIL_BATCH_SIZE).map(toJournalRow));
-        await request("POST", "journal_events", "", { headers: headers({ ...JSON_HEADERS, prefer: "return=minimal" }), body });
-      }
+      for (let start = 0; start < events.length; start += DETAIL_BATCH_SIZE) await appendBatch(events.slice(start, start + DETAIL_BATCH_SIZE));
       return events.length;
     },
     listHeads: async (familyId, where = {}) => readJournal("journal_heads", "stream.asc", familyId, where),
@@ -356,11 +406,11 @@ export function createSupabaseStorage(options: SupabaseStorageOptions): Supabase
     },
     getAttachment: async (path) => {
       const target = `${options.url}/storage/v1/object/${BUCKET}/${path}`;
-      const response = await options.fetch(target, {
-        headers: auth,
+      return retried("supabase GET attachment", async () => {
+        const response = await options.fetch(target, { headers: auth });
+        if (!response.ok) throw new HttpStatusError(`Supabase attachment read failed: ${response.status}`, response.status);
+        return new Uint8Array(await response.arrayBuffer());
       });
-      if (!response.ok) throw new Error(`Supabase attachment read failed: ${response.status}`);
-      return new Uint8Array(await response.arrayBuffer());
     },
     loadConfig,
     listFees: async (familyId) => (await select("fees", filter("family_id", "eq", familyId))).map(toFee),
