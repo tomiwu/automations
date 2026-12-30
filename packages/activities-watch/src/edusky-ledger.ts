@@ -8,14 +8,26 @@ import { ledgerEntryKeys } from "@automations/librus-data";
 import type { LedgerDisplay, LedgerRowInput, LedgerSnapshot } from "@automations/librus-data";
 import type { Runtime } from "@automations/shared";
 import { listIds } from "./edusky-billing-shape.ts";
-import { parseAgreement, type ParsedAgreement } from "./edusky-agreement.ts";
+import { agreementText, parseAgreement, type ParsedAgreement } from "./edusky-agreement.ts";
 import { authHeaders, CLIENT_SECRET_NAME, login } from "./edusky-source.ts";
 import { createHttp, type Http } from "./http.ts";
 import { asLedgerFailure, LedgerReadFailure } from "./ledger-failure.ts";
+import { ShapeFailure } from "./ledger-shape.ts";
 import { eduskyLoginKey, type OrganizerRun } from "./organizer-run.ts";
 import type { ActivityTarget } from "./targets.ts";
 
 export { parseAgreement } from "./edusky-agreement.ts";
+
+/** An agreement that the parser did not recognise. Its text still matches it to an Account. */
+export interface FailedAgreement {
+  text: string;
+  failure: LedgerReadFailure;
+}
+
+/** One agreement of a login: parsed, or failed. */
+export type AgreementRead = ParsedAgreement | FailedAgreement;
+
+const isFailed = (agreement: AgreementRead): agreement is FailedAgreement => "failure" in agreement;
 
 /** The snapshot of the ledger without the fields of the Account. */
 export type EduskyLedgerRead = Omit<LedgerSnapshot, "accountId">;
@@ -47,10 +59,20 @@ async function agreementIds(http: Http, api: string, token: string): Promise<num
   return ids;
 }
 
-async function readAgreement(http: Http, api: string, token: string, id: number): Promise<ParsedAgreement> {
+/** The parse of one agreement. A shape failure gives a failed agreement, so the other agreements of the login stay. */
+function parseOne(agreement: unknown, balance: unknown): AgreementRead {
+  try {
+    return parseAgreement(agreement, balance);
+  } catch (error) {
+    if (error instanceof ShapeFailure) return { text: agreementText(agreement), failure: error };
+    throw error;
+  }
+}
+
+async function readAgreement(http: Http, api: string, token: string, id: number): Promise<AgreementRead> {
   const agreement = await getJson(http, `${api}ext/agreements/${id}`, token, "agreement");
   const balance = await getJson(http, `${api}ext/agreementinvoicesbalance?idAgreement=${id}`, token, "balance");
-  return parseAgreement(agreement, balance);
+  return parseOne(agreement, balance);
 }
 
 async function accessToken(runtime: Runtime, http: Http, target: ActivityTarget, run?: OrganizerRun): Promise<string> {
@@ -68,12 +90,12 @@ async function accessToken(runtime: Runtime, http: Http, target: ActivityTarget,
 }
 
 /** Reads all agreements of the login of the target: the login, the list, and two documents for each agreement. */
-async function readLogin(runtime: Runtime, target: ActivityTarget, run?: OrganizerRun): Promise<ParsedAgreement[]> {
+async function readLogin(runtime: Runtime, target: ActivityTarget, run?: OrganizerRun): Promise<AgreementRead[]> {
   try {
     const http = createHttp(runtime);
     const token = await accessToken(runtime, http, target, run);
     const api = `${target.account.origin}/core/web/api/`;
-    const agreements: ParsedAgreement[] = [];
+    const agreements: AgreementRead[] = [];
     for (const id of await agreementIds(http, api, token)) agreements.push(await readAgreement(http, api, token, id));
     return agreements;
   } catch (error) {
@@ -81,15 +103,24 @@ async function readLogin(runtime: Runtime, target: ActivityTarget, run?: Organiz
   }
 }
 
-const naming = (agreements: readonly ParsedAgreement[], text: string | null): ParsedAgreement[] =>
+const naming = (agreements: readonly AgreementRead[], text: string | null): AgreementRead[] =>
   text ? agreements.filter((agreement) => agreement.text.includes(text.toLowerCase())) : [];
 
 /**
  * The agreements of one Account: the agreements that name its group or, when none does, its Child.
  * The only Account of a login takes all of them when none names its group or Child. With several Accounts
- * on a login and no match, the Account gets an error (never an empty snapshot).
+ * on a login and no match, the Account gets an error (never an empty snapshot). A failed agreement among the
+ * matched agreements fails the Account with the failure of that agreement. A failed agreement that no Account matches
+ * does not change the other Accounts.
  */
-export function agreementsOf(agreements: readonly ParsedAgreement[], target: ActivityTarget, siblings: number): ParsedAgreement[] {
+export function agreementsOf(agreements: readonly AgreementRead[], target: ActivityTarget, siblings: number): ParsedAgreement[] {
+  const matched = matchedAgreements(agreements, target, siblings);
+  const failed = matched.find(isFailed);
+  if (failed) throw failed.failure;
+  return matched.filter((agreement): agreement is ParsedAgreement => !isFailed(agreement));
+}
+
+function matchedAgreements(agreements: readonly AgreementRead[], target: ActivityTarget, siblings: number): AgreementRead[] {
   const byGroup = naming(agreements, target.account.group);
   const named = byGroup.length > 0 ? byGroup : naming(agreements, target.child.name);
   if (named.length > 0) return named;
@@ -130,7 +161,7 @@ export interface EduskyLedgerReader {
  * (also a failed one) happens once per run. With `run`, it uses the access token of the Sessions step.
  */
 export function createEduskyLedgerReader(runtime: Runtime, all: readonly ActivityTarget[], run?: OrganizerRun): EduskyLedgerReader {
-  const logins = new Map<string, Promise<ParsedAgreement[]>>();
+  const logins = new Map<string, Promise<AgreementRead[]>>();
   const siblings = (target: ActivityTarget): number => all.filter((other) => eduskyLoginKey(other.account) === eduskyLoginKey(target.account)).length;
   return {
     async read(target) {

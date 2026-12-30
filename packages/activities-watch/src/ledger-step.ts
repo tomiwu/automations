@@ -5,6 +5,8 @@ import { ledgerFailureOutcome, readActiveNowLedger, type ActiveNowLedgerRead } f
 import { loginOf, messageOf, type ActiveNowRun } from "./activenow-source.ts";
 import { createEduskyLedgerReader, type EduskyLedgerReader } from "./edusky-ledger.ts";
 import { createHttp } from "./http.ts";
+import { saveShape, type DiagnosticsStore } from "./ledger-diagnostics.ts";
+import { ShapeFailure } from "./ledger-shape.ts";
 import { appendLedger, appendLedgerFailure } from "./ledger-journal.ts";
 import { LedgerReadFailure } from "./ledger-failure.ts";
 import { readMondoLedger } from "./mondo-ledger.ts";
@@ -26,6 +28,8 @@ export interface LedgerStepDeps {
   organizers?: OrganizerRun;
   budget?: FetchBudget;
   fetchReserve?: number;
+  /** Where the shape records of unknown rows go (the package storage). Without it nothing is recorded. */
+  diagnostics?: DiagnosticsStore;
 }
 
 export interface LedgerSummary {
@@ -171,6 +175,16 @@ async function readDue(deps: LedgerStepDeps, due: readonly ActivityTarget[], hea
   }
 }
 
+/** Saves the shape record of an unknown Edusky row in the package storage. A fault of this storage is logged and does not stop the run. */
+async function recordShape(deps: LedgerStepDeps, accountId: string, error: unknown): Promise<void> {
+  if (!deps.diagnostics || !(error instanceof ShapeFailure)) return;
+  try {
+    await saveShape(deps.diagnostics, { at: deps.runtime.now().toISOString(), accountId, shape: error.shape });
+  } catch {
+    deps.runtime.log("warn", "ledger: could not save the shape diagnostics");
+  }
+}
+
 /** Reads and saves one Account. Returns the failure when the read failed. A storage error is not caught. */
 async function readAndSave(deps: LedgerStepDeps, readers: Readers, target: ActivityTarget, checkHead: JournalEvent | null, summary: LedgerSummary): Promise<Failure | null> {
   const { account } = target;
@@ -179,6 +193,7 @@ async function readAndSave(deps: LedgerStepDeps, readers: Readers, target: Activ
     read = await readOne(deps, readers, target);
   } catch (error) {
     const failure = classify(error);
+    await recordShape(deps, account.id, error);
     if (failure.outcome === "error") deps.runtime.log("warn", `ledger: read failed: ${failure.message}`);
     await appendLedgerFailure(deps.storage, deps.familyId, { account, outcome: failure.outcome, error: failure.message, now: deps.runtime.now(), checkHead });
     summary.failed += 1;

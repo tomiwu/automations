@@ -165,6 +165,51 @@ describe("display metadata of the snapshot", () => {
   });
 });
 
+const BAD_ROW = { termin: "2026-12-10", kwota: "99,99 zł", owner: "Example Parent", ref: 4711 };
+const badAgreement = (): Record<string, Answer> => ({
+  ...happy(),
+  [`GET ${API}ext/agreements/90210`]: json({ ...AGREEMENT_ONE, plan: [...AGREEMENT_ONE.plan, BAD_ROW] }),
+});
+
+describe("a bad agreement of a login with two agreements", () => {
+  it("gives the good Account its snapshot and the bad Account an error", async () => {
+    const { runtime } = setup(badAgreement());
+    const all = targets(secondAccount);
+    const reader = createEduskyLedgerReader(runtime, all);
+    const good = await reader.read(all[1]!);
+    expect(good.entries.map((entry) => [entry.date, entry.kind, entry.amount])).toEqual([["2026-10-12", "charge", 8000]]);
+    await expect(reader.read(all[0]!)).rejects.toMatchObject({ outcome: "error" });
+  });
+
+  it("names the part, the row index and the key names, and no value, in the error text", async () => {
+    const { runtime } = setup(badAgreement());
+    const all = targets(secondAccount);
+    const error = (await createEduskyLedgerReader(runtime, all).read(all[0]!).catch((reason: unknown) => reason)) as Error;
+    expect(error.message).toBe("Edusky agreement: unexpected shape, plan row 4 of 4 not recognised (keys: kwota, owner, ref, termin)");
+  });
+
+  it("makes no extra request for the bad agreement", async () => {
+    const { runtime, paths } = setup(badAgreement());
+    const all = targets(secondAccount);
+    const reader = createEduskyLedgerReader(runtime, all);
+    await reader.read(all[1]!).catch(() => undefined);
+    await reader.read(all[0]!).catch(() => undefined);
+    expect(paths().filter((path) => path.includes("agreement"))).toHaveLength(5);
+  });
+
+  it("fails the only Account of a login that takes all agreements, when one agreement is bad", async () => {
+    const { runtime } = setup({ ...badAgreement(), [`GET ${API}ext/agreements/90211`]: json({ ...AGREEMENT_TWO, child: { name: "Someone" } }) });
+    const all = targets();
+    await expect(createEduskyLedgerReader(runtime, all).read(all[0]!)).rejects.toMatchObject({ outcome: "error" });
+  });
+
+  it("still fails the whole login for an HTTP failure of one agreement", async () => {
+    const { runtime } = setup({ ...happy(), [`GET ${API}ext/agreements/90210`]: { status: 500, body: "x" } });
+    const all = targets(secondAccount);
+    await expect(createEduskyLedgerReader(runtime, all).read(all[1]!)).rejects.toMatchObject({ outcome: "error" });
+  });
+});
+
 describe("createEduskyLedgerReader", () => {
   it("reads the agreements of the Account and gives the snapshot", async () => {
     const { runtime, paths } = setup(happy());

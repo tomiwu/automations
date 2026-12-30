@@ -15,6 +15,7 @@
     "./activenow-ledger": "./src/entry/activenow-ledger.ts",
     "./edusky-billing-shape": "./src/entry/edusky-billing-shape.ts",
     "./mondo-billing-shape": "./src/entry/mondo-billing-shape.ts",
+    "./ledger-diagnostics": "./src/entry/ledger-diagnostics.ts",
     "./configure": "./src/entry/configure.ts"
   },
   "dependencies": {

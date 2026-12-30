@@ -46,5 +46,6 @@ export const INPUT_KEYS = {
   "./activenow-ledger": ["monthsBack"],
   "./edusky-billing-shape": [],
   "./mondo-billing-shape": [],
+  "./ledger-diagnostics": [],
   "./configure": DEPLOYMENT_CONFIG_KEYS,
 } as const satisfies Record<string, readonly string[]>;

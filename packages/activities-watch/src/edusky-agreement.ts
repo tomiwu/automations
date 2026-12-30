@@ -2,12 +2,13 @@
  * Pure parser of one Edusky agreement. It reads the agreement document (`ext/agreements/<id>`) and the
  * balance document (`ext/agreementinvoicesbalance`). It looks for the rows by key name in both documents
  * (and in a `balance` object inside them), so it does not depend on which document holds which part.
- * A shape that it does not know throws a `LedgerReadFailure` with the outcome `error`. It never guesses a value.
+ * A shape that it does not know throws a `ShapeFailure` (a `LedgerReadFailure` with the outcome `error`) that carries a
+ * privacy-safe shape record (key names and value classes, no value). It never guesses a value.
  */
 import type { LedgerRowInput, LedgerTransfer } from "@automations/librus-data";
 import { isValidNip, isValidNrb } from "@automations/shared";
 import { isObject } from "./billing-redact-json.ts";
-import { LedgerReadFailure } from "./ledger-failure.ts";
+import { ShapeFailure, shapeRecord, type Documents, type ShapeSite } from "./ledger-shape.ts";
 import { AMOUNT_PATTERN, signedGrosze } from "./money.ts";
 
 type Obj = Record<string, unknown>;
@@ -28,7 +29,11 @@ export interface ParsedAgreement {
   title: string;
 }
 
-const shapeError = (what: string): LedgerReadFailure => new LedgerReadFailure("error", `Edusky agreement: unexpected shape, ${what} not recognised (site changed?)`);
+/** The failure for a part that the parser does not know. */
+const shapeError = (documents: Documents, site: ShapeSite): ShapeFailure => new ShapeFailure(shapeRecord(documents, site));
+
+/** Makes the failure of one row: it knows the documents, the part, the place of the row and the row. */
+type RowFail = () => ShapeFailure;
 
 const TEXT_AMOUNT = new RegExp(`^\\s*${AMOUNT_PATTERN}\\s*(?:zł|PLN)?\\s*$`, "i");
 
@@ -69,25 +74,32 @@ const MADE = ["made", "paymentsMade"];
 const objectOf = (row: unknown): Obj => (isObject(row) ? row : {});
 
 /** One entry. A row without a date or an amount is a shape error. An amount of zero gives no entry. */
-function entryOf(kind: LedgerRowInput["kind"], title: string, date: unknown, amount: unknown, what: string): LedgerRowInput | null {
+function entryOf(kind: LedgerRowInput["kind"], title: string, date: unknown, amount: unknown, fail: RowFail): LedgerRowInput | null {
   const day = dayOf(date);
   const grosze = groszeOf(amount);
-  if (day === null || grosze === null) throw shapeError(what);
+  if (day === null || grosze === null) throw fail();
   return grosze > 0 ? { date: day, kind, title, amount: grosze } : null;
 }
 
 /** One row of the plan. The charge is `value`, or the missing amount when the row has no value. */
-function chargeOf(row: unknown, title: string): LedgerRowInput | null {
+function chargeOf(row: unknown, title: string, fail: RowFail): LedgerRowInput | null {
   const source = objectOf(row);
   const amount = pick(source, ["value", "amount"]) ?? pick(source, ["missingValue", "paymentMissingValue", "missing"]);
-  return entryOf("charge", title, pick(source, ["dateTo", "dueDate", "date"]), amount, "plan row");
+  return entryOf("charge", title, pick(source, ["dateTo", "dueDate", "date"]), amount, fail);
 }
 
 /** One made payment. The date is the payment date, or the transfer date when there is none. */
-function paymentOf(row: unknown, title: string): LedgerRowInput | null {
+function paymentOf(row: unknown, title: string, fail: RowFail): LedgerRowInput | null {
   const source = objectOf(row);
   const date = pick(source, ["paymentDate", "date"]) ?? pick(source, ["transferDate"]);
-  return entryOf("payment", title, date, pick(source, ["value", "amount"]), "payment row");
+  return entryOf("payment", title, date, pick(source, ["value", "amount"]), fail);
+}
+
+type RowReader = (row: unknown, fail: RowFail) => LedgerRowInput | null;
+
+/** Reads each row of a list. A row that the reader does not know fails with its place in the list (counted from 1). */
+function readRows(list: readonly unknown[], part: "plan row" | "payment row", documents: Documents, read: RowReader): (LedgerRowInput | null)[] {
+  return list.map((row, index) => read(row, () => shapeError(documents, { part, row, index: index + 1, count: list.length })));
 }
 
 const present = (entry: LedgerRowInput | null): entry is LedgerRowInput => entry !== null;
@@ -109,6 +121,9 @@ function textOf(value: unknown, skip: readonly string[] = [...PLAN, ...MADE, "tr
     .map(([, item]) => textOf(item, skip))
     .join(" ");
 }
+
+/** The lower case text of the agreement document, without its rows. It matches the agreement to an Account. */
+export const agreementText = (agreement: unknown): string => textOf(agreement);
 
 const ACCOUNT_KEY = /^(nrb|iban|account|accountnumber|bankaccount|bankaccountnumber)$/i;
 
@@ -149,10 +164,10 @@ export function transferOf(documents: readonly Obj[]): LedgerTransfer | null {
 }
 
 /** Grosze of `debtValue`. A missing value is 0 (the plan tells then). A value that is not an amount is a shape error. */
-function debtOf(raw: unknown): number {
+function debtOf(raw: unknown, documents: Documents): number {
   if (raw === undefined) return 0;
   const grosze = groszeOf(raw);
-  if (grosze === null) throw shapeError("debt");
+  if (grosze === null) throw shapeError(documents, { part: "debt" });
   return grosze;
 }
 
@@ -163,20 +178,21 @@ function displayText(agreement: unknown, names: readonly string[]): string | nul
 
 /** Parses one agreement from its two documents. */
 export function parseAgreement(agreement: unknown, balance: unknown): ParsedAgreement {
+  const raw: Documents = { agreement, balance };
   const documents = [agreement, balance].filter(isObject);
   const sources = sourcesOf(documents);
   const plan = rowsOf(sources, PLAN);
   const debt = firstValue(sources, ["debtValue"]);
-  if (plan === null && debt === undefined) throw shapeError("plan and debt");
+  if (plan === null && debt === undefined) throw shapeError(raw, { part: "plan and debt" });
   const title = titleOf(objectOf(agreement));
   const entries = [
-    ...(plan ?? []).map((row) => chargeOf(row, title)),
-    ...(rowsOf(sources, MADE) ?? []).map((row) => paymentOf(row, title)),
+    ...readRows(plan ?? [], "plan row", raw, (row, fail) => chargeOf(row, title, fail)),
+    ...readRows(rowsOf(sources, MADE) ?? [], "payment row", raw, (row, fail) => paymentOf(row, title, fail)),
   ].filter(present);
   return {
-    text: textOf(agreement),
+    text: agreementText(agreement),
     entries,
-    debt: debtOf(debt),
+    debt: debtOf(debt, raw),
     transfer: transferOf(documents),
     courseTitle: displayText(agreement, ["courseTitle"]),
     organizerName: displayText(agreement, ["organizerName"]),
