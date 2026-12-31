@@ -24,6 +24,8 @@ export interface ShapeRecord {
   rowClass: ValueClass | null;
   /** The key names of the row and the class of each value. Empty when the part is not a row. */
   keys: KeyClasses;
+  /** For each row key whose value is an object: the key names of that object and the class of each value (one level). Absent when the row has no such key. */
+  nested?: Record<string, KeyClasses>;
   /** Depth 1 of the two documents: key names and value classes. `null` when the document is not an object. */
   documents: { agreement: KeyClasses | null; balance: KeyClasses | null };
 }
@@ -73,10 +75,25 @@ export interface ShapeSite {
   count?: number;
 }
 
+/** The key names and value classes of each object value of a row (one level). `undefined` when the row has none. */
+function nestedClasses(row: unknown): Record<string, KeyClasses> | undefined {
+  if (!isObject(row)) return undefined;
+  const names = Object.keys(row).sort().slice(0, KEYS_MAX).filter((name) => isObject(row[name]));
+  if (names.length === 0) return undefined;
+  return Object.fromEntries(names.map((name) => [name.slice(0, KEY_MAX_CHARS), keyClasses(row[name]) ?? {}]));
+}
+
 /** The row part of a record. Empty for a part that is not a row. */
-function rowPart(site: ShapeSite): Pick<ShapeRecord, "rowIndex" | "rowCount" | "rowClass" | "keys"> {
+function rowPart(site: ShapeSite): Pick<ShapeRecord, "rowIndex" | "rowCount" | "rowClass" | "keys" | "nested"> {
   if (site.index === undefined) return { rowIndex: null, rowCount: null, rowClass: null, keys: {} };
-  return { rowIndex: site.index, rowCount: site.count ?? null, rowClass: valueClass(site.row), keys: keyClasses(site.row) ?? {} };
+  const nested = nestedClasses(site.row);
+  return {
+    rowIndex: site.index,
+    rowCount: site.count ?? null,
+    rowClass: valueClass(site.row),
+    keys: keyClasses(site.row) ?? {},
+    ...(nested ? { nested } : {}),
+  };
 }
 
 export function shapeRecord(documents: Documents, site: ShapeSite): ShapeRecord {

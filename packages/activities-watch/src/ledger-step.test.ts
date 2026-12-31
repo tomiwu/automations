@@ -4,7 +4,7 @@ import { createFetchBudget, fakeRuntime, LEDGER_KEY, type Account, type Config }
 import { describe, expect, it } from "vitest";
 import { newActiveNowRun } from "./activenow-source.ts";
 import { runActivitiesWatch, runActivitiesWatchReport } from "./run.ts";
-import { isLedgerDue, runLedgerStep, LEDGER_DUE_AFTER_MS } from "./ledger-step.ts";
+import { isLedgerDue, runLedgerStep, LEDGER_DUE_AFTER_MS, LEDGER_RETRY_AFTER_MS } from "./ledger-step.ts";
 import { activityTargets } from "./targets.ts";
 import { CHILD2, FAMILY_ID, NOW_ACCOUNT, SECRETS, activeNowAccount, card, month, testConfig } from "./test-fixtures.ts";
 
@@ -100,6 +100,23 @@ describe("isLedgerDue", () => {
   });
 });
 
+describe("isLedgerDue after a failed read", () => {
+  const msOld = (ms: number, outcome: string) => ({ payload: { readAt: new Date(NOW.getTime() - ms).toISOString(), outcome } }) as never;
+  const hoursOld = (hours: number, outcome: string) => msOld(hours * 3_600_000, outcome);
+  it.each(["error", "login_redirect", "block"])("is due when the head with outcome %s is 8 hours old", (outcome) => {
+    expect(isLedgerDue(hoursOld(8, outcome), NOW)).toBe(true);
+  });
+  it("is not due when a failed head is 2 hours old, or a successful head is 8 hours old", () => {
+    expect(isLedgerDue(hoursOld(2, "error"), NOW)).toBe(false);
+    expect(isLedgerDue(hoursOld(8, "ok"), NOW)).toBe(false);
+    expect(isLedgerDue(hoursOld(21, "ok"), NOW)).toBe(true);
+  });
+  it("is due exactly after 6 hours, not before", () => {
+    expect(isLedgerDue(hoursOld(6, "error"), NOW)).toBe(false);
+    expect(isLedgerDue(msOld(LEDGER_RETRY_AFTER_MS + 1, "error"), NOW)).toBe(true);
+  });
+});
+
 describe("runLedgerStep cadence", () => {
   it.each(["ok", "error", "login_redirect", "block"])("sends no request when the check head with outcome %s is 2 hours old", async (outcome) => {
     const { storage, step, paths, runtime } = setup();
@@ -109,13 +126,16 @@ describe("runLedgerStep cadence", () => {
     expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=0 read=0 changed=0 failed=0");
   });
 
-  it("reads once and saves events when the head is 21 hours old", async () => {
+  it.each([
+    [21, "ok"],
+    [8, "error"],
+  ])("reads once and saves events when the head is %i hours old with outcome %s", async (hours, outcome) => {
     const { storage, step, checks, snapshots, requests } = setup();
-    await seedCheck(storage, 21, "ok");
+    await seedCheck(storage, hours, outcome);
     expect(await step()).toEqual({ accounts: 1, due: 1, read: 1, changed: 1, failed: 0, partialFailures: [] });
     expect(requests("/users/sign_in")).toBe(2);
     expect((await snapshots()).map((event) => event.eventType)).toEqual(["LedgerObserved"]);
-    expect((await checks()).map((event) => [event.seq, event.payload.outcome])).toEqual([[1, "ok"], [2, "ok"]]);
+    expect((await checks()).map((event) => [event.seq, event.payload.outcome])).toEqual([[1, outcome], [2, "ok"]]);
   });
 
   it("reads again after 21 hours, saves only a check when the ledger is the same, and not before", async () => {
