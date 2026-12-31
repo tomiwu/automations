@@ -53,11 +53,6 @@ export interface LoginOutcome {
  * when it logged in, and marks it as recovered when it did not.
  */
 export async function recordLoginOutcome({ store, now, loginTimedOut, recoveryOf }: LoginOutcome): Promise<void> {
-  if (recoveryOf) {
-    if (loginTimedOut) await writeMarker(store, { ...recoveryOf, recovered: true });
-    else await store.set(LOGIN_MARKER_KEY, "");
-    return;
-  }
-  if (loginTimedOut) await writeMarker(store, { failedAt: now.toISOString(), recovered: false });
-  else if (await readLoginMarker(store)) await store.set(LOGIN_MARKER_KEY, "");
+  if (loginTimedOut) await writeMarker(store, recoveryOf ? { ...recoveryOf, recovered: true } : { failedAt: now.toISOString(), recovered: false });
+  else if (recoveryOf ?? (await readLoginMarker(store))) await store.set(LOGIN_MARKER_KEY, "");
 }

@@ -69,13 +69,13 @@ let clock: ReturnType<typeof fakeRuntime>;
 let store: ReturnType<typeof memoryStore>;
 let storage: ReturnType<typeof createMemoryStorage>;
 let supabaseReads: number;
-let queuedKeys: string[];
+let reportsAdded: number;
 
 beforeEach(() => {
   librus.down = true;
   librus.hosts = [];
   supabaseReads = 0;
-  queuedKeys = [];
+  reportsAdded = 0;
   clock = fakeRuntime({
     now: new Date("2026-01-05T04:30:00Z"),
     secrets,
@@ -90,8 +90,9 @@ beforeEach(() => {
   };
   const enqueue = storage.enqueueNotifications.bind(storage);
   storage.enqueueNotifications = async (entries) => {
-    queuedKeys.push(...entries.map((entry) => entry.key));
-    return enqueue(entries);
+    const added = await enqueue(entries);
+    if (entries.some((entry) => entry.key.startsWith("report:"))) reportsAdded += added;
+    return added;
   };
   entryDeps.mockImplementation(async () => {
     const counter = countFetches(clock.fetch);
@@ -190,9 +191,21 @@ describe("librus-watch login recovery", () => {
     librus.down = false;
     at("05:30");
     await loginRecovery();
-    expect(queuedKeys.filter((key) => key.startsWith("report:"))).toHaveLength(
-      2,
+    expect(reportsAdded).toBe(2);
+  });
+
+  it("does not queue a second Morning report when the failed run queued one", async () => {
+    librus.down = false;
+    await scheduled();
+    expect(reportsAdded).toBe(2);
+    store.data.set(
+      MARKER_KEY,
+      JSON.stringify({ failedAt: "2026-01-05T04:30:00.000Z", recovered: false }),
     );
+    at("05:30");
+    expect(await loginRecovery()).toMatchObject({ ok: true });
+    expect(reportsAdded).toBe(2);
+    expect(marker()).toBeNull();
   });
 
   it("does not send a Morning report in the recovery pass after a failed midday run", async () => {
@@ -201,7 +214,7 @@ describe("librus-watch login recovery", () => {
     librus.down = false;
     at("13:30");
     await loginRecovery();
-    expect(queuedKeys.filter((key) => key.startsWith("report:"))).toEqual([]);
+    expect(reportsAdded).toBe(0);
   });
 
   it("rejects input", async () => {

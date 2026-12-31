@@ -108,6 +108,15 @@ describe("runMorningReport", () => {
     expect(await storage.pendingNotifications(FAMILY_ID)).toEqual([]);
   });
 
+  it("follows reportRun instead of the run time when it is set", async () => {
+    const late = setup(new Date("2026-01-05T05:30:00Z"));
+    expect(await runMorningReport({ ...late.deps, reportRun: true })).toBe(true);
+    expect(await late.storage.pendingNotifications(FAMILY_ID)).toHaveLength(2);
+    const onTime = setup();
+    expect(await runMorningReport({ ...onTime.deps, reportRun: false })).toBe(false);
+    expect(await onTime.storage.pendingNotifications(FAMILY_ID)).toEqual([]);
+  });
+
   it("adds the after-school section in the language of the Recipient", async () => {
     const { storage, deps } = setup();
     await runMorningReport({ ...deps, afterSchool: async (_c, day, language) => `After ${day} ${language}` });

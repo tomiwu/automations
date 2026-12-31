@@ -20,6 +20,12 @@ function minuteAndHours(expression: string): { minute: number; hours: number[] }
   return { minute: Number(minute), hours: hours.split(",").map(Number) };
 }
 
+/** The minutes of the day (UTC) in which a cron expression such as `40 4,12 * * *` starts a job. */
+function startMinutes(expression: string): number[] {
+  const { minute, hours } = minuteAndHours(expression);
+  return hours.map((hour) => hour * 60 + minute);
+}
+
 interface JobCron {
   pkg: string;
   job: string;
@@ -34,13 +40,13 @@ function allJobs(): JobCron[] {
     const manifest = JSON.parse(readFileSync(file, "utf8")) as { kody?: { jobs?: Record<string, { schedule?: { type: string; expression: string } }> } };
     return Object.entries(manifest.kody?.jobs ?? {}).map(([job, { schedule }]) => {
       expect(schedule?.type, `${pkg} ${job}`).toBe("cron");
-      const { minute, hours } = minuteAndHours(schedule?.expression ?? "");
-      return { pkg, job, minutes: hours.map((hour) => hour * 60 + minute) };
+      return { pkg, job, minutes: startMinutes(schedule?.expression ?? "") };
     });
   });
 }
 
 const MIN_GAP_MINUTES = 10;
+const DAY_MINUTES = 24 * 60;
 
 describe("schedule of all jobs", () => {
   it("lists the jobs that the repository knows", () => {
@@ -54,15 +60,14 @@ describe("schedule of all jobs", () => {
   });
 
   it("starts no two jobs in the same minute", () => {
-    const starts = allJobs().flatMap((entry) => entry.minutes.map((minute) => ({ minute, name: `${entry.pkg} ${entry.job}` })));
-    const seen = new Map<number, string>();
-    const clashes = starts.filter(({ minute, name }) => seen.has(minute) || !seen.set(minute, name)).map(({ minute, name }) => `${name} at minute ${minute} with ${seen.get(minute)}`);
-    expect(clashes).toEqual([]);
+    const starts = allJobs().flatMap((entry) => entry.minutes);
+    expect(starts.filter((minute, index) => starts.indexOf(minute) !== index)).toEqual([]);
   });
 
   it(`starts every job at least ${MIN_GAP_MINUTES} minutes after the one before`, () => {
     const starts = allJobs().flatMap((entry) => entry.minutes).sort((a, b) => a - b);
-    const gaps = starts.map((minute, index) => (starts[(index + 1) % starts.length] ?? minute) - minute + (index === starts.length - 1 ? 24 * 60 : 0));
+    const next = [...starts.slice(1), (starts[0] ?? 0) + DAY_MINUTES];
+    const gaps = starts.map((minute, index) => (next[index] ?? 0) - minute);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(MIN_GAP_MINUTES);
   });
 });
@@ -70,11 +75,8 @@ describe("schedule of all jobs", () => {
 describe("login-recovery of librus-watch", () => {
   it("runs 60 minutes after scheduled-check", () => {
     expect(cronOf("librus-watch", "login-recovery")).toBe("30 5,13 * * *");
-    const check = minuteAndHours(cronOf("librus-watch", "scheduled-check"));
-    const recovery = minuteAndHours(cronOf("librus-watch", "login-recovery"));
-    check.hours.forEach((hour, index) => {
-      expect((recovery.hours[index] ?? 0) * 60 + recovery.minute - (hour * 60 + check.minute)).toBe(60);
-    });
+    const check = startMinutes(cronOf("librus-watch", "scheduled-check"));
+    expect(startMinutes(cronOf("librus-watch", "login-recovery"))).toEqual(check.map((minute) => minute + 60));
   });
 });
 

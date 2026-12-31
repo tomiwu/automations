@@ -17,7 +17,7 @@ import { createTelegramMessenger, entryDeps } from "./common.ts";
 export default async function loginRecovery(input: JobInput = {}): Promise<ScheduledResult & { fetches: FetchCount }> {
   checkKeys(inputObject(input), INPUT_KEYS["./login-recovery"]);
   const deps = await entryDeps();
-  const marker = deps.markerStore ? await readLoginMarker(deps.markerStore) : undefined;
+  const marker = await readLoginMarker(deps.markerStore);
   if (!recoveryDue(marker, deps.runtime.now())) {
     deps.runtime.log("info", "login recovery: no fresh marker, nothing to do");
     return { ...scheduledResult([]), fetches: deps.counter.count() };
