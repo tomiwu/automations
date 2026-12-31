@@ -101,8 +101,8 @@ describe("isLedgerDue", () => {
 });
 
 describe("isLedgerDue after a failed read", () => {
-  const hoursOld = (hours: number, outcome: string) =>
-    ({ payload: { readAt: new Date(NOW.getTime() - hours * 3_600_000).toISOString(), outcome } }) as never;
+  const msOld = (ms: number, outcome: string) => ({ payload: { readAt: new Date(NOW.getTime() - ms).toISOString(), outcome } }) as never;
+  const hoursOld = (hours: number, outcome: string) => msOld(hours * 3_600_000, outcome);
   it.each(["error", "login_redirect", "block"])("is due when the head with outcome %s is 8 hours old", (outcome) => {
     expect(isLedgerDue(hoursOld(8, outcome), NOW)).toBe(true);
   });
@@ -113,7 +113,7 @@ describe("isLedgerDue after a failed read", () => {
   });
   it("is due exactly after 6 hours, not before", () => {
     expect(isLedgerDue(hoursOld(6, "error"), NOW)).toBe(false);
-    expect(isLedgerDue({ payload: { readAt: new Date(NOW.getTime() - LEDGER_RETRY_AFTER_MS - 1).toISOString(), outcome: "error" } } as never, NOW)).toBe(true);
+    expect(isLedgerDue(msOld(LEDGER_RETRY_AFTER_MS + 1, "error"), NOW)).toBe(true);
   });
 });
 
@@ -126,13 +126,16 @@ describe("runLedgerStep cadence", () => {
     expect(runtime.logs.map((log) => log.message)).toContain("ledger: accounts=1 due=0 read=0 changed=0 failed=0");
   });
 
-  it("reads once and saves events when the head is 21 hours old", async () => {
+  it.each([
+    [21, "ok"],
+    [8, "error"],
+  ])("reads once and saves events when the head is %i hours old with outcome %s", async (hours, outcome) => {
     const { storage, step, checks, snapshots, requests } = setup();
-    await seedCheck(storage, 21, "ok");
+    await seedCheck(storage, hours, outcome);
     expect(await step()).toEqual({ accounts: 1, due: 1, read: 1, changed: 1, failed: 0, partialFailures: [] });
     expect(requests("/users/sign_in")).toBe(2);
     expect((await snapshots()).map((event) => event.eventType)).toEqual(["LedgerObserved"]);
-    expect((await checks()).map((event) => [event.seq, event.payload.outcome])).toEqual([[1, "ok"], [2, "ok"]]);
+    expect((await checks()).map((event) => [event.seq, event.payload.outcome])).toEqual([[1, outcome], [2, "ok"]]);
   });
 
   it("reads again after 21 hours, saves only a check when the ledger is the same, and not before", async () => {
