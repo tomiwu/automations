@@ -110,6 +110,29 @@ describe("parseAgreement", () => {
     expect(parsed.entries.map((entry) => entry.date)).toEqual(["2026-10-01"]);
   });
 
+  // Shape record of 2026-12-31 (key names only): `dateTo` is a serialized date-time object and `value` is a text amount.
+  const DATE_OBJECT = { date: "2027-01-10 00:00:00.000000", timezone_type: 3, timezone: "Europe/Warsaw" };
+
+  it("reads a plan row whose dateTo is a date object and whose value is a text amount", () => {
+    const parsed = parseAgreement({ id: 5, plan: [{ dateTo: DATE_OBJECT, value: "120,50 zł", missingValue: 0 }] }, { debtValue: 0 });
+    expect(parsed.entries).toEqual([{ date: "2027-01-10", kind: "charge", title: "5", amount: 12050 }]);
+  });
+
+  it.each(["paymentDate", "transferDate"])("reads a payment row whose %s is a date object", (key) => {
+    const parsed = parseAgreement({ id: 5, plan: [] }, { made: [{ [key]: { date: "2027-01-03 10:11:12.000000" }, value: 5 }], debtValue: 0 });
+    expect(parsed.entries).toEqual([{ date: "2027-01-03", kind: "payment", title: "5", amount: 500 }]);
+  });
+
+  it.each([
+    ["an object without a date", { timezone: "Europe/Warsaw" }],
+    ["an object with a date that is not a text", { date: 20270110 }],
+    ["an object with a date that is not a date text", { date: "tomorrow" }],
+    ["an object with a nested object date", { date: { date: "2027-01-10" } }],
+    ["an array", ["2027-01-10"]],
+  ])("still gives a shape error for a date that is %s", (_name, dateTo) => {
+    expect(() => parseAgreement({ id: 5, plan: [{ dateTo, value: "1,00 zł" }] }, { debtValue: 0 })).toThrow(/shape/);
+  });
+
   it.each([
     ["no plan and no debtValue", { id: 5 }, {}],
     ["a plan row without a date", { id: 5, plan: [{ value: 5 }] }, { debtValue: 0 }],

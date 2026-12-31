@@ -46,7 +46,13 @@ export function groszeOf(value: unknown): number | null {
   return typeof value === "string" ? textGrosze(value) : null;
 }
 
-const dayOf = (value: unknown): string | null => (typeof value === "string" ? (/^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? null) : null);
+const dayOfText = (value: unknown): string | null => (typeof value === "string" ? (/^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? null) : null);
+
+/**
+ * The day of a date. It is a text that starts with `YYYY-MM-DD`, or a serialized date-time object whose `date` is such
+ * a text. Any other value gives `null` (the row is then a shape error). It never guesses a date.
+ */
+const dayOf = (value: unknown): string | null => (isObject(value) ? dayOfText(value.date) : dayOfText(value));
 
 /** The first value under one of the keys, compared without case. */
 function pick(source: Obj, names: readonly string[]): unknown {

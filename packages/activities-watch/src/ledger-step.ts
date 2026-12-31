@@ -13,8 +13,11 @@ import { readMondoLedger } from "./mondo-ledger.ts";
 import { newOrganizerRun, type OrganizerRun } from "./organizer-run.ts";
 import type { ActivityTarget } from "./targets.ts";
 
-/** The ledger of an Account is due when its last attempt is older than this. Two runs a day give one attempt a day. */
+/** The ledger of an Account is due when its last successful read is older than this. Two runs a day give one read a day. */
 export const LEDGER_DUE_AFTER_MS = 20 * 60 * 60 * 1000;
+
+/** The ledger of an Account is due again when its last attempt failed and is older than this (the next run, 8 hours later, retries). */
+export const LEDGER_RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 
 export interface LedgerStepDeps {
   runtime: Runtime;
@@ -47,11 +50,17 @@ const ledgerFailure = (target: ActivityTarget, outcome: string): PartialFailure 
 export const formatLedgerSummary = (s: LedgerSummary): string =>
   `ledger: accounts=${s.accounts} due=${s.due} read=${s.read} changed=${s.changed} failed=${s.failed}`;
 
-/** True when the head of the check stream is missing or its `readAt` is older than 20 hours. Any outcome counts. */
+/**
+ * True when the head of the check stream is missing or its `readAt` is not valid. Else it is true when `readAt` is older
+ * than 20 hours (outcome `ok`, or no outcome), or older than 6 hours (any other outcome: a failed read gets one more attempt).
+ */
 export function isLedgerDue(head: JournalEvent | undefined, now: Date): boolean {
   if (!head) return true;
-  const readAt = Date.parse(String((head.payload as { readAt?: unknown }).readAt));
-  return Number.isNaN(readAt) || now.getTime() - readAt > LEDGER_DUE_AFTER_MS;
+  const payload = head.payload as { readAt?: unknown; outcome?: unknown };
+  const readAt = Date.parse(String(payload.readAt));
+  const failed = payload.outcome !== undefined && payload.outcome !== "ok";
+  const limit = failed ? LEDGER_RETRY_AFTER_MS : LEDGER_DUE_AFTER_MS;
+  return Number.isNaN(readAt) || now.getTime() - readAt > limit;
 }
 
 /** The latest check head of each Account, read with one `listHeads` call. */

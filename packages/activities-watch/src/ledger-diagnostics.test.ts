@@ -113,12 +113,25 @@ describe("the ledger step with one bad agreement in a login", () => {
         blank: "string:empty", flag: "boolean", inner: "object", kwota: "string:amount", label: "string:text",
         nothing: "null", owner: "string:text", ref: "number", tags: "array", termin: "string:date",
       },
+      nested: { inner: { a: "number" } },
       documents: {
         agreement: { child: "object", id: "number", number: "string:text", plan: "array", transfer: "object" },
         balance: { debtValue: "number", made: "array" },
       },
     });
     for (const value of SECRET_VALUES) expect(stored).not.toContain(value);
+  });
+
+  it("records the nested key names and classes of an object field, and no value", async () => {
+    const row = { dateTo: { date: "2027-02-11 00:00:00.000000", timezone: "Europe/Example", deep: { x: 1 } }, value: "Example Amount 77", plain: "Secret Plan Label" };
+    const bad = { ...AGREEMENT_BAD, plan: [row] };
+    const { step, diagnostics } = setup({ ...answers(), [`GET ${API}ext/agreements/88123`]: json(bad) });
+    await step();
+    const stored = diagnostics.map.get(DIAGNOSTICS_KEY)!;
+    const shape = (JSON.parse(stored) as StoredShape[])[0]!.shape;
+    expect(shape.keys).toEqual({ dateTo: "object", plain: "string:text", value: "string:text" });
+    expect(shape.nested).toEqual({ dateTo: { date: "string:date", deep: "object", timezone: "string:text" } });
+    for (const value of ["2027-02-11", "Europe/Example", "Example Amount 77", "Secret Plan Label"]) expect(stored).not.toContain(value);
   });
 
   it("records nothing when no Account fails, and nothing without a store", async () => {
@@ -141,6 +154,16 @@ describe("the ledger step with one bad agreement in a login", () => {
 });
 
 describe("value classes and shape records", () => {
+  it("has no nested field when the row has no object value, and limits the inner keys", () => {
+    expect(shapeRecord({ agreement: {}, balance: {} }, { part: "plan row", row: { a: 1 }, index: 1, count: 1 })).not.toHaveProperty("nested");
+    const wide = Object.fromEntries(Array.from({ length: 100 }, (_, n) => [`k${String(n).padStart(3, "0")}${"x".repeat(60)}`, 1]));
+    const record = shapeRecord({ agreement: {}, balance: {} }, { part: "plan row", row: { big: wide, list: [1], nothing: null }, index: 1, count: 1 });
+    expect(Object.keys(record.nested ?? {})).toEqual(["big"]);
+    const inner = Object.keys(record.nested!.big!);
+    expect(inner).toHaveLength(60);
+    expect(inner.every((name) => name.length <= 40)).toBe(true);
+  });
+
   it.each([
     [null, "null"], [undefined, "null"], [true, "boolean"], [5, "number"], [[], "array"], [{}, "object"],
     ["2026-01-02T10:00:00", "string:date"], ["120,50 zł", "string:amount"], ["12", "string:amount"], ["", "string:empty"], ["  ", "string:empty"], ["Example", "string:text"],
