@@ -54,6 +54,7 @@ export type TelegramWebhookInput = Record<string, unknown>;
 /** The keys that each export accepts. An empty list means: no input. */
 export const INPUT_KEYS = {
   "./scheduled": [],
+  "./login-recovery": [],
   "./upcoming": ["childId", "days"],
   "./lessons": ["childId"],
   "./calendar": ["childId"],

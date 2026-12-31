@@ -84,7 +84,7 @@ const DIAGNOSTIC: Record<string, Driver> = {
 
 /** Exports that return data or do work. They are not diagnostics. A new export must be in one of the two lists. */
 const NOT_DIAGNOSTIC = new Set([
-  ".", "./scheduled", "./sessions", "./stored-sessions", "./after-school", "./activenow-ledger", "./configure",
+  ".", "./scheduled", "./login-recovery", "./sessions", "./stored-sessions", "./after-school", "./activenow-ledger", "./configure",
   "./upcoming", "./lessons", "./calendar", "./children", "./events", "./stored-lessons", "./stream-history", "./telegram",
   "./app", "./telegram-update", "./stored-payments", "./payment-qr", "./preview-payments", "./set-dashboard-read-journal", "./set-debt-alerts", "./transfer-profiles", "./set-transfer-profiles",
   "./contract", "./fake-postgrest", "./fixtures", "./kody",

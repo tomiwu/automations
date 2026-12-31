@@ -187,4 +187,6 @@ export interface LibrusSource {
   fullTimetable(): Promise<TimetableResult>;
   /** Lessons from `from` to `to`, both "YYYY-MM-DD". It never rejects: on a failure the list is empty and `error` says why. */
   timetable(from: string, to: string): Promise<TimetableResult>;
+  /** True when a Librus login of this source ended with a timeout. Fakes may leave it out. */
+  loginTimedOut?(): boolean;
 }

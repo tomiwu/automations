@@ -13,10 +13,11 @@ const packagesDir = join(root, "packages");
 describe("the job entries of the packages", () => {
   const entries = jobEntriesOf(packagesDir);
 
-  it("lists the four known job entries", () => {
+  it("lists the five known job entries", () => {
     expect(entries.map((entry) => `${entry.pkg} ${entry.job}`)).toEqual([
       "activities-watch scheduled-check",
       "librus-watch scheduled-check",
+      "librus-watch login-recovery",
       "payments-watch scheduled-check",
       "payments-watch scheduled-smoke",
     ]);

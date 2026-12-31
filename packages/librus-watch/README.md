@@ -24,6 +24,7 @@ Each export has a typed input contract in `src/input-contracts.ts` (`INPUT_KEYS`
 | Export | Result |
 | --- | --- |
 | `./scheduled` | One scheduled pass. It takes no input. It does not reject for a partial failure: a failed Watcher, timetable, Account or delivery gives `{ ok: false, partialFailures: [{ part, service, outcome }] }` (names and codes only: no account ID, child name or URL) and logs one `error` line with the counts. The run keeps all data that it saved. `{ ok: true }` means that every part succeeded. (#366) |
+| `./login-recovery` | One later pass after a Librus login timeout. It takes no input and returns the form of `./scheduled`. See "Login recovery". (#375) |
 | `./upcoming` | `{ childId?, days? }`. Homework and tests with the Lesson they fall on. |
 | `./lessons` | `{ childId? }`. The Lessons of the next 14 days. |
 | `./calendar` | `{ childId? }`. The Lessons of the next 14 days and the homework and tests of the same days, in one read with one Librus login. Use it instead of `lessons` plus `upcoming`. |
@@ -123,7 +124,16 @@ The Kody free plan allows 2500 outbound fetches in a UTC week. This package keep
 ## Not in this package
 
 The Telegram bot commands (`/librus_*`), the pause state and the `grades` and `messages` exports are not ported.
-The schedule is in `package.json` (`kody.jobs`). Cron is in UTC: `scheduled-check` runs at 04:30 and 12:30 UTC. `activities-watch` starts 10 minutes later (04:40 and 12:40 UTC). There is no purge job.
+The schedule is in `package.json` (`kody.jobs`). Cron is in UTC: `scheduled-check` runs at 04:30 and 12:30 UTC. `activities-watch` starts 10 minutes later (04:40 and 12:40 UTC). `login-recovery` runs at 05:30 and 13:30 UTC (`30 5,13 * * *`). There is no purge job. `tools/dev-checks/src/job-schedule.test.ts` fails when two jobs of the packages start in the same minute or less than 10 minutes apart.
+
+## Login recovery
+
+A Librus login timeout in the morning run made all Watchers, the timetable and the Morning report fail until the next run, 8 hours later (#375). One more login attempt a few minutes later does not help when Librus does not answer for a longer time. So the package makes one later attempt.
+
+- **Marker.** When a scheduled run had a Librus login timeout, it writes the marker `librus-login-recovery` in the package storage: `{ failedAt, recovered: false }`. A later scheduled run that logs in clears it. The marker holds times and a flag only.
+- **Job `login-recovery`.** It runs 60 minutes after `scheduled-check`. Without a marker, with a marker older than 3 hours, or after a recovery for that marker, it ends at once: no Librus request and no Supabase request. Otherwise it runs one normal scheduled pass (the same code as `./scheduled`, with the fetch reserve rules), then clears the marker (login ok) or sets `recovered: true` (login timed out again). It never writes a new marker, so each failed scheduled run gets at most one recovery. It returns `{ ok, partialFailures?, fetches }`.
+- **Morning report.** When the failed run was a morning report run, the recovery pass queues the report. The key `report:<child>:<day>:<chat>` stops a second report when the failed run queued one already.
+- **No more immediate retries.** The login still has one retry after a backoff in the same run (`LOGIN_ATTEMPTS`, #369). The recovery is the only later attempt.
 
 ## Telegram update router
 

@@ -128,6 +128,8 @@ export interface MorningReportDeps {
   now: Date;
   afterSchool?: AfterSchool;
   log?: (message: string) => void;
+  /** Overrides the check of the run time. The login recovery pass sets it for a failed report run. */
+  reportRun?: boolean;
 }
 
 async function afterSchoolSection(deps: MorningReportDeps, day: string, language: Language): Promise<string[]> {
@@ -151,7 +153,7 @@ export function newItemsSince(now: Date, timezone: string): Date {
  * report run.
  */
 export async function runMorningReport(deps: MorningReportDeps): Promise<boolean> {
-  if (!isMorningReportRun(deps.now, deps.timezone)) return false;
+  if (!(deps.reportRun ?? isMorningReportRun(deps.now, deps.timezone))) return false;
   const today = localDate(deps.now, deps.timezone);
   const data = await upcoming(deps.source, { child: deps.child, from: today, days: WEEK_DAYS });
   const newItems = await deps.storage.listDetails(deps.familyId, {
