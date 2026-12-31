@@ -45,7 +45,8 @@ function sameText(left: string, right: string): boolean {
   return diff === 0;
 }
 
-function routePath(url: string, base: string): string {
+/** The path of a request URL without the mount path `base`, the query string and a trailing slash. */
+export function routePath(url: string, base: string): string {
   const path = new URL(url).pathname.replace(/\/+$/, "");
   const local = base && path.startsWith(base) ? path.slice(base.length) : path;
   return local === "" ? "/" : local;
