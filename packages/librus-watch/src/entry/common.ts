@@ -41,5 +41,5 @@ export async function entryDeps() {
   const resolve = createCredentialResolver(createSupabaseCredentialStore(supabase), await importCredentialKey(credentialKey), familyId);
   const runtime = createKodyRuntime({ ...kodyHost, fetch: counter.fetch }, resolve);
   const budget = createFetchBudget({ store: kodyStorage(), now: () => new Date() });
-  return { runtime, storage: createSupabaseStorage(supabase), familyId, counter, nameStore: kodyStorage(), budget, fetchReserve };
+  return { runtime, storage: createSupabaseStorage(supabase), familyId, counter, nameStore: kodyStorage(), markerStore: kodyStorage(), budget, fetchReserve };
 }

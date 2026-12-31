@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./scheduled": "./src/entry/scheduled.ts",
+    "./login-recovery": "./src/entry/login-recovery.ts",
     "./upcoming": "./src/entry/upcoming.ts",
     "./lessons": "./src/entry/lessons.ts",
     "./calendar": "./src/entry/calendar.ts",
@@ -38,6 +39,13 @@
         "schedule": {
           "type": "cron",
           "expression": "30 4,12 * * *"
+        }
+      },
+      "login-recovery": {
+        "entry": "./src/entry/login-recovery.ts",
+        "schedule": {
+          "type": "cron",
+          "expression": "30 5,13 * * *"
         }
       }
     },

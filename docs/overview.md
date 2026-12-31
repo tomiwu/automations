@@ -60,6 +60,7 @@ A database leak alone gives only ciphertext. A package config leak alone gives a
 | Package / job | Cron (`package.json`) | What it does |
 | --- | --- | --- |
 | librus-watch `scheduled-check` | `30 4,12 * * *` | New Librus items to Telegram |
+| librus-watch `login-recovery` | `30 5,13 * * *` | One later pass after a Librus login timeout |
 | activities-watch `scheduled-check` | `40 4,12 * * *` | Cancelled or moved after-school classes to Telegram |
 | payments-watch `scheduled-check` | `0 5,13 * * *` | Due fees to Telegram with a ZBP QR code |
 | librus-watch webhook `telegram` | Owner taps Paid / Skip | Forwards the `pay:` press to payments-watch, which marks the fee in Supabase |

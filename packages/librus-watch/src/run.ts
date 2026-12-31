@@ -18,6 +18,7 @@ import {
   type Config,
   type FetchBudget,
   type FetchCounter,
+  type LedgerStore,
   type RawConfig,
   type Recipient,
   type Runtime,
@@ -28,7 +29,8 @@ import { checkChild, WATCHERS_IN_ORDER, type ChildCheck } from "./engine.ts";
 import { appendLibrusJournalReport } from "./journal-librus.ts";
 import { formatAccountError, formatLoginError } from "./format.ts";
 import { nameOptionsFor, type NameStore } from "./names-cache.ts";
-import { runMorningReport, type AfterSchool } from "./morning-report.ts";
+import { recordLoginOutcome, type LoginMarker } from "./login-recovery.ts";
+import { isMorningReportRun, runMorningReport, type AfterSchool } from "./morning-report.ts";
 import { createLibrusSource } from "./source.ts";
 import type { HomeworkItem, LibrusSource, WatcherName } from "./types.ts";
 
@@ -52,6 +54,10 @@ export interface RunDeps {
   fetchReserve?: number;
   /** The wait before the second Librus login attempt. Tests replace it, so they do not wait. */
   sleep?: (ms: number) => Promise<void>;
+  /** The package storage for the login marker. Without it the run keeps no marker. */
+  markerStore?: LedgerStore;
+  /** Set by the login recovery job: the marker that this pass recovers. */
+  recoveryOf?: LoginMarker;
 }
 
 /**
@@ -183,6 +189,11 @@ async function chargeFetchForRun(deps: RunDeps): Promise<(() => boolean) | undef
   return createChargeFetch(await deps.budget.remaining(), () => deps.counter!.count().total, startTotal);
 }
 
+/** The recovery pass sends the Morning report when the failed run was a report run. A normal run decides by its own time. */
+function reportRunOf(deps: RunDeps, timezone: string): boolean | undefined {
+  return deps.recoveryOf ? isMorningReportRun(new Date(deps.recoveryOf.failedAt), timezone) : undefined;
+}
+
 async function morningReportStep(
   deps: RunDeps,
   target: LibrusTarget,
@@ -201,13 +212,19 @@ async function morningReportStep(
       now: deps.runtime.now(),
       afterSchool: deps.afterSchool,
       log,
+      reportRun: reportRunOf(deps, timezone),
     });
   } catch (error) {
     deps.runtime.log("warn", `morning report failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
-async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, watchers: readonly WatcherName[]): Promise<RunReport> {
+/** The report of one Account, and whether its Librus login ended with a timeout. */
+interface TargetReport extends RunReport {
+  loginTimedOut: boolean;
+}
+
+async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, watchers: readonly WatcherName[]): Promise<TargetReport> {
   const { runtime, storage, familyId } = deps;
   const timezone = config.family.timezone;
   const source = sourceForTarget(deps, target, timezone);
@@ -222,6 +239,7 @@ async function runTarget(deps: RunDeps, config: Config, target: LibrusTarget, wa
   return {
     failures: failures.map((failure) => `${target.child.name}: ${failure}`),
     partialFailures: dedupeParts([...partialFailures, ...journal.partialFailures]),
+    loginTimedOut: source.loginTimedOut?.() ?? false,
   };
 }
 
@@ -241,6 +259,16 @@ async function deliverAll(deps: RunDeps, config: Config): Promise<RunReport> {
   }
 }
 
+/** Writes or clears the login marker. A storage fault is a warning: it must not fail the run. */
+async function recordLogin(deps: RunDeps, loginTimedOut: boolean): Promise<void> {
+  if (!deps.markerStore) return;
+  try {
+    await recordLoginOutcome({ store: deps.markerStore, now: deps.runtime.now(), loginTimedOut, recoveryOf: deps.recoveryOf });
+  } catch (error) {
+    deps.runtime.log("warn", `login marker: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** Logs each failure, and one `error` line with the counts when a part failed. */
 function logReport(deps: RunDeps, report: RunReport): void {
   for (const failure of report.failures) deps.runtime.log("error", redactSecretPlaceholders(failure));
@@ -254,14 +282,21 @@ function logReport(deps: RunDeps, report: RunReport): void {
  * other Accounts still run. Returns all failure texts and the partial failures (part, service, outcome).
  * A failed timetable is a partial failure but gives no failure text: the Journal stores the failed check.
  * With a partial failure the run logs one `error` line with the count.
+ * With `markerStore`, a login timeout writes the login marker and a run without one clears it (see `login-recovery.ts`).
  */
 export async function runLibrusWatchReport(deps: RunDeps): Promise<RunReport> {
   const config = await deps.storage.loadConfig(deps.familyId);
   const { targets, errors } = librusTargets(config);
   const watchers = await watchersFor(deps);
-  const steps = [configReport(errors)];
-  for (const target of targets) steps.push(await runTarget(deps, config, target, watchers));
+  const steps: RunReport[] = [configReport(errors)];
+  let loginTimedOut = false;
+  for (const target of targets) {
+    const targetReport = await runTarget(deps, config, target, watchers);
+    loginTimedOut ||= targetReport.loginTimedOut;
+    steps.push(targetReport);
+  }
   steps.push(await deliverAll(deps, config));
+  await recordLogin(deps, loginTimedOut);
   const report = joinReports(steps);
   logReport(deps, report);
   await recordFetches(deps, report.failures);

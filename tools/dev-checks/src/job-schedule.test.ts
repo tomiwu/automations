@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -19,6 +19,66 @@ function minuteAndHours(expression: string): { minute: number; hours: number[] }
   const [minute = "", hours = ""] = expression.split(" ");
   return { minute: Number(minute), hours: hours.split(",").map(Number) };
 }
+
+/** The minutes of the day (UTC) in which a cron expression such as `40 4,12 * * *` starts a job. */
+function startMinutes(expression: string): number[] {
+  const { minute, hours } = minuteAndHours(expression);
+  return hours.map((hour) => hour * 60 + minute);
+}
+
+interface JobCron {
+  pkg: string;
+  job: string;
+  minutes: number[];
+}
+
+/** Every cron job of every package, with the minutes of the day (UTC) in which it starts. */
+function allJobs(): JobCron[] {
+  return readdirSync(join(root, "packages")).sort().flatMap((pkg) => {
+    const file = join(root, "packages", pkg, "package.json");
+    if (!existsSync(file)) return [];
+    const manifest = JSON.parse(readFileSync(file, "utf8")) as { kody?: { jobs?: Record<string, { schedule?: { type: string; expression: string } }> } };
+    return Object.entries(manifest.kody?.jobs ?? {}).map(([job, { schedule }]) => {
+      expect(schedule?.type, `${pkg} ${job}`).toBe("cron");
+      return { pkg, job, minutes: startMinutes(schedule?.expression ?? "") };
+    });
+  });
+}
+
+const MIN_GAP_MINUTES = 10;
+const DAY_MINUTES = 24 * 60;
+
+describe("schedule of all jobs", () => {
+  it("lists the jobs that the repository knows", () => {
+    expect(allJobs().map((entry) => `${entry.pkg} ${entry.job}`)).toEqual([
+      "activities-watch scheduled-check",
+      "librus-watch scheduled-check",
+      "librus-watch login-recovery",
+      "payments-watch scheduled-check",
+      "payments-watch scheduled-smoke",
+    ]);
+  });
+
+  it("starts no two jobs in the same minute", () => {
+    const starts = allJobs().flatMap((entry) => entry.minutes);
+    expect(starts.filter((minute, index) => starts.indexOf(minute) !== index)).toEqual([]);
+  });
+
+  it(`starts every job at least ${MIN_GAP_MINUTES} minutes after the one before`, () => {
+    const starts = allJobs().flatMap((entry) => entry.minutes).sort((a, b) => a - b);
+    const next = [...starts.slice(1), (starts[0] ?? 0) + DAY_MINUTES];
+    const gaps = starts.map((minute, index) => (next[index] ?? 0) - minute);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(MIN_GAP_MINUTES);
+  });
+});
+
+describe("login-recovery of librus-watch", () => {
+  it("runs 60 minutes after scheduled-check", () => {
+    expect(cronOf("librus-watch", "login-recovery")).toBe("30 5,13 * * *");
+    const check = startMinutes(cronOf("librus-watch", "scheduled-check"));
+    expect(startMinutes(cronOf("librus-watch", "login-recovery"))).toEqual(check.map((minute) => minute + 60));
+  });
+});
 
 describe("schedule of the scheduled-check jobs", () => {
   it("keeps the cron of each job", () => {

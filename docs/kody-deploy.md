@@ -10,7 +10,7 @@ Four packages run as Kody packages. All are private.
 
 | Package | Jobs (in `package.json`, `kody.jobs`) |
 | --- | --- |
-| `@tomiwu/librus-watch` | `scheduled-check` (04:30 and 12:30 UTC) |
+| `@tomiwu/librus-watch` | `scheduled-check` (04:30 and 12:30 UTC), `login-recovery` (05:30 and 13:30 UTC, one later pass after a Librus login timeout) |
 | `@tomiwu/activities-watch` | `scheduled-check` (04:40 and 12:40 UTC). See its README. |
 | `@tomiwu/payments-watch` | `scheduled-check` (05:00 and 13:00 UTC, after the ledger step of `activities-watch`) |
 

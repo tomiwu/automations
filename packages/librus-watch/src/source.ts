@@ -204,6 +204,7 @@ export function createLibrusSource(
   const names = createNameLookup(session, saved);
   let loggedIn: Promise<void> | undefined;
   let unreachable: LibrusTimeoutError | undefined;
+  let loginTimedOut = false;
   const today = () => localDate(runtime.now(), options.timezone);
 
   const noteTimeout = (error: unknown): never => {
@@ -215,6 +216,7 @@ export function createLibrusSource(
     if (unreachable) return Promise.reject(unreachable);
     loggedIn ??= session.login().catch((error: unknown) => {
       loggedIn = undefined;
+      loginTimedOut ||= error instanceof LibrusTimeoutError;
       return noteTimeout(error);
     });
     return loggedIn;
@@ -249,6 +251,7 @@ export function createLibrusSource(
   };
 
   return {
+    loginTimedOut: () => loginTimedOut,
     async currentItems<W extends WatcherName>(watcher: W, since?: string): Promise<ItemsByWatcher[W]> {
       if (watcher === "lessons") {
         return (await fullTimetable()).lessons.map(lessonItem) as ItemsByWatcher[W];

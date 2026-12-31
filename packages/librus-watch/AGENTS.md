@@ -20,9 +20,10 @@ import upcoming from "kody:@tomiwu/librus-watch/upcoming";
 | `./stream-history` | `{ stream }` | `{ stream, events, state }`. `state` is `null` for an unknown stream | none (reads Supabase only, 1 fetch) |
 | `./events` | `{ childId?, from?, to?, since? }` | `{ childId, child, from, to, since, events }`. Each event: `id`, `kind`, `date`, `endDate`, `start`, `end`, `title`, `text`, `sender`, `subject`, `category`, `sourceUpdatedAt`, `firstSeen` | none (reads Supabase only, no Librus login) |
 | `./telegram` | Telegram update or webhook envelope | `{ ok: true }` | Webhook only. Forwards `pay:` presses to `payments-watch`. Do not call it as a live test. |
+| `./login-recovery` | none | `{ ok: true, fetches }`, or `{ ok: false, partialFailures, fetches }`, as `./scheduled`. Without a fresh marker: `{ ok: true }` with 0 fetches | runs the same pass as `./scheduled` one time, only after a scheduled run had a Librus login timeout (job `login-recovery`, 05:30 and 13:30 UTC). Do not call it as a test: it can send real messages |
 | `./scheduled` | none | `{ ok: true, fetches }`, or `{ ok: false, partialFailures: [{ part, service, outcome }], fetches }` when a part failed (no throw, data stays saved) | runs the Watchers, writes Items and the Outbox, sends Telegram messages |
 
-`./scheduled` is the only job in `package.json` (`kody.jobs`). Do not call it as a test: `./scheduled` can send real messages.
+`./scheduled` (job `scheduled-check`, `30 4,12 * * *`) and `./login-recovery` (job `login-recovery`, `30 5,13 * * *`) are the jobs in `package.json` (`kody.jobs`). Do not call them as a test: they can send real messages.
 
 ## Stored content
 
@@ -54,6 +55,7 @@ Supabase requests go through the fetch of the Kody Key credential `supabase` (`c
 - Without `childId`, `lessons` and `upcoming` need a Family with exactly one Child with Librus; otherwise they reject.
 - The first run of each scope (`<watcher>:<child id>`) is a silent Baseline: nothing is sent.
 - A failing Account or Watcher does not stop the others. `./scheduled` does not reject for these failures. It returns `{ ok: false, partialFailures }` (service names and outcome codes only) and logs one `error` line with the count (#366). It rejects only for a fault that stops the run, for example a config fault.
+- Login recovery (#375): a scheduled run with a Librus login timeout writes the marker `librus-login-recovery` (`{ failedAt, recovered }`) in the package storage. `login-recovery` runs 60 minutes later. It does nothing (no Librus and no Supabase request) without a marker, with a marker older than 3 hours, or after a recovery. Otherwise it runs one pass, then clears the marker or sets `recovered: true`. At most one recovery for each failed run. The Morning report goes out in the recovery pass only when the failed run was a report run and queued none (the report key stops a duplicate). A scheduled run that logs in clears the marker.
 - Librus maintenance windows make the login fail; retry later instead of changing config.
 - A Librus login timeout gets one more login attempt after a backoff (at most 2 attempts for each Account in a run), but not below the fetch reserve. Supabase and package-storage faults that are transient get at most 3 attempts (`withTransientRetry`, #365). A retry shows as a `warn` line `retry <operation> attempt=<n>/3 ...`. A fault that is not transient is not retried.
 - Exports that take no input reject any non-empty object.
