@@ -4,11 +4,11 @@ const FAKE_SECRET = "sb_secret_FAKE0123456789";
 const FAKE_NAME = "Child One";
 const FAILED_TEXT = "The app failed. Error code: app_failed.";
 
-const mocks = vi.hoisted(() => ({ dashboardDeps: vi.fn(), handleDashboard: vi.fn() }));
+const mocks = vi.hoisted(() => ({ dashboardDeps: vi.fn(), handleDashboard: vi.fn(), packageContext: { appBasePath: "" } }));
 
-vi.mock("kody:runtime", () => ({ packageContext: { appBasePath: "" } }));
+vi.mock("kody:runtime", () => ({ packageContext: mocks.packageContext }));
 vi.mock("./common.ts", () => ({ dashboardDeps: mocks.dashboardDeps }));
-vi.mock("../dashboard.ts", () => ({ handleDashboard: mocks.handleDashboard }));
+vi.mock("../dashboard.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), handleDashboard: mocks.handleDashboard }));
 
 import app from "./app.ts";
 
@@ -21,6 +21,7 @@ let lines: string[] = [];
 
 beforeEach(() => {
   lines = [];
+  mocks.packageContext.appBasePath = "";
   mocks.dashboardDeps.mockReset();
   mocks.handleDashboard.mockReset();
   vi.spyOn(console, "log").mockImplementation((line: string) => {
@@ -64,13 +65,28 @@ describe("app failure log", () => {
   it("logs a payments path as a pattern and drops the query string and the payment ID", async () => {
     mocks.dashboardDeps.mockRejectedValue(new Error(leakMessage));
     await app(post("/payments/pay-secret-1/paid?token=abc"));
-    expect(lines).toEqual(["[error] dashboard failed: stage=deps error=UnknownError method=POST route=/payments/:id/:action"]);
+    expect(lines).toEqual(["[error] dashboard failed: stage=deps error=Error method=POST route=/payments/:id/:action"]);
   });
 
   it("logs any other path as other", async () => {
     mocks.dashboardDeps.mockRejectedValue(new Error(leakMessage));
     await app(new Request("https://example.test/admin/Child%20One?secret=1"));
-    expect(lines).toEqual(["[error] dashboard failed: stage=deps error=UnknownError method=GET route=other"]);
+    expect(lines).toEqual(["[error] dashboard failed: stage=deps error=Error method=GET route=other"]);
+  });
+
+  it("logs the route without the mount path of the app", async () => {
+    mocks.packageContext.appBasePath = "/apps/payments-watch";
+    mocks.dashboardDeps.mockRejectedValue(new TypeError(leakMessage));
+    await app(post("/apps/payments-watch/login/"));
+    expect(lines).toEqual(["[error] dashboard failed: stage=deps error=TypeError method=POST route=/login"]);
+  });
+
+  it("logs an error with no usable name as UnknownError", async () => {
+    const error = new Error(leakMessage);
+    error.name = "  ";
+    mocks.dashboardDeps.mockRejectedValue(error);
+    await app(post("/login"));
+    expect(lines).toEqual(["[error] dashboard failed: stage=deps error=UnknownError method=POST route=/login"]);
   });
 
   it("logs a thrown value that is not an Error as UnknownError", async () => {

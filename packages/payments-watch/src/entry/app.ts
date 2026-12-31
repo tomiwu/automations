@@ -1,5 +1,5 @@
 import { kodyAppBasePath, kodyHost } from "@automations/shared/kody";
-import { handleDashboard } from "../dashboard.ts";
+import { handleDashboard, routePath } from "../dashboard.ts";
 import { dashboardDeps } from "./common.ts";
 
 type Stage = "deps" | "handler";
@@ -8,27 +8,19 @@ const ERROR_NAME_MAX = 40;
 const KNOWN_ROUTES: readonly string[] = ["/", "/login", "/logout"];
 const PAYMENT_ROUTE = /^\/payments\/[^/]+\/[^/]+$/;
 
-/** The error name for a log line, with the HTTP status when the error has one. It holds no message, URL or value. */
+/** The error name, with the HTTP status when the error has one. It holds no message, URL or value. */
 function errorClassOf(error: unknown): string {
   if (!(error instanceof Error)) return "UnknownError";
-  const name = error.name.replace(/[^A-Za-z0-9_]/g, "").slice(0, ERROR_NAME_MAX);
-  const status = (error as { status?: unknown }).status;
-  const base = name === "" || name === "Error" ? "UnknownError" : name;
-  return typeof status === "number" && Number.isInteger(status) ? `${base} status=${status}` : base;
+  const name = error.name.replace(/[^A-Za-z0-9_]/g, "").slice(0, ERROR_NAME_MAX) || "UnknownError";
+  const { status } = error as { status?: unknown };
+  return Number.isInteger(status) ? `${name} status=${status}` : name;
 }
 
-/** The route of a request for a log line: a known route, a payments pattern, or `other`. The query string never shows. */
+/** A known route, the payments pattern, or `other`. */
 function routeOf(request: Request, base: string): string {
-  const path = new URL(request.url).pathname.replace(/\/+$/, "");
-  const local = base && path.startsWith(base) ? path.slice(base.length) : path;
-  const route = local === "" ? "/" : local;
+  const route = routePath(request.url, base);
   if (KNOWN_ROUTES.includes(route)) return route;
   return PAYMENT_ROUTE.test(route) ? "/payments/:id/:action" : "other";
-}
-
-function logFailure(request: Request, base: string, stage: Stage, error: unknown): void {
-  const line = `dashboard failed: stage=${stage} error=${errorClassOf(error)} method=${request.method} route=${routeOf(request, base)}`;
-  kodyHost.log("error", line);
 }
 
 /**
@@ -44,13 +36,14 @@ function logFailure(request: Request, base: string, stage: Stage, error: unknown
  * const page = await app(new Request("https://example.test/login"));
  */
 export default async function app(request: Request): Promise<Response> {
+  const base = kodyAppBasePath();
   let stage: Stage = "deps";
   try {
     const deps = await dashboardDeps();
     stage = "handler";
-    return await handleDashboard(request, deps, kodyAppBasePath());
+    return await handleDashboard(request, deps, base);
   } catch (error) {
-    logFailure(request, kodyAppBasePath(), stage, error);
+    kodyHost.log("error", `dashboard failed: stage=${stage} error=${errorClassOf(error)} method=${request.method} route=${routeOf(request, base)}`);
     return new Response("The app failed. Error code: app_failed.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
 }
