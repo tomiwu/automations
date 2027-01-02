@@ -81,7 +81,7 @@ To see the next issue and run no agent: `DRY_RUN=1 npx tsx scripts/sandcastle-lo
 | `LOOP_LOG_DIR` | `/workspace/loops/<repo name>` | Directory for the logs |
 | `LOOP_STATE_DIR` | `/workspace/<repo name>-state` | State directory (mode 700): `loop.pid`, `loop.lock`, `loop.status.json` (with `last_progress_at`) and `webhook.env` |
 | `LOOP_ENV_FILE` | `.sandcastle/.env` | Dotenv file with the project PAT as `GH_TOKEN`. The start script reads only that line. |
-| `LOOP_REQUIRED_CHECKS` | `build,sql,secrets` | GitHub Actions job names that must be `success` (or `skipped`) on the exact head SHA before the loop merges. The names are the job names of the check runs, so they must be the same as the required checks of the branch protection. |
+| `LOOP_REQUIRED_CHECKS` | `gate` | GitHub Actions job names that must be `success` (or `skipped`) on the exact head SHA before the loop merges. The names are the job names of the check runs, so they must be the same as the required checks of the branch protection. |
 | `LOOP_WEBHOOK_FILE` | `<LOOP_STATE_DIR>/webhook.env` | Dotenv file with `LOOP_WEBHOOK_URL` and `LOOP_WEBHOOK_KEY` (not `.sandcastle/.env`). Without both values the webhook is off. |
 | `LOOP_WEBHOOK_URL` | in the webhook file | `https://` URL that receives the events |
 | `LOOP_WEBHOOK_KEY` | in the webhook file | HMAC key. The body is signed (`X-Loop-Signature: sha256=<hex>`); the key is never sent. The redaction filter masks the URL and the key. |

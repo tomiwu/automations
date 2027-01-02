@@ -9,7 +9,7 @@ export interface Job {
 
 export type CiState = "none" | "pending" | "success" | "failure";
 
-export const DEFAULT_REQUIRED_CHECKS = "build,sql,secrets";
+export const DEFAULT_REQUIRED_CHECKS = "gate";
 
 export function parseRequired(text: string): string[] {
   const names = text.split(",").map((s) => s.trim()).filter(Boolean);
