@@ -41,7 +41,7 @@ jobs:
       matrix:
         package: [librus-watch, activities-watch, payments-watch]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # Deploy exactly the commit that CI tested.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
