@@ -6,25 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  ci:
     name: typecheck, tests and CRAP
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-          cache: npm
-      - name: Install the dependencies
-        run: npm ci
-      - name: Check the types
-        run: npm run typecheck
-      - name: Ledger fixtures
-        run: npm run check:ledger-fixtures
-      - name: Run the tests
-        run: npm test
-      - name: Check the CRAP score (fails if a function has CRAP >= 6)
-        run: npm run crap
+    uses: tomiwu/actions/.github/workflows/typescript-ci.yml@v1
+    with:
+      node-version: "22"
+      runs-on: ubuntu-latest
+      run-format: false
+      run-lint: false
+      typecheck-command: npm run typecheck
+      test-command: |
+        npm run check:ledger-fixtures
+        npm test
+      coverage-command: npm test
+      crap-command: npm run crap
+      crap-threshold: 6
+
   sql:
     name: SQL migration tests (Postgres)
     runs-on: ubuntu-latest
@@ -48,6 +45,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: npm test -w @automations/sql-tests
+
   secrets:
     name: gitleaks and deny-list
     runs-on: ubuntu-latest
@@ -75,3 +73,14 @@ jobs:
             exit 1
           fi
           echo "No personal strings found."
+
+  gate:
+    needs: [ci, sql, secrets]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: '[[ "$RESULTS" =~ ^success( success)*$ ]]'
