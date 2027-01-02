@@ -35,7 +35,7 @@ describe("scripts/ci-local.sh --check-parity", () => {
   it("fails when ci.yml gets a step with no local step", () => {
     const dir = copyOfWorkflows();
     const ci = join(dir, "ci.yml");
-    writeFileSync(ci, readFileSync(ci, "utf8").replace("      - name: Run the tests\n", "      - name: Run a new lint step\n        run: npm run lint\n      - name: Run the tests\n"));
+    writeFileSync(ci, readFileSync(ci, "utf8").replace("      - name: Run the SQL tests against Postgres\n", "      - name: Run a new lint step\n        run: npm run lint\n      - name: Run the SQL tests against Postgres\n"));
     const { status, out } = parity(dir);
     expect(status).toBe(1);
     expect(out).toContain("PARITY FAIL: workflow step has no local step: ci.yml|Run a new lint step");
