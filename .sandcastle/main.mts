@@ -14,7 +14,7 @@
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts                (default: Claude Code, Sonnet 5.5)
-//   AGENT=cursor MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts   (option: Cursor CLI first, blueprint v0.4 fallback models)
+//   AGENT=cursor MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts   (option: Cursor CLI first, rule of 2027-01-01 fallback models)
 //   PRINT_AGENT_CHAIN=1 npx tsx .sandcastle/main.mts              (print the "Agent chain:" line and stop; no agent, no GitHub call)
 //   DRY_RUN=1 npx tsx .sandcastle/main.mts                        (print the next issue and the packages, run no agent)
 // If the Cursor agent fails because of credits or limits, the loop changes to Claude.
@@ -30,12 +30,12 @@
 // - Effort per phase (EFFORT_<PHASE>), REVIEW_MODEL for the reviewer (default claude-opus-5-5).
 // - Status file STATUS_FILE (JSON: phase, model, issue, startedAt, lastOutputAt).
 //
-// Model selection (project-blueprint v0.4, the owner 2026-12-11, #310):
+// Model selection (rule of 2027-01-01, #382):
 // - Claude Code is the primary agent. On a Claude limit, the loop changes to the Cursor CLI fallback
-//   models in this order: Gemini 4 Hydrogen, GPT-6 Luna, Haiku 5.5, then Gemini 4 Neon, GPT-6.1-Sol,
-//   Sonnet 5.5, Opus 5.5. It goes back to Claude at the start of a phase after the reset.
+//   models in this order: claude-opus-5-6-high, then gpt-6.3-astra-high.
+//   It goes back to Claude at the start of a phase after the reset.
 // - The Cursor fallback is in the chain when .sandcastle/.env has CURSOR_API_KEY and CURSOR_FALLBACK is not 0.
-// - No Composer 2.5, no Grok, no `-fast` id, no claude-fable.
+// - No Composer 2.5, no Grok, no claude-fable. A fast id only with CURSOR_ALLOW_FAST=1.
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
@@ -79,7 +79,7 @@ const CURSOR_READY = cursorKeyReady();
 const CURSOR_MODELS = cursorFallbackModels(process.env);
 const CURSOR_REVIEW_MODEL = process.env.CURSOR_REVIEW_MODEL ?? CURSOR_REVIEW_MODEL_DEFAULT;
 const CLAUDE_MODELS = [CLAUDE_MODEL, ...(CLAUDE_FALLBACK_MODEL && CLAUDE_FALLBACK_MODEL !== CLAUDE_MODEL ? [CLAUDE_FALLBACK_MODEL] : [])];
-// Default: Claude Code first, then the Cursor CLI fallback models (blueprint v0.4).
+// Default: Claude Code first, then the Cursor CLI fallback models (rule of 2027-01-01).
 // AGENT=cursor: the Cursor CLI models first, then Claude Code.
 const LABELS = buildAgentChain({ claudeModels: CLAUDE_MODELS, cursorModels: CURSOR_MODELS, cursorReady: CURSOR_READY, cursorFirst: process.env.AGENT === "cursor" });
 const AGENTS: { label: string; make: (o?: PhaseOpts) => Provider }[] = LABELS.map((label) => {
