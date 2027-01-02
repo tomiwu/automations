@@ -1,4 +1,4 @@
-import { derivedBalanceFeeId, deriveFees, titleNames, type DerivedFee, type Fee, type LedgerSnapshot } from "@automations/librus-data";
+import { derivedBalanceFeeId, deriveFees, titleNames, type DerivedFee, type DueDayRule, type Fee, type LedgerSnapshot } from "@automations/librus-data";
 import type { Account, Activity, Config } from "@automations/shared";
 
 /** What the display name of one Payment depends on. It reads only data that the ledger step already saved. */
@@ -114,7 +114,14 @@ function nameFee(fee: DerivedFee, config: Config, snapshots: readonly LedgerSnap
 /**
  * `deriveFees` with the display name in `organizer`. Nothing else changes: the Fee ID, the title and so the payment ID
  * and the QR title stay as `deriveFees` makes them. The scheduled run, `listEffectiveFees` and `./preview-payments` all use it.
+ * The due-day `rules` go to `deriveFees` unchanged.
  */
-export function deriveNamedFees(snapshots: readonly LedgerSnapshot[], config: Config, realFees: readonly Fee[], today: string): DerivedFee[] {
-  return deriveFees(snapshots, config.accounts, realFees, today).map((fee) => nameFee(fee, config, snapshots, realFees));
+export function deriveNamedFees(
+  snapshots: readonly LedgerSnapshot[],
+  config: Config,
+  realFees: readonly Fee[],
+  today: string,
+  rules: readonly DueDayRule[] = [],
+): DerivedFee[] {
+  return deriveFees(snapshots, config.accounts, realFees, today, rules).map((fee) => nameFee(fee, config, snapshots, realFees));
 }

@@ -1,4 +1,4 @@
-import { type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
+import { type DerivedFee, type DueDayRule, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Config } from "@automations/shared";
 import { checkKeys, inputObject } from "@tomiwu/librus-watch";
 import { deriveNamedFees } from "./display-name.ts";
@@ -47,6 +47,8 @@ export interface PreviewDeps {
   familyId: string;
   now: () => Date;
   maxLedgerAgeHours?: number;
+  /** The due-day rules of the package storage (#381). */
+  dueDayRules?: readonly DueDayRule[];
 }
 
 interface Context {
@@ -163,7 +165,7 @@ export async function previewPayments(deps: PreviewDeps, input: unknown = {}): P
   const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
   const today = localDate(now, config.family.timezone);
   const context: Context = { config, month: today.slice(0, 7), day: Number(today.slice(8)), today, states, realFees };
-  const derived = deriveNamedFees(freshSnapshots(states), config, realFees, today);
+  const derived = deriveNamedFees(freshSnapshots(states), config, realFees, today, deps.dueDayRules);
   const items = [...uncheckedItems(context), ...derivedItems(context, derived), ...scheduledItems(context), ...(await accountFeeItems(context, derived))].sort(byDue);
   return { generatedAt: now.toISOString(), partial: states.some((state) => !state.fresh), items, summary: summaryOf(items) };
 }

@@ -31,10 +31,11 @@ export default async function scheduled(input: JobInput = {}): Promise<Scheduled
   const telegramClient = createTelegramClient(deps.counter);
   const notifier = deps.remindersEnabled || deps.debtAlertsEnabled ? createTelegramNotifier(telegramClient) : undefined;
   const store = deps.counters!;
+  const { dueDayRules } = deps;
   const now = deps.runtime.now();
   let ok = false;
   try {
-    const pass = await prepareLedgerPass({ ...deps, fallback: createWebFeeSource(deps) }).catch((error: unknown) => {
+    const pass = await prepareLedgerPass({ ...deps, dueDayRules, fallback: createWebFeeSource(deps) }).catch((error: unknown) => {
       throw new Error(`payments: ${error instanceof Error ? error.message : String(error)}`);
     });
     const failures = await runPaymentsWatch({
@@ -42,6 +43,7 @@ export default async function scheduled(input: JobInput = {}): Promise<Scheduled
       messenger: telegramMessenger,
       source: pass.source,
       derivedFees: pass.derivedFees,
+      dueDayRules,
       notifier,
       remindersEnabled: deps.remindersEnabled,
       debtAlertsEnabled: deps.debtAlertsEnabled,

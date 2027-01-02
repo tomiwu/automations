@@ -1,8 +1,9 @@
-import { isDerivedFeeId, paymentIdForStream, type Fee, type JournalEvent } from "@automations/librus-data";
+import { isDerivedFeeId, paymentIdForStream, type DueDayRule, type Fee, type JournalEvent } from "@automations/librus-data";
 import { localDate, UNKNOWN_CHILD_MESSAGE, type Config, type FetchCount } from "@automations/shared";
 import type { KodyStorage } from "@automations/shared/kody";
 import { checkKeys, inputObject, withFetches, type ExportDeps } from "@tomiwu/librus-watch";
 import { deriveNamedFees } from "./display-name.ts";
+import { dueDayOverrides } from "./due-day-rules.ts";
 import { createConfigFeeSource, type FeeSource } from "./fee-source.ts";
 import { INPUT_KEYS } from "./input-contracts.ts";
 import { createLedgerFeeSource } from "./ledger-fee-source.ts";
@@ -56,12 +57,16 @@ interface Context {
   maxAgeHours: number;
   /** The private transfer profiles by ledger Account ID (#363). */
   profiles: ReadonlyMap<string, ProfileEntry>;
+  /** The rule due day of each derived Fee ID (#381). */
+  dueDays: ReadonlyMap<string, number>;
 }
 
 export interface PaymentQrDeps extends ExportDeps {
   maxLedgerAgeHours?: number;
   /** The package storage that holds the private transfer profiles. Without it no profile is used. */
   profileStorage?: Pick<KodyStorage, "get">;
+  /** The due-day rules of the package storage (#381). Without a rule, the due date is the day of the head. */
+  dueDayRules?: readonly DueDayRule[];
 }
 
 const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.every((id) => typeof id === "string");
@@ -147,6 +152,13 @@ function qrFieldsOf(context: Context, result: QrEligibility, freshUntil: number 
   return { qrPayload: null, qrUnavailableReason: result.reason as QrUnavailableReason, qrValidUntil: null };
 }
 
+/** The due date of a pending Payment: the rule day when its Fee has a rule, else the day of the head. */
+function dueDateOf(context: Context, head: JournalEvent, feeId: string): string | null {
+  const day = context.dueDays.get(feeId);
+  const month = text(head.payload.month);
+  return day === undefined ? head.day : `${month}-${String(day).padStart(2, "0")}`;
+}
+
 async function itemOf(context: Context, head: JournalEvent): Promise<PaymentQrItem> {
   const payload = head.payload;
   const feeId = text(payload.feeId);
@@ -158,7 +170,7 @@ async function itemOf(context: Context, head: JournalEvent): Promise<PaymentQrIt
   const result = qrEligibility({ status: "pending", method, amount, ledgerOk: ledger.ok, transfer, blocked });
   return {
     paymentId: paymentIdForStream(head.stream), childId: head.childId, organizer: text(payload.organizer), month,
-    dueDate: head.day, amount, currency: "PLN", status: "pending", method, ...qrFieldsOf(context, result, ledger.freshUntil),
+    dueDate: dueDateOf(context, head, feeId), amount, currency: "PLN", status: "pending", method, ...qrFieldsOf(context, result, ledger.freshUntil),
   };
 }
 
@@ -172,11 +184,11 @@ const isWanted = (head: JournalEvent, scope: readonly string[], window: { from: 
   return head.payload.status === "pending" && scope.includes(head.childId) && month >= window.from && month <= window.to;
 };
 
-function contextOf(parts: Omit<Context, "fees" | "source"> & { realFees: readonly Fee[]; today: string }): Context {
-  const derived = deriveNamedFees(freshSnapshots(parts.states), parts.config, parts.realFees, parts.today);
+function contextOf(parts: Omit<Context, "fees" | "source" | "dueDays"> & { realFees: readonly Fee[]; today: string; rules: readonly DueDayRule[] }): Context {
+  const derived = deriveNamedFees(freshSnapshots(parts.states), parts.config, parts.realFees, parts.today, parts.rules);
   const fees = new Map<string, Fee>([...parts.realFees, ...derived].map((fee) => [fee.id, fee]));
   const source = createLedgerFeeSource({ states: parts.states, derived, realFees: parts.realFees, today: parts.today, fallback: createConfigFeeSource() });
-  return { config: parts.config, now: parts.now, fees, states: parts.states, source, maxAgeHours: parts.maxAgeHours, profiles: parts.profiles };
+  return { config: parts.config, now: parts.now, fees, states: parts.states, source, maxAgeHours: parts.maxAgeHours, profiles: parts.profiles, dueDays: dueDayOverrides(parts.states, parts.rules) };
 }
 
 /**
@@ -184,7 +196,8 @@ function contextOf(parts: Omit<Context, "fees" | "source"> & { realFees: readonl
  * when the rules allow it (`qrEligibility`). The QR text is built for this request from the Fee data; the Journal never
  * stores it. It reads Supabase only: the config, the Fees, the payment heads, the check heads and the ledger heads
  * (5 fetches, whatever the number of Payments and Children). It reads the private transfer profiles from the package
- * storage (no fetch). A derived Fee uses the profile of its ledger Account when there is one (#363). It writes nothing
+ * storage (no fetch). A derived Fee uses the profile of its ledger Account when there is one (#363). With a due-day rule
+ * (#381), `dueDate` of a Payment of that ledger Service is the rule day of its month. It writes nothing
  * and sends no message. It logs no QR text, NRB or recipient.
  */
 export async function paymentQrExport(deps: PaymentQrDeps, input: unknown = {}): Promise<PaymentQrExport & { fetches?: FetchCount }> {
@@ -200,7 +213,7 @@ export async function paymentQrExport(deps: PaymentQrDeps, input: unknown = {}):
   const maxAgeHours = deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS;
   const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, maxAgeHours);
   const profiles = deps.profileStorage ? indexProfiles(await loadTransferProfiles(deps.profileStorage)) : new Map<string, ProfileEntry>();
-  const context = contextOf({ config, realFees, states, now, today, maxAgeHours, profiles });
+  const context = contextOf({ config, realFees, states, now, today, maxAgeHours, profiles, rules: deps.dueDayRules ?? [] });
   const wanted = heads.filter((head) => isWanted(head, scope, { from: firstMonth(today), to: today.slice(0, 7) }));
   const payments = (await Promise.all(wanted.map((head) => itemOf(context, head)))).sort(byDue);
   const partial = states.some((state) => !state.fresh && scope.includes(state.account.child_id));

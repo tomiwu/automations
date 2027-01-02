@@ -91,3 +91,14 @@ describe("paymentsFromJournalHeads", () => {
     expect(paymentsFromJournalHeads([headOf({ feeId: "", status: "pending" }), headOf({ status: "open" })], [fee], FAMILY, [])).toEqual([]);
   });
 });
+describe("the stored due day of a Payment (#381)", () => {
+  it("reads the due day of the head payload", () => {
+    const [payment] = paymentsFromJournalHeads([headOf({ dueDay: 1 })], [fee], FAMILY, []);
+    expect(payment!.dueDay).toBe(1);
+  });
+
+  it("reads a null due day and leaves the field out when the payload has none", () => {
+    expect(paymentsFromJournalHeads([headOf({ dueDay: null })], [fee], FAMILY, [])[0]!.dueDay).toBeNull();
+    expect("dueDay" in paymentsFromJournalHeads([headOf()], [fee], FAMILY, [])[0]!).toBe(false);
+  });
+});

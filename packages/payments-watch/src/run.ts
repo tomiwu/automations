@@ -1,4 +1,4 @@
-import type { Fee, StorageAdapter } from "@automations/librus-data";
+import type { DueDayRule, Fee, StorageAdapter } from "@automations/librus-data";
 import { isFetchCapError, type Runtime } from "@automations/shared";
 import { deliverPending, type Messenger } from "@tomiwu/librus-watch";
 import { editCancelledMessages } from "./cancel-edit.ts";
@@ -46,6 +46,8 @@ export interface RunDeps {
   freshAccountIds?: ReadonlySet<string>;
   /** Fees that the ledger pass derived from fresh saved ledgers. Only with `journalPrimary`. */
   derivedFees?: readonly Fee[];
+  /** The due-day rules of the package storage (#381). The delivery reads the Fees with them, as the ledger pass does. */
+  dueDayRules?: readonly DueDayRule[];
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -61,6 +63,7 @@ async function deliverPhotos(deps: RunDeps, storage: StorageAdapter, failures: s
       log: (m) => deps.runtime.log("info", m),
       sendQr: deps.sendQr,
       journalPrimary: deps.journalPrimary,
+      dueDayRules: deps.dueDayRules,
       now: () => deps.runtime.now(),
     });
     if (failure !== undefined) failures.push(`photos: ${messageOf(failure)}`);
@@ -173,6 +176,7 @@ async function deliverDebtOnly(deps: RunDeps, failures: string[]): Promise<void>
       familyId: deps.familyId,
       notifier: deps.notifier,
       journalPrimary: deps.journalPrimary,
+      dueDayRules: deps.dueDayRules,
       log: (m) => deps.runtime.log("info", m),
       now: () => deps.runtime.now(),
     });

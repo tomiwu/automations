@@ -4,6 +4,7 @@ import { createKodyRuntime, kodyHost, kodyStorage, loadDeploymentConfig, openCre
 import { createCredentialResolver, createSupabaseCredentialStore, createSupabaseStorage } from "@automations/librus-data";
 import { splitForTelegram, type Messenger } from "@tomiwu/librus-watch";
 import { loadDashboardAllowlist } from "../dashboard-config.ts";
+import { loadDueDayRules } from "../due-day-rules.ts";
 import type { DashboardDeps } from "../dashboard.ts";
 import sendMessage from "kody:@tomiwu/telegram/send-message";
 import request from "kody:@tomiwu/telegram/request";
@@ -29,6 +30,7 @@ export const telegramMessenger: Messenger = {
 export async function entryDeps(host: KodyHost = kodyHost) {
   const { supabaseUrl, familyId, credentialKey, paymentPhotos = false, dashboardReadJournal = false, remindersEnabled = false, debtAlertsEnabled = false } =
     await loadDeploymentConfig(kodyStorage());
+  const dueDayRules = await loadDueDayRules(kodyStorage());
   const counter = countFetches(host.fetch);
   const opened = await openSupabaseFetch();
   const supabase = { url: supabaseUrl, fetch: counter.wrap(opened.fetch, opened.defaultHost), log: host.log };
@@ -42,6 +44,7 @@ export async function entryDeps(host: KodyHost = kodyHost) {
     paymentPhotos,
     remindersEnabled,
     debtAlertsEnabled,
+    dueDayRules,
     journalPrimary: dashboardReadJournal,
     counters: kodyStorage(),
   };
@@ -49,11 +52,12 @@ export async function entryDeps(host: KodyHost = kodyHost) {
 
 /** Dependencies for the Dashboard app: the storage, the Family and the allowlist from the package storage. */
 export async function dashboardDeps(): Promise<DashboardDeps> {
-  const { storage, familyId, journalPrimary = false } = await entryDeps();
+  const { storage, familyId, journalPrimary = false, dueDayRules } = await entryDeps();
   return {
     storage,
     familyId,
     allowlist: await loadDashboardAllowlist(kodyStorage()),
+    dueDayRules,
     now: () => new Date(),
     readJournal: journalPrimary,
     journalPrimary,

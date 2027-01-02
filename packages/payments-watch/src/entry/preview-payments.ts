@@ -10,6 +10,6 @@ import { entryDeps } from "./common.ts";
  * Input: none. Any key is rejected.
  */
 export default async function previewPaymentsExport(input: NoInput = {}) {
-  const { storage, familyId, runtime } = await entryDeps();
-  return previewPayments({ storage, familyId, now: () => runtime.now() }, input);
+  const { storage, familyId, runtime, dueDayRules } = await entryDeps();
+  return previewPayments({ storage, familyId, now: () => runtime.now(), dueDayRules }, input);
 }

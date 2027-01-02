@@ -1,12 +1,14 @@
 import {
   isDerivedFeeId,
   type DerivedFee,
+  type DueDayRule,
   type Fee,
   type JournalEvent,
   type StorageAdapter,
 } from "@automations/librus-data";
 import { localDate } from "@automations/shared";
 import { deriveNamedFees } from "./display-name.ts";
+import { dueDayOverrides, withRuleDay } from "./due-day-rules.ts";
 import { DEFAULT_MAX_LEDGER_AGE_HOURS, freshSnapshots, loadLedgerStates, type LedgerState } from "./ledger-view.ts";
 
 const text = (payload: Record<string, unknown>, key: string): string => (typeof payload[key] === "string" ? payload[key] : "");
@@ -67,20 +69,35 @@ export interface EffectiveFeesOptions {
   heads?: readonly JournalEvent[];
   /** False: never read the saved ledgers. A Payment whose Fee is not real then gets a fallback Fee. Default true. */
   withLedgers?: boolean;
+  /**
+   * The due-day rules (#381). A Fee of a ledger Service with a rule gets the rule due day, also a fallback Fee of a Payment whose
+   * ledger is not fresh. The rule is applied to the Fee; the readers of a Payment that is not pending keep the stored due day.
+   */
+  dueDayRules?: readonly DueDayRule[];
 }
 
-async function derivedFor(storage: StorageAdapter, familyId: string, real: readonly Fee[], options: EffectiveFeesOptions): Promise<DerivedFee[]> {
+interface DerivedResult {
+  fees: DerivedFee[];
+  /** The rule due day of each derived Fee ID, also for a ledger that is not fresh. */
+  overrides: Map<string, number>;
+}
+
+async function derivedFor(storage: StorageAdapter, familyId: string, real: readonly Fee[], options: EffectiveFeesOptions): Promise<DerivedResult> {
   const config = await storage.loadConfig(familyId);
   const now = options.now ?? new Date();
   const states: LedgerState[] = await loadLedgerStates(storage, familyId, config, now, options.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
   const today = localDate(now, config.family.timezone);
-  return deriveNamedFees(freshSnapshots(states), config, real, today);
+  const rules = options.dueDayRules ?? [];
+  return { fees: deriveNamedFees(freshSnapshots(states), config, real, today, rules), overrides: dueDayOverrides(states, rules) };
 }
+
+const NO_DERIVED: DerivedResult = { fees: [], overrides: new Map() };
 
 /**
  * The one Fee list for the engine, the callback, the delivery, the Dashboard and the exports: the real Fees, the Fees
  * derived from the fresh saved ledgers, and a fallback Fee for a Payment whose ledger row is gone. The ledgers are read
  * only when a payment head has a derived Fee ID that no real Fee gives. Without `journalPrimary` it is the real Fees only.
+ * With `dueDayRules`, a Fee of a Service with a rule has the rule due day (see `EffectiveFeesOptions.dueDayRules`).
  */
 export async function listEffectiveFees(storage: StorageAdapter, familyId: string, options: EffectiveFeesOptions = {}): Promise<Fee[]> {
   const real = await storage.listFees(familyId);
@@ -88,6 +105,7 @@ export async function listEffectiveFees(storage: StorageAdapter, familyId: strin
   const heads = options.heads ?? (await storage.listHeads(familyId, { kinds: ["payment"] }));
   const known = new Set(real.map((fee) => fee.id));
   const orphans = heads.some((head) => isDerivedFeeId(text(head.payload, "feeId")) && !known.has(text(head.payload, "feeId")));
-  const derived = orphans && options.withLedgers !== false ? await derivedFor(storage, familyId, real, options) : [];
-  return withFallbackFees([...real, ...derived.filter((fee) => !known.has(fee.id))], heads);
+  const derived = orphans && options.withLedgers !== false ? await derivedFor(storage, familyId, real, options) : NO_DERIVED;
+  const fees = withFallbackFees([...real, ...derived.fees.filter((fee) => !known.has(fee.id))], heads);
+  return fees.map((fee) => withRuleDay(fee, derived.overrides));
 }

@@ -1,4 +1,4 @@
-import type { Fee, Payment, StorageAdapter } from "@automations/librus-data";
+import type { DueDayRule, Fee, Payment, StorageAdapter } from "@automations/librus-data";
 import { localDate, t, type Language, type MessageKey } from "@automations/shared";
 import { decidePayment } from "./decision.ts";
 import { formatAmount } from "./payment-wording.ts";
@@ -17,6 +17,8 @@ export interface DashboardDeps {
   readJournal?: boolean;
   /** When true, Paid and Skip append only to the Journal (the projection is read-only). */
   journalPrimary?: boolean;
+  /** The due-day rules of the package storage (#381). The view shows the rule due day of a pending Payment. */
+  dueDayRules?: readonly DueDayRule[];
 }
 
 interface Context {
@@ -194,9 +196,9 @@ function viewHtml(context: Context, view: Dashboard, unpaidQr: readonly string[]
 }
 
 async function overview(context: Context): Promise<Response> {
-  const { storage, familyId, now, readJournal = false } = context.deps;
+  const { storage, familyId, now, readJournal = false, dueDayRules } = context.deps;
   const config = await storage.loadConfig(familyId);
-  const fees = await listEffectiveFees(storage, familyId, { journalPrimary: readJournal, now: now() });
+  const fees = await listEffectiveFees(storage, familyId, { journalPrimary: readJournal, now: now(), dueDayRules });
   const payments = await loadDashboardPayments(storage, familyId, fees, readJournal);
   const today = localDate(now(), config.family.timezone);
   const view = buildDashboard({ children: config.children, fees, payments, today, timezone: config.family.timezone });

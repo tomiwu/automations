@@ -17,6 +17,11 @@ export interface LedgerState {
   fresh: boolean;
   reason?: UncheckedReason;
   snapshot?: LedgerSnapshot;
+  /**
+   * The last saved snapshot, also when the ledger is not fresh. Only the due-day rules read it, to know the Service
+   * of a stored Payment. Never use it for an amount or a status.
+   */
+  saved?: LedgerSnapshot;
   /** The `readAt` of the check head, when there is one. */
   readAt?: string;
 }
@@ -25,8 +30,8 @@ export const isLedgerAccount = (account: Account): boolean => account.enabled &&
 
 const OUTCOMES = new Set(["login_redirect", "block", "error"]);
 
-function unchecked(account: Account, reason: UncheckedReason, readAt?: string): LedgerState {
-  return { account, fresh: false, reason, ...(readAt === undefined ? {} : { readAt }) };
+function unchecked(account: Account, reason: UncheckedReason, readAt?: string, saved?: LedgerSnapshot): LedgerState {
+  return { account, fresh: false, reason, ...(readAt === undefined ? {} : { readAt }), ...(saved === undefined ? {} : { saved }) };
 }
 
 const readAtOf = (payload: Partial<LedgerCheck>): string | undefined => (typeof payload.readAt === "string" ? payload.readAt : undefined);
@@ -51,10 +56,11 @@ function checkProblem(check: JournalEvent, now: Date, maxAgeHours: number): Unch
  * Else the Account is `could not check`, and the older snapshot is never used.
  */
 function stateOf(account: Account, check: JournalEvent | undefined, ledger: JournalEvent | undefined, now: Date, maxAgeHours: number): LedgerState {
-  if (!check) return unchecked(account, "missing");
+  const saved = ledger === undefined ? undefined : (ledger.payload as unknown as LedgerSnapshot);
+  if (!check) return unchecked(account, "missing", undefined, saved);
   const readAt = readAtOf(check.payload as unknown as Partial<LedgerCheck>);
   const problem = checkProblem(check, now, maxAgeHours);
-  if (problem) return unchecked(account, problem, readAt);
+  if (problem) return unchecked(account, problem, readAt, saved);
   if (!ledger) return unchecked(account, "missing", readAt);
   return { account, fresh: true, snapshot: ledger.payload as unknown as LedgerSnapshot, readAt };
 }

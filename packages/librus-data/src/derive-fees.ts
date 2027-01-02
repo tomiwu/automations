@@ -19,6 +19,17 @@ export interface CoveredCharge {
   status: ChargeStatus;
 }
 
+/** A rule that sets the due day of the Fees of one ledger Service. It holds no bank data and no personal data. */
+export interface DueDayRule {
+  /** The Service of the ledger, for example `activenow`. */
+  service: string;
+  /** 1 to 28. */
+  dueDay: number;
+}
+
+/** The due day that the first rule of the Service gives, or undefined. */
+export const ruleDueDay = (rules: readonly DueDayRule[], service: string): number | undefined => rules.find((rule) => rule.service === service)?.dueDay;
+
 const LABELS: Record<string, string> = { activenow: "ActiveNow", edusky: "Edusky", mondo: "Mondo" };
 const DEFAULT_REMINDER_DAY = 15;
 const NOTIFY_LEAD_DAYS = 7;
@@ -179,14 +190,26 @@ function dueGroup(groups: readonly Group[], today: string): Group {
   return groups.find((group) => group.month === today.slice(0, 7)) ?? groups[0]!;
 }
 
-function daysOfGroup(group: Group): { dueDay: number | null; notifyDay: number; reminderDay: number } {
-  const dates = group.charges.map((item) => item.entry.date).sort();
-  const dueDay = dates.length > 0 ? dayOfDate(dates[0]!) : null;
+export interface FeeDays {
+  dueDay: number | null;
+  notifyDay: number;
+  reminderDay: number;
+}
+
+/** The notify day and the reminder day that follow a due day. Without a due day, the defaults. */
+export function daysOfDueDay(dueDay: number | null): FeeDays {
   if (dueDay === null) return { dueDay, notifyDay: 1, reminderDay: DEFAULT_REMINDER_DAY };
   return { dueDay, notifyDay: Math.max(1, dueDay - NOTIFY_LEAD_DAYS), reminderDay: dueDay };
 }
 
-function feeOfTitle(account: Account, snapshot: LedgerSnapshot, charges: readonly CoveredCharge[], today: string): DerivedFee {
+/** The due day of the group: the rule day when there is one, else the day of the earliest charge. */
+function daysOfGroup(group: Group, ruleDay: number | undefined): FeeDays {
+  if (ruleDay !== undefined) return daysOfDueDay(ruleDay);
+  const dates = group.charges.map((item) => item.entry.date).sort();
+  return daysOfDueDay(dates.length > 0 ? dayOfDate(dates[0]!) : null);
+}
+
+function feeOfTitle(account: Account, snapshot: LedgerSnapshot, charges: readonly CoveredCharge[], today: string, ruleDay: number | undefined): DerivedFee {
   const groups = groupsOf(charges);
   const amounts: Record<string, number> = {};
   const settledMonths: string[] = [];
@@ -196,16 +219,16 @@ function feeOfTitle(account: Account, snapshot: LedgerSnapshot, charges: readonl
     if (settled) settledMonths.push(group.month);
   }
   const title = charges[0]!.entry.title;
-  return { ...baseFee(account, snapshot), id: derivedFeeId(account.id, title), title, ...daysOfGroup(dueGroup(groups, today)), amounts, settledMonths };
+  return { ...baseFee(account, snapshot), id: derivedFeeId(account.id, title), title, ...daysOfGroup(dueGroup(groups, today), ruleDay), amounts, settledMonths };
 }
 
-function fromEntries(account: Account, snapshot: LedgerSnapshot, realFees: readonly Fee[], today: string): DerivedFee[] {
+function fromEntries(account: Account, snapshot: LedgerSnapshot, realFees: readonly Fee[], today: string, ruleDay: number | undefined): DerivedFee[] {
   const charges = coverCharges(snapshot.entries, today);
   if (!bannerAgrees(snapshot, charges, today)) return [];
   const unclaimed = charges.filter((item) => !assignCharge(realFees, item.entry));
   const byTitle = new Map<string, CoveredCharge[]>();
   for (const item of unclaimed) byTitle.set(item.entry.title, [...(byTitle.get(item.entry.title) ?? []), item]);
-  return [...byTitle.values()].map((list) => feeOfTitle(account, snapshot, list, today));
+  return [...byTitle.values()].map((list) => feeOfTitle(account, snapshot, list, today, ruleDay));
 }
 
 const overrideOf = (fee: Fee | undefined): Partial<Fee> =>
@@ -249,17 +272,20 @@ function fromBalance(account: Account, snapshot: LedgerSnapshot, realFees: reado
  * month. A charge that an enabled real Fee of the Account claims (`assignCharge`) gives no derived Fee: the real Fee
  * wins, so there is no duplicate Payment. A ledger with no entries and a `balance` (Mondo) gives one Fee for the
  * current month, with the data of an enabled real Fee of the Account when there is one. No due date is invented.
+ * A rule of `rules` for the Service of the ledger sets the due day of the charge Fees (`notifyDay` and `reminderDay`
+ * follow it), instead of the day of the earliest charge. A balance Fee has no charge day and ignores the rules.
  */
 export function deriveFees(
   snapshots: readonly LedgerSnapshot[],
   accounts: readonly Account[],
   realFees: readonly Fee[],
   today: string,
+  rules: readonly DueDayRule[] = [],
 ): DerivedFee[] {
   return snapshots.flatMap((snapshot) => {
     const account = accounts.find((item) => item.id === snapshot.accountId && item.enabled);
     if (!account) return [];
     const own = realFees.filter((fee) => fee.enabled && fee.accountId === account.id);
-    return snapshot.entries.length > 0 ? fromEntries(account, snapshot, own, today) : fromBalance(account, snapshot, own, today);
+    return snapshot.entries.length > 0 ? fromEntries(account, snapshot, own, today, ruleDueDay(rules, snapshot.service)) : fromBalance(account, snapshot, own, today);
   });
 }
