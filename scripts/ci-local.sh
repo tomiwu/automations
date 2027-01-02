@@ -54,6 +54,7 @@ ci.yml|Run the SQL tests against Postgres|sql
 ci.yml|Scan the full history with gitleaks|gitleaks
 ci.yml|Check for personal strings (deny-list from the DENYLIST secret)|deny
 ci.yml|Run the privacy check (hashed private words and heuristics)|privacy
+ci.yml|Fail unless every needed job succeeded|skip: gate only reads the results of the other jobs
 migrate.yml|Install psql|migrate
 migrate.yml|Apply the migrations|migrate
 migrate.yml|Verify the attachments bucket (read only)|migrate
