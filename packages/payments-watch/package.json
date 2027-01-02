@@ -19,7 +19,9 @@
     "./set-dashboard-read-journal": "./src/entry/set-dashboard-read-journal.ts",
     "./set-debt-alerts": "./src/entry/set-debt-alerts.ts",
     "./transfer-profiles": "./src/entry/transfer-profiles.ts",
-    "./set-transfer-profiles": "./src/entry/set-transfer-profiles.ts"
+    "./set-transfer-profiles": "./src/entry/set-transfer-profiles.ts",
+    "./due-day-rules": "./src/entry/due-day-rules.ts",
+    "./set-due-day-rules": "./src/entry/set-due-day-rules.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

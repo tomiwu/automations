@@ -41,6 +41,13 @@ function confirmationOf(payload: Record<string, unknown>): Pick<Payment, "paidOn
   };
 }
 
+/** The due day that the head stored: a number, or null for no due date. An old event without the field gives none. */
+function dueDayOf(payload: Record<string, unknown>): Pick<Payment, "dueDay"> {
+  const value = payload.dueDay;
+  if (value === null) return { dueDay: null };
+  return typeof value === "number" ? { dueDay: value } : {};
+}
+
 function paymentBody(
   head: JournalEvent,
   familyId: string,
@@ -62,6 +69,7 @@ function paymentBody(
     decidedBy: textOf(payload, "decidedBy") || null,
     refundCheckAt: tableRow?.refundCheckAt ?? null,
     ...suppressedOf(payload.suppressed),
+    ...dueDayOf(payload),
     ...confirmationOf(payload),
     createdAt: tableRow?.createdAt ?? head.recordedAt,
   };

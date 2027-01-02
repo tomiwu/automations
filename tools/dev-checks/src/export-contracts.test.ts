@@ -162,6 +162,7 @@ const READ_ONLY_PAYMENT_EXPORTS: Record<string, { transferData: boolean }> = {
   "./payments-consistency": { transferData: false },
   "./payment-qr": { transferData: true },
   "./transfer-profiles": { transferData: false },
+  "./due-day-rules": { transferData: false },
 };
 const TRANSFER_DATA_MODULE = "qr-eligibility.ts";
 

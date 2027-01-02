@@ -211,3 +211,25 @@ describe("coverageDate", () => {
     expect(coverageDate([first, pay("", 5000)], [first])).toBeNull();
   });
 });
+
+describe("deriveFees with a due-day rule (#381)", () => {
+  const charge = snapshot({ entries: [entry("2026-12-01", "Group Fee", 12000)] });
+  const ruleDerive = (rules: readonly { service: string; dueDay: number }[], snap = charge) =>
+    deriveFees([snap], [account("acc-1", snap.service as Account["service"])], [exampleFee({ enabled: false })], "2026-12-02", rules);
+
+  it("uses the rule due day, not the charge day", () => {
+    const [fee] = ruleDerive([{ service: "activenow", dueDay: 15 }]);
+    expect(fee).toMatchObject({ dueDay: 15, notifyDay: 8, reminderDay: 15 });
+  });
+
+  it("keeps the charge day without a rule, or with a rule of another service", () => {
+    expect(ruleDerive([])[0]).toMatchObject({ dueDay: 1, notifyDay: 1, reminderDay: 1 });
+    expect(ruleDerive([{ service: "edusky", dueDay: 15 }])[0]).toMatchObject({ dueDay: 1 });
+  });
+
+  it("does not give a due day to a balance Fee", () => {
+    const balance = snapshot({ service: "mondo", entries: [], balance: -5000 });
+    const [fee] = ruleDerive([{ service: "mondo", dueDay: 15 }], balance);
+    expect(fee).toMatchObject({ dueDay: null });
+  });
+});

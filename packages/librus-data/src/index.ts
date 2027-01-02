@@ -49,5 +49,5 @@ export type {
   LedgerSnapshot,
   LedgerTransfer,
 } from "./ledger.ts";
-export { amountOfCharges, assignCharge, bannerAgrees, coverCharges, coverageDate, deriveFees, derivedBalanceFeeId, derivedFeeId, feeMatchesCharge, isDerivedFeeId, titleNames } from "./derive-fees.ts";
-export type { ChargeStatus, CoveredCharge, DerivedFee } from "./derive-fees.ts";
+export { amountOfCharges, assignCharge, bannerAgrees, coverCharges, coverageDate, daysOfDueDay, deriveFees, derivedBalanceFeeId, derivedFeeId, feeMatchesCharge, isDerivedFeeId, ruleDueDay, titleNames } from "./derive-fees.ts";
+export type { ChargeStatus, CoveredCharge, DerivedFee, DueDayRule, FeeDays } from "./derive-fees.ts";

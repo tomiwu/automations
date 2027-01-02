@@ -102,6 +102,13 @@ function localDateTime(date: Date | null, timezone: string): string | null {
   return date === null ? null : `${localDate(date, timezone)} ${localTime(date, timezone)}`;
 }
 
+/**
+ * The Fee of the due date of a row. A Payment that is not pending keeps the due day that the Journal stored with it, so a
+ * later change of the Fee (a due-day rule, #381) does not change the history.
+ */
+const feeOfDueDate = (payment: Payment, fee: Fee): Fee =>
+  payment.status !== "pending" && payment.dueDay !== undefined ? { ...fee, dueDay: payment.dueDay } : fee;
+
 function toRow(payment: Payment, fee: Fee, child: string, timezone: string): DashboardRow {
   const markedBy = markedByOf(payment.decidedBy);
   return {
@@ -109,7 +116,7 @@ function toRow(payment: Payment, fee: Fee, child: string, timezone: string): Das
     child,
     organizer: fee.organizer,
     month: payment.month,
-    dueDate: dueDateOf(fee, payment.month),
+    dueDate: dueDateOf(feeOfDueDate(payment, fee), payment.month),
     amount: payment.amount,
     status: payment.status,
     refundCheck: payment.refundCheckAt !== null,

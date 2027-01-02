@@ -4,7 +4,7 @@
  * and its caption starts with the reminder marker. The QR is built at send time from the Fee and the current
  * amount of the Payment. It is never read from the Journal or from `./stored-payments`.
  */
-import { paymentsFromJournalHeads, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
+import { paymentsFromJournalHeads, type DueDayRule, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Child, type Config, type Recipient } from "@automations/shared";
 import { isDebtAlertKey } from "./debt-alert.ts";
 import { listEffectiveFees } from "./effective-fees.ts";
@@ -24,6 +24,8 @@ export interface PaymentDeliveryDeps {
   sendQr?: boolean;
   /** The Payments are in the Journal only. Then Payments and Fees come from the Journal and the saved ledgers. */
   journalPrimary?: boolean;
+  /** The due-day rules (#381). They set the due day of the Fees in the text and the caption. */
+  dueDayRules?: readonly DueDayRule[];
   now?: () => Date;
   maxLedgerAgeHours?: number;
 }
@@ -156,7 +158,7 @@ async function lookupOf(deps: PaymentDeliveryDeps): Promise<Lookup> {
   const [config, table, fees] = await Promise.all([
     deps.storage.loadConfig(deps.familyId),
     deps.storage.listPayments(deps.familyId),
-    listEffectiveFees(deps.storage, deps.familyId, { journalPrimary, heads, now: deps.now?.() }),
+    listEffectiveFees(deps.storage, deps.familyId, { journalPrimary, heads, now: deps.now?.(), dueDayRules: deps.dueDayRules }),
   ]);
   const payments = journalPrimary ? paymentsFromJournalHeads(heads, fees, deps.familyId, table) : table;
   return {

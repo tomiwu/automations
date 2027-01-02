@@ -5,7 +5,7 @@
  * latest day is sent. A failed send holds back its chat and keeps the entry. It never writes the Journal: an alert is
  * not a Notification, so it is never recorded as sent.
  */
-import { paymentsFromJournalHeads, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
+import { paymentsFromJournalHeads, type DueDayRule, type Fee, type OutboxEntry, type Payment, type StorageAdapter } from "@automations/librus-data";
 import { localDate, type Config } from "@automations/shared";
 import { DEBT_KEY, isDebtAlertKey, qualifiesForDebtAlert, type DebtRule } from "./debt-alert.ts";
 import { listEffectiveFees } from "./effective-fees.ts";
@@ -19,6 +19,8 @@ export interface DebtDeliveryDeps {
   log?: (message: string) => void;
   /** The Payments are in the Journal only. Then Payments and Fees come from the Journal and the saved ledgers. */
   journalPrimary?: boolean;
+  /** The due-day rules (#381). A Payment that is not overdue by its rule due day gets no alert. */
+  dueDayRules?: readonly DueDayRule[];
   now?: () => Date;
 }
 
@@ -36,7 +38,7 @@ async function lookupOf(deps: DebtDeliveryDeps): Promise<Lookup> {
   const [config, table, fees] = await Promise.all([
     deps.storage.loadConfig(deps.familyId),
     deps.storage.listPayments(deps.familyId),
-    listEffectiveFees(deps.storage, deps.familyId, { journalPrimary, heads, now }),
+    listEffectiveFees(deps.storage, deps.familyId, { journalPrimary, heads, now, dueDayRules: deps.dueDayRules }),
   ]);
   const payments = journalPrimary ? paymentsFromJournalHeads(heads, fees, deps.familyId, table) : table;
   const states = await loadLedgerStates(deps.storage, deps.familyId, config, now, DEFAULT_MAX_LEDGER_AGE_HOURS);

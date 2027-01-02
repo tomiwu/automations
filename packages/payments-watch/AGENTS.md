@@ -21,6 +21,8 @@ import configure from "kody:@tomiwu/payments-watch/configure";
 | `./preview-payments` | `{}` | `{ generatedAt, partial, items: [{ organizer, child, amount, dueDate, delivery, status, reason? }], summary }`. `status`: `due`, `upcoming`, `scheduled_unverified`, `could_not_check` | None. Reads Supabase only. Writes nothing and sends no message |
 | `./set-debt-alerts` | `{ debtAlertsEnabled: boolean }` | `{ debtAlertsEnabled }` | Sets only that flag in the stored config. Needs no `credentialKey`. Rejects other keys |
 | `./transfer-profiles` | `{}` | `{ profiles, invalidAccountIds }`. Each profile: `accountId`, `recipientConfirmed`, `titleConfirmed`, `nrbLast4` | None. Reads package storage only. Never returns the full NRB or the recipient |
+| `./due-day-rules` | `{}` | `{ rules, invalidServices }`. Each rule: `service`, `dueDay` (1 to 28) | None. Reads package storage only |
+| `./set-due-day-rules` | `{ rules: { service, dueDay }[] }` | `{ rules }` | Replaces the due-day rules in package storage (key `due-day-rules`). A ledger charge of the Service is due on the rule day, and a stored `pending` Payment is read with it (Dashboard, `./stored-payments`, `./payment-qr`, debt alerts). A Payment that is not pending keeps its stored due day. Rejects an unknown Service, a day out of 1 to 28, unknown keys and a repeated Service |
 | `./set-transfer-profiles` | `{ profiles: object[] }` | `{ profiles }` (the same safe summary) | Replaces the private transfer profiles in package storage (key `transfer-profiles`). Needs no `credentialKey`, leaves the deployment config alone. Rejects unknown keys and invalid profiles (the error names the `accountId`, never the NRB) |
 | `./app` | HTTP request | HTML dashboard | Reads and writes Payments |
 

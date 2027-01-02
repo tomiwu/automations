@@ -53,6 +53,14 @@ export interface SetTransferProfilesInput {
   profiles: Record<string, unknown>[];
 }
 
+/** `./due-day-rules`. */
+export type DueDayRulesInput = NoInput;
+
+/** `./set-due-day-rules`. Each rule is `{ service, dueDay }` (`due-day-rules.ts`). */
+export interface SetDueDayRulesInput {
+  rules: Record<string, unknown>[];
+}
+
 /** `./configure`. The deployment config of the package, and the Dashboard allowlist. */
 export interface ConfigureInput extends DeploymentConfig {
   allowlist?: { user: string; tokenDigest: string }[];
@@ -75,6 +83,8 @@ export const INPUT_KEYS = {
   "./set-debt-alerts": ["debtAlertsEnabled"],
   "./transfer-profiles": [],
   "./set-transfer-profiles": ["profiles"],
+  "./due-day-rules": [],
+  "./set-due-day-rules": ["rules"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** The exports that take no key list: a `Request` (`./app`) and a Telegram update (`./telegram-update`). */

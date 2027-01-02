@@ -1,4 +1,4 @@
-import { type DerivedFee, type Fee, type StorageAdapter } from "@automations/librus-data";
+import { type DerivedFee, type DueDayRule, type Fee, type StorageAdapter } from "@automations/librus-data";
 import { localDate, t, type Account, type Config, type Runtime } from "@automations/shared";
 import { deriveNamedFees } from "./display-name.ts";
 import type { FeeSource } from "./fee-source.ts";
@@ -17,6 +17,8 @@ export interface LedgerPassDeps {
   /** The source for the Fees that no ledger covers (config amounts and organizer pages). */
   fallback: FeeSource;
   maxLedgerAgeHours?: number;
+  /** The due-day rules of the package storage (#381). A ledger charge of a Service with a rule is due on the rule day. */
+  dueDayRules?: readonly DueDayRule[];
 }
 
 export interface LedgerPass {
@@ -67,7 +69,7 @@ export async function prepareLedgerPass(deps: LedgerPassDeps): Promise<LedgerPas
   const states = accounts.length === 0 ? [] : await loadLedgerStates(deps.storage, deps.familyId, { ...config, accounts }, now, deps.maxLedgerAgeHours ?? DEFAULT_MAX_LEDGER_AGE_HOURS);
   const today = localDate(now, config.family.timezone);
   for (const state of states.filter((item) => !item.fresh)) await noticeUnchecked(deps, config, state, today);
-  const derivedFees = derive ? deriveNamedFees(freshSnapshots(states), config, realFees, today) : [];
+  const derivedFees = derive ? deriveNamedFees(freshSnapshots(states), config, realFees, today, deps.dueDayRules) : [];
   const source = createLedgerFeeSource({ states, derived: derivedFees, realFees, today, fallback: deps.fallback });
   return { source, derivedFees, states };
 }

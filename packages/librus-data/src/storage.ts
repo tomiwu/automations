@@ -174,6 +174,8 @@ export interface Payment extends NewPayment {
   confirmationSource?: ConfirmationSource;
   /** When a fresh ledger first showed a payment that the parent confirmed before. Journal only. */
   organizerConfirmedAt?: Date;
+  /** The due day that the Journal stored with the Payment (null: no due date). Journal only. Missing in an old event. */
+  dueDay?: number | null;
   createdAt: Date;
 }
 
