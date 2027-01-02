@@ -183,8 +183,8 @@ export const CURSOR_REVIEW_MODEL_DEFAULT = "gpt-6.3-astra-high";
 // Review model on the Cursor CLI when the author is the default review model.
 export const CURSOR_REVIEW_MODEL_ALT = "claude-opus-5-6-high";
 
-// Models that the loop must not use: Composer 2.5 (any variant), Grok 4.7 (not recommended), any
-// `-fast` id (FAST mode only when latency matters), and claude-fable (the owner, 2026-11-21).
+// Models that the loop must not use: Composer 2.5 (any variant), Grok, and claude-fable (the owner, 2026-11-21).
+// A fast id is allowed only with CURSOR_ALLOW_FAST=1, when response time matters.
 export const isForbiddenModel = (model: string, allowFast = false): boolean => {
   const id = model.trim();
   if (/composer|grok|fable/i.test(id)) return true;
@@ -223,9 +223,9 @@ export function buildAgentChain(o: ChainOptions): string[] {
   return o.cursorFirst && cursor.length ? [...cursor, ...claude] : [...claude, ...cursor];
 }
 
-// The model family of a model id, without the provider prefix and the effort suffix.
+// The model family of a model id, without the provider prefix, the fast suffix and the effort suffix.
 export function modelFamily(model: string): string {
-  return model.trim().replace(/^cursor-/, "").replace(/-(?:thinking-)?(?:none|minimal|low|medium|high|xhigh|max)$/, "");
+  return model.trim().replace(/^cursor-/, "").replace(/-fast$/, "").replace(/-(?:thinking-)?(?:none|minimal|low|medium|high|xhigh|max)$/, "");
 }
 
 // Review model on the Cursor CLI: the configured review model, or the alternative when it is the author model.

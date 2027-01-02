@@ -35,7 +35,7 @@
 //   models in this order: claude-opus-5-6-high, then gpt-6.3-astra-high.
 //   It goes back to Claude at the start of a phase after the reset.
 // - The Cursor fallback is in the chain when .sandcastle/.env has CURSOR_API_KEY and CURSOR_FALLBACK is not 0.
-// - No Composer 2.5, no Grok, no `-fast` id, no claude-fable. A fast id only with CURSOR_ALLOW_FAST=1.
+// - No Composer 2.5, no Grok, no claude-fable. A fast id only with CURSOR_ALLOW_FAST=1.
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";

@@ -99,7 +99,7 @@ check("2027-01-01: fast id is forbidden without the opt-in", isForbiddenModel("g
 check("2027-01-01: fast id is allowed with allowFast", !isForbiddenModel("gpt-6.3-astra-high-fast", true));
 check("2027-01-01: Composer stays forbidden with allowFast", isForbiddenModel("composer-2.5-fast", true));
 check("2027-01-01: allowed models are not forbidden", rule.every((m) => !isForbiddenModel(m)));
-const throws = (env) => { try { cursorFallbackModels(env); return false; } catch { return true; } };
+const throws = (env: Record<string, string>) => { try { cursorFallbackModels(env); return false; } catch { return true; } };
 check("2027-01-01: CURSOR_MODEL=composer-2.5 throws", throws({ CURSOR_MODEL: "composer-2.5" }));
 check("2027-01-01: CURSOR_MODELS with a fast id throws", throws({ CURSOR_MODELS: "gpt-6.3-astra-high-fast" }));
 check("2027-01-01: fast id with CURSOR_ALLOW_FAST=1 does not throw", !throws({ CURSOR_MODELS: "gpt-6.3-astra-high-fast", CURSOR_ALLOW_FAST: "1" }));
@@ -109,6 +109,10 @@ check("2027-01-01: legacy CURSOR_MODEL allowed id goes first", cursorFallbackMod
 check("2027-01-01: model family drops the effort", modelFamily("claude-opus-5-6-high") === "claude-opus-5-6" && modelFamily("gpt-6.3-astra-high") === "gpt-6.3-astra");
 check("2027-01-01: Cursor reviewer of an Opus 5.6 author is Astra", cursorReviewModel("claude-opus-5-6-high") === "gpt-6.3-astra-high");
 check("2027-01-01: Cursor reviewer of an Astra author is Opus 5.6", cursorReviewModel("gpt-6.3-astra-high") === "claude-opus-5-6-high");
+check("2027-01-01: model family drops the fast suffix", modelFamily("claude-opus-5-6-high-fast") === "claude-opus-5-6" && modelFamily("gpt-6.3-astra-high-fast") === "gpt-6.3-astra");
+check("2027-01-01: Cursor reviewer of a fast Opus 5.6 author is Astra", cursorReviewModel("claude-opus-5-6-high-fast") === "gpt-6.3-astra-high");
+check("2027-01-01: Cursor reviewer of a fast Astra author is Opus 5.6", cursorReviewModel("gpt-6.3-astra-high-fast") === "claude-opus-5-6-high");
+check("2027-01-01: fast author with a fast reviewer of the same model", cursorReviewModel("claude-opus-5-6-high-fast", "claude-opus-5-6-high-fast") === "gpt-6.3-astra-high");
 check("2027-01-01: Cursor reviewer is never the author family", rule.every((m) => modelFamily(cursorReviewModel(m)) !== modelFamily(m)));
 
 const dir = mkdtempSync(join(tmpdir(), "loop-policy-"));
