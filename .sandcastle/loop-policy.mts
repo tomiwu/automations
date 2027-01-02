@@ -170,27 +170,26 @@ export function writeStatus(file: string, status: LoopStatus): void {
 
 export const modelOfLabel = (label: string) => label.match(/\(([^)]+)\)/)?.[1] ?? label;
 
-// ---------- Model selection (project-blueprint v0.4, the owner 2026-12-11), #310 ----------
+// ---------- Model selection (rule of 2027-01-01), #382 ----------
 
-// Cursor CLI fallback models, in order: Gemini 4 Hydrogen, GPT-6 Luna, Haiku 5.5, then the stronger
-// set (Gemini 4 Neon, GPT-6.1-Sol, Sonnet 5.5, Opus 5.5). Medium effort. Ids from `agent --list-models`.
+// Cursor CLI fallback models, in order: Claude Opus 5.6, then GPT-6.3 Astra.
+// Ids from `agent --list-models`.
 export const CURSOR_FALLBACK_MODELS: readonly string[] = [
-  "gemini-4-hydrogen-medium",
-  "gpt-6-luna-medium",
-  "claude-haiku-5-5-medium",
-  "gemini-4-neon-medium",
-  "gpt-6.1-sol-medium",
-  "claude-sonnet-5-5-medium",
-  "claude-opus-5-5-medium",
+  "claude-opus-5-6-high",
+  "gpt-6.3-astra-high",
 ];
 // Review model on the Cursor CLI. It must differ from the author model.
-export const CURSOR_REVIEW_MODEL_DEFAULT = "gpt-6.1-sol-medium";
+export const CURSOR_REVIEW_MODEL_DEFAULT = "gpt-6.3-astra-high";
 // Review model on the Cursor CLI when the author is the default review model.
-export const CURSOR_REVIEW_MODEL_ALT = "gemini-4-neon-medium";
+export const CURSOR_REVIEW_MODEL_ALT = "claude-opus-5-6-high";
 
 // Models that the loop must not use: Composer 2.5 (any variant), Grok 4.7 (not recommended), any
 // `-fast` id (FAST mode only when latency matters), and claude-fable (the owner, 2026-11-21).
-export const isForbiddenModel = (model: string): boolean => /composer|grok|-fast\b|fable/i.test(model.trim());
+export const isForbiddenModel = (model: string, allowFast = false): boolean => {
+  const id = model.trim();
+  if (/composer|grok|fable/i.test(id)) return true;
+  return !allowFast && /-fast\b/i.test(id);
+};
 
 // The Cursor fallback list: CURSOR_MODELS (comma list), else the legacy CURSOR_MODEL as the first
 // model followed by the other defaults, else the defaults. Throws on a forbidden model.
@@ -200,8 +199,9 @@ export function cursorFallbackModels(env: Record<string, string | undefined> = p
   const models = list.length ? list
     : first ? [first, ...CURSOR_FALLBACK_MODELS.filter((m) => m !== first)]
     : [...CURSOR_FALLBACK_MODELS];
-  const bad = [...models, env.CURSOR_REVIEW_MODEL ?? ""].filter((m) => m && isForbiddenModel(m));
-  if (bad.length) throw new Error(`Forbidden loop model: ${bad.join(", ")}. Use the blueprint v0.4 fallback models.`);
+  const allowFast = env.CURSOR_ALLOW_FAST === "1";
+  const bad = [...models, env.CURSOR_REVIEW_MODEL ?? ""].filter((m) => m && isForbiddenModel(m, allowFast));
+  if (bad.length) throw new Error(`Forbidden loop model: ${bad.join(", ")}. Use claude-opus-5-6-high and gpt-6.3-astra-high. Composer is never allowed. A -fast id needs CURSOR_ALLOW_FAST=1.`);
   return [...new Set(models)];
 }
 
