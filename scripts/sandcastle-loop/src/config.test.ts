@@ -12,7 +12,7 @@ describe("loadConfig", () => {
     ]);
     expect(c.logDir).toBe("/workspace/loops/example-repo");
     expect(c.state.status).toBe("/workspace/example-repo-state/loop.status.json");
-    expect(c.requiredChecks).toEqual(["build", "sql", "secrets"]);
+    expect(c.requiredChecks).toEqual(["gate"]);
     expect(c.checks).toContain("npm run crap");
     expect(c.sort).toEqual(["priority", "number"]);
     expect(c.repo).toBeUndefined();
