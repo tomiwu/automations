@@ -5,7 +5,7 @@
 import { derivedFeeId, paymentsFromJournalHeads, type JournalEvent, type MemoryStorage } from "@automations/librus-data";
 import { fakeRuntime } from "@automations/shared";
 import { describe, expect, it, vi } from "vitest";
-import { buildDashboard } from "./dashboard-data.ts";
+import { handleDashboard, tokenDigest, type DashboardDeps } from "./dashboard.ts";
 import { qualifiesForDebtAlert } from "./debt-alert.ts";
 import { dueDayRulesExport, loadDueDayRules, saveDueDayRules, DUE_DAY_RULES_KEY, type DueDayRule } from "./due-day-rules.ts";
 import { listEffectiveFees } from "./effective-fees.ts";
@@ -15,7 +15,7 @@ import { createTelegramNotifier, type TelegramClient } from "./notifier.ts";
 import { paymentQrExport } from "./payment-qr-export.ts";
 import { runPaymentsWatch } from "./run.ts";
 import { storedPaymentsExport } from "./stored-payments.ts";
-import { ACCOUNT_ACTIVENOW, account, CHILD1, entry, FAMILY_ID, hoursBefore, memoryWith, seedLedger, snapshot } from "./test-fixtures/ledger.ts";
+import { ACCOUNT_ACTIVENOW, account, entry, FAMILY_ID, hoursBefore, memoryWith, seedLedger, snapshot } from "./test-fixtures/ledger.ts";
 
 vi.mock("kody:runtime", () => ({ packageContext: undefined, packageStorage: () => undefined }));
 
@@ -214,15 +214,18 @@ describe("a stored Payment is read with the rule", () => {
   });
 
   it("the Dashboard shows due date 15 for a pending Payment and the stored day for a paid one", async () => {
-    for (const status of ["pending", "paid"] as const) {
+    for (const [status, dueDate] of [["pending", "2026-12-15"], ["paid", "2026-12-01"]] as const) {
       const storage = await withStoredPayment(DAY2, status);
-      const fees = await listEffectiveFees(storage, FAMILY_ID, { journalPrimary: true, now: DAY2, dueDayRules: RULES });
-      const payments = paymentsFromJournalHeads(await heads(storage), fees, FAMILY_ID, []);
-      const config = await storage.loadConfig(FAMILY_ID);
-      const view = buildDashboard({ children: config.children, fees, payments, today: "2026-12-02", timezone: "UTC" });
-      const row = [...view.unpaid, ...view.paid][0]!;
-      expect(row.dueDate).toBe(status === "pending" ? "2026-12-15" : "2026-12-01");
+      const deps: DashboardDeps = {
+        storage, familyId: FAMILY_ID, now: () => DAY2, readJournal: true, journalPrimary: true, dueDayRules: RULES,
+        allowlist: [{ user: "adult-one", tokenDigest: await tokenDigest("example-token-one") }],
+      };
+      const login = new Request("https://example.test/login", {
+        method: "POST", body: "user=adult-one&token=example-token-one", headers: { "content-type": "application/x-www-form-urlencoded" },
+      });
+      const cookie = ((await handleDashboard(login, deps, "")).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+      const body = await (await handleDashboard(new Request("https://example.test/", { headers: { cookie } }), deps, "")).text();
+      expect(body).toContain(`<td>${dueDate}</td>`);
     }
-    expect(CHILD1).toBeTruthy();
   });
 });

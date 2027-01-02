@@ -48,11 +48,9 @@ function resolveMonth(value: unknown, today: string): string {
   return value;
 }
 
-const dueDayOf = (value: number | null | undefined): number | null => value ?? null;
-
 /** The due day of a Payment: the rule day for a pending Payment of a Fee with a rule, else the stored day. */
 const dueDayWithRule = (p: { status: string; feeId: string; dueDay?: number | null }, overrides: ReadonlyMap<string, number>): number | null =>
-  (p.status === "pending" ? overrides.get(p.feeId) : undefined) ?? dueDayOf(p.dueDay);
+  (p.status === "pending" ? overrides.get(p.feeId) : undefined) ?? p.dueDay ?? null;
 
 function paymentOf(head: JournalEvent, overrides: ReadonlyMap<string, number>): StoredPayment {
   const p = head.payload as unknown as Omit<StoredPayment, "stream" | "seq" | "eventType" | "lastChanged">;

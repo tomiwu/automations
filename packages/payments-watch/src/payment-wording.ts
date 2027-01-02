@@ -21,7 +21,7 @@ export function formatAmount(grosze: number): string {
 }
 
 /** The due date `YYYY-MM-DD` of a Payment, or an empty text when the Fee has no due day. */
-export const dueDateOf = (fee: Fee, month: string): string => (fee.dueDay === null ? "" : `${month}-${String(fee.dueDay).padStart(2, "0")}`);
+export const dueDateOf = (fee: Pick<Fee, "dueDay">, month: string): string => (fee.dueDay === null ? "" : `${month}-${String(fee.dueDay).padStart(2, "0")}`);
 
 const TEXT: Record<Wording, { new: MessageKey; reminder: MessageKey }> = {
   verified: { new: "payment.new", reminder: "payment.reminder" },

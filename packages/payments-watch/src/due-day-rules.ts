@@ -13,8 +13,8 @@ export type { DueDayRule } from "@automations/librus-data";
 
 export const DUE_DAY_RULES_KEY = "due-day-rules";
 
-export const MIN_DUE_DAY = 1;
-export const MAX_DUE_DAY = 28;
+const MIN_DUE_DAY = 1;
+const MAX_DUE_DAY = 28;
 
 const RULE_KEYS = ["service", "dueDay"];
 
@@ -104,8 +104,9 @@ const chargeFeeIds = (accountId: string, snapshot: LedgerSnapshot): string[] =>
 /** The rule due day of each derived Fee ID of one saved ledger. Empty when the Service has no rule. */
 function ruleIdsOf(state: LedgerState, rules: readonly DueDayRule[]): [string, number][] {
   const snapshot = state.snapshot ?? state.saved;
-  const day = snapshot === undefined ? undefined : ruleDueDay(rules, snapshot.service);
-  return snapshot === undefined || day === undefined ? [] : chargeFeeIds(state.account.id, snapshot).map((id) => [id, day]);
+  if (snapshot === undefined) return [];
+  const day = ruleDueDay(rules, snapshot.service);
+  return day === undefined ? [] : chargeFeeIds(state.account.id, snapshot).map((id) => [id, day]);
 }
 
 /**

@@ -3,6 +3,7 @@ import { localDate, UNKNOWN_CHILD_MESSAGE, type Config, type FetchCount } from "
 import type { KodyStorage } from "@automations/shared/kody";
 import { checkKeys, inputObject, withFetches, type ExportDeps } from "@tomiwu/librus-watch";
 import { deriveNamedFees } from "./display-name.ts";
+import { dueDateOf } from "./payment-wording.ts";
 import { dueDayOverrides } from "./due-day-rules.ts";
 import { createConfigFeeSource, type FeeSource } from "./fee-source.ts";
 import { INPUT_KEYS } from "./input-contracts.ts";
@@ -153,10 +154,9 @@ function qrFieldsOf(context: Context, result: QrEligibility, freshUntil: number 
 }
 
 /** The due date of a pending Payment: the rule day when its Fee has a rule, else the day of the head. */
-function dueDateOf(context: Context, head: JournalEvent, feeId: string): string | null {
-  const day = context.dueDays.get(feeId);
-  const month = text(head.payload.month);
-  return day === undefined ? head.day : `${month}-${String(day).padStart(2, "0")}`;
+function dueDateOfHead(context: Context, head: JournalEvent, feeId: string): string | null {
+  const dueDay = context.dueDays.get(feeId);
+  return dueDay === undefined ? head.day : dueDateOf({ dueDay }, text(head.payload.month));
 }
 
 async function itemOf(context: Context, head: JournalEvent): Promise<PaymentQrItem> {
@@ -170,7 +170,7 @@ async function itemOf(context: Context, head: JournalEvent): Promise<PaymentQrIt
   const result = qrEligibility({ status: "pending", method, amount, ledgerOk: ledger.ok, transfer, blocked });
   return {
     paymentId: paymentIdForStream(head.stream), childId: head.childId, organizer: text(payload.organizer), month,
-    dueDate: dueDateOf(context, head, feeId), amount, currency: "PLN", status: "pending", method, ...qrFieldsOf(context, result, ledger.freshUntil),
+    dueDate: dueDateOfHead(context, head, feeId), amount, currency: "PLN", status: "pending", method, ...qrFieldsOf(context, result, ledger.freshUntil),
   };
 }
 
